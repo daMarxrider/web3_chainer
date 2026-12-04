@@ -2,6 +2,8 @@
 #
 # - checks: type checks (root and GUI) and `npm test`: the core, the CLI run end to end against the
 #   fake network (testing/fakenet, nothing leaves the runner), and the GUI's formatting helpers.
+#   The CLI files run one after another (`npm run test:cli`): each of their tests starts the real
+#   program, and all files at once starved the runner until tests timed out (#38).
 # - gui: the GUI in headless Chrome against the same fake network (`npm run test:gui`).
 name: CI
 
