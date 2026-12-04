@@ -1,0 +1,36 @@
+# Are the bridge services still there, and do they still accept the requests the app sends?
+#
+# Runs the live check (`npm run test:live`, testing/bridges/live.test.ts) once a day and on
+# demand: read-only requests to LI.FI, Circle's Iris API, THORChain and Maya (quotes, fee tables,
+# lists, status lookups). Nothing is signed and no wallet or secret is involved. A failed run
+# means a service changed or went away, or LI.FI lists a bridge the terms review has not covered;
+# a service that has only paused trading shows as a skipped step, not a failure.
+#
+# Not part of CI on pushes: a pull request must not turn red because a third party is down.
+name: Live bridge check
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-bridge-check
+  cancel-in-progress: true
+
+jobs:
+  live:
+    name: Bridges answer the app's requests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:live
