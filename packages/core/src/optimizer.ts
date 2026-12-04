@@ -13,12 +13,53 @@ export function netUsd(q: Quote): number | undefined {
   return received === undefined ? undefined : received - q.costUsd - (q.riskUsd ?? 0)
 }
 
-export function rankQuotes(quotes: Quote[], prefer: Prefer): Quote[] {
-  const byValue = (a: Quote, b: Quote) => {
-    const [na, nb] = [netUsd(a), netUsd(b)]
-    if (na !== undefined && nb !== undefined && na !== nb) return nb - na
-    return a.toAmount === b.toAmount ? 0 : a.toAmount > b.toAmount ? -1 : 1
+/**
+ * USD per smallest unit of the destination token, as the quotes themselves value it: taken from
+ * the largest quote that states a USD value. Lets quotes without one (a destination token with
+ * no known price, a source that sends no USD value) be compared with those that have one.
+ */
+function unitUsd(quotes: Quote[]): number | undefined {
+  let reference: { amount: bigint; usd: number } | undefined
+  for (const q of quotes) {
+    if (q.toAmountUsd === undefined || q.toAmount <= 0n) continue
+    if (!reference || q.toAmount > reference.amount || (q.toAmount === reference.amount && q.toAmountUsd > reference.usd)) reference = { amount: q.toAmount, usd: q.toAmountUsd }
   }
+  return reference && reference.usd / Number(reference.amount)
+}
+
+const byAmount = (a: Quote, b: Quote) => {
+  if (a.toAmount === b.toAmount) return 0
+  return a.toAmount > b.toAmount ? -1 : 1
+}
+
+/**
+ * The order "most value first" for a list of quotes, or of routes ending in the quote `final`
+ * gives (with `earlierCosts`: gas and fees of the legs before it). Decided once for the whole
+ * list: by net USD when every item has one (its own, or worked out from the value the other
+ * quotes put on the token), otherwise by the amount received for all of them, and at
+ * equal amounts by the lower costs. Comparing some pairs by USD and others by amount would give
+ * an order that depends on who answered first.
+ */
+export function mostValueFirst<T>(items: T[], final: (item: T) => Quote, earlierCosts: (item: T) => number = () => 0): (a: T, b: T) => number {
+  const unit = unitUsd(items.map(final))
+  const net = (item: T): number | undefined => {
+    const q = final(item)
+    const implied = unit === undefined ? undefined : Number(q.toAmount) * unit - q.costUsd - (q.riskUsd ?? 0)
+    const own = netUsd(q) ?? implied
+    return own === undefined ? undefined : own - earlierCosts(item)
+  }
+  const nets = items.map(net)
+  const priced = nets.every((n) => n !== undefined)
+  const value = new Map(items.map((item, i) => [item, nets[i] ?? 0]))
+  const costs = (item: T) => final(item).costUsd + (final(item).riskUsd ?? 0) + earlierCosts(item)
+  return (a, b) => {
+    const difference = priced ? (value.get(b) ?? 0) - (value.get(a) ?? 0) : 0
+    return difference || byAmount(final(a), final(b)) || costs(a) - costs(b)
+  }
+}
+
+export function rankQuotes(quotes: Quote[], prefer: Prefer): Quote[] {
+  const byValue = mostValueFirst(quotes, (q) => q)
   const bySpeed = (a: Quote, b: Quote) => a.etaSeconds - b.etaSeconds
   return [...quotes].sort(prefer === 'fastest' ? (a, b) => bySpeed(a, b) || byValue(a, b) : (a, b) => byValue(a, b) || bySpeed(a, b))
 }

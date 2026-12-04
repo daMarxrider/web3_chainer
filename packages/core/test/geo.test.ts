@@ -14,6 +14,11 @@ test('keys of one service are merged into a single notice', () => {
   assert.deepEqual(notices.map((n) => [n.name, n.keys]), [['Mayan', ['mayan', 'mayanWH']], ['Across', ['across']]])
 })
 
+await test('a fast CCTP transfer through LI.FI needs the same Circle confirmation as a standard one, as one notice', () => {
+  assert.equal(geoAllowed(q('cctpFast'), undefined), false)
+  assert.deepEqual(geoNotices([q('cctp'), q('cctpFast')]).map((n) => [n.name, n.keys]), [['Circle CCTP', ['cctp', 'cctpFast']]])
+})
+
 test('a quote is allowed only when unrestricted or confirmed', () => {
   assert.equal(geoAllowed(q('gnosis'), undefined), true)
   assert.equal(geoAllowed(q('across'), undefined), false)

@@ -84,7 +84,10 @@ export function firstLaunch(root: HTMLElement): Promise<void> {
         'form',
         { class: 'form', onSubmit: async (e: Event) => {
           e.preventDefault()
+          // Saving takes a moment (the key is derived from the password): a second click or Enter must not start a second save.
+          if (submit.disabled) return
           msg.textContent = ''
+          submit.disabled = true
           try {
             if (pw.value !== pw2.value) throw new Error('The passwords do not match')
             if (mode.value === 'import') {
@@ -98,6 +101,7 @@ export function firstLaunch(root: HTMLElement): Promise<void> {
             showPhrase(phrase)
           } catch (err) {
             msg.textContent = (err as Error).message
+            submit.disabled = false
           }
         } },
         h('p', { class: 'lede' }, 'Your wallet is stored encrypted on this device with a password. Nothing is sent anywhere. A wallet made from a seed phrase has an address on every supported chain.'),

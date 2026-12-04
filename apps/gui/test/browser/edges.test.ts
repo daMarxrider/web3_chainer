@@ -121,6 +121,38 @@ describe('remaining GUI paths', { concurrency: 6, skip: browserMissing }, () => 
     assert.deepEqual(notes, ['You receive USDC on Base. Its issuer can freeze or blacklist addresses, which would lock the funds there.', 'No gas top-up: no route for it (ETH is on your list of tokens to avoid).'])
   })
 
+  // ---- balances that arrive late ----
+
+  /** The Transfer screen with the Arbitrum node not answering yet; the returned function lets it answer. */
+  const transferWithSlowNode = async (t: { after: (fn: () => Promise<void>) => void }) => {
+    const page = await b.page(standardWorld({ balances: { [ME]: { [`arb:${TOKENS.usdcArb.address}`]: '1000000000', [`arb:${ZERO}`]: '10000000000000000' } } }))
+    t.after(() => page.close())
+    await page.open(await setUpApp({ lastChain: 'bas' }))
+    await unlock(page)
+    const answer = page.hold((url) => url.includes('rpc-arb.fake'))
+    await page.click('.sheetlist button', 'Transfer')
+    await page.fill('#f-fromSymbol', 'USDC')
+    await page.fill('#f-amount', '100')
+    await page.evaluate('document.querySelector("#f-amount").form.requestSubmit()')
+    return { page, answer }
+  }
+
+  test('a search started before the balances have arrived waits for them', async (t) => {
+    const { page, answer } = await transferWithSlowNode(t)
+    await page.waitFor('document.querySelector(".results .busy")?.textContent === "Reading your balances on Arbitrum first."')
+    answer()
+    await page.waitFor('document.querySelectorAll("input[name=route]").length > 0')
+  })
+
+  test('a search started before the balances have arrived does not take the wallet for empty when it comes to sending', async (t) => {
+    const { page, answer } = await transferWithSlowNode(t)
+    answer()
+    await page.waitFor('document.querySelectorAll("input[name=route]").length > 0')
+    await page.click('button', 'Review and send')
+    await page.waitFor('document.querySelector("dialog[open]")', 45_000)
+    assert.match(await page.text('dialog[open]'), /100 USDC from Arbitrum/)
+  })
+
   // ---- flagged tokens typed by hand ----
 
   const flaggedWorld = () => standardWorld({ tokens: [...Object.values(TOKENS), { chain: 'arb', symbol: 'SCAM', address: '0x6666666666666666666666666666666666666666', decimals: 6, status: 'flagged' }] })
