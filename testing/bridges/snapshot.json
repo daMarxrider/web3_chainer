@@ -1,5 +1,5 @@
 {
- "recordedAt": "2026-12-04T13:48:54.671Z",
+ "recordedAt": "2026-12-04T15:45:34.196Z",
  "exchanges": [
   {
    "method": "GET",
@@ -42,7 +42,7 @@
        "name": "ETH",
        "coinKey": "ETH",
        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-       "priceUSD": "1590.18",
+       "priceUSD": "1559.31",
        "tags": [
         "major_asset"
        ],
@@ -95,7 +95,7 @@
        "name": "SOL",
        "coinKey": "SOL",
        "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
-       "priceUSD": "66.9626781498",
+       "priceUSD": "67.99251546361333",
        "tags": [
         "major_asset"
        ],
@@ -143,7 +143,7 @@
        "name": "ETH",
        "coinKey": "ETH",
        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-       "priceUSD": "1588.65",
+       "priceUSD": "1553.79",
        "tags": [
         "major_asset"
        ],
@@ -196,7 +196,7 @@
        "name": "ETH",
        "coinKey": "ETH",
        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-       "priceUSD": "1588.79",
+       "priceUSD": "1559.35",
        "tags": [
         "major_asset"
        ],
@@ -248,7 +248,7 @@
        "name": "Bitcoin",
        "coinKey": "BTC",
        "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-       "priceUSD": "51852.387604867734",
+       "priceUSD": "51360.233574443766",
        "tags": [
         "major_asset"
        ],
@@ -278,9 +278,9 @@
     "name": "USD Coin",
     "coinKey": "USDC",
     "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-    "priceUSD": "1.0012830013",
-    "marketCapUSD": 68334752638.0414,
-    "volumeUSD24H": 1091218928.46962,
+    "priceUSD": "1.0019280726",
+    "marketCapUSD": 68473863582.1136,
+    "volumeUSD24H": 1148457980.52777,
     "tags": [
      "stablecoin"
     ],
@@ -307,7 +307,7 @@
        "symbol": "ETH",
        "name": "ETH",
        "decimals": 18,
-       "priceUSD": "1590.94",
+       "priceUSD": "1559.35",
        "coinKey": "ETH",
        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
        "verificationStatus": "verified",
@@ -325,7 +325,7 @@
        "symbol": "USDC",
        "name": "USD Coin",
        "decimals": 6,
-       "priceUSD": "1.0012830013",
+       "priceUSD": "1.0019280726",
        "coinKey": "USDC",
        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
        "verificationStatus": "verified",
@@ -343,7 +343,7 @@
        "symbol": "WETH",
        "name": "Wrapped Ether",
        "decimals": 18,
-       "priceUSD": "1590.94",
+       "priceUSD": "1559.35",
        "coinKey": "WETH",
        "logoURI": "https://static.debank.com/image/coin/logo_url/eth/d61441782d4a08a7479d54aea211679e.png",
        "verificationStatus": "verified",
@@ -361,7 +361,7 @@
        "symbol": "USDT",
        "name": "Tether USD",
        "decimals": 6,
-       "priceUSD": "1.0003938023",
+       "priceUSD": "0.9963141211",
        "coinKey": "USDT",
        "logoURI": "https://static.debank.com/image/coin/logo_url/usdt/23af7472292cb41dc39b3f1146ead0fe.png",
        "verificationStatus": "verified",
@@ -379,7 +379,7 @@
        "symbol": "DAI",
        "name": "DAI Stablecoin",
        "decimals": 18,
-       "priceUSD": "0.9980410319",
+       "priceUSD": "0.9962094254",
        "coinKey": "DAI",
        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0x6B175474E89094C44Da98b954EedeAC495271d0F/logo.png",
        "verificationStatus": "verified",
@@ -407,9 +407,9 @@
     "name": "USD Coin",
     "coinKey": "USDC",
     "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-    "priceUSD": "1.0021404534",
-    "marketCapUSD": 68488378134.2505,
-    "volumeUSD24H": 184126160.004293,
+    "priceUSD": "0.9978182313",
+    "marketCapUSD": 68218356255.9854,
+    "volumeUSD24H": 162626206.863114,
     "tags": [
      "stablecoin"
     ],
@@ -450,9 +450,9 @@
    "answer": {
     "routes": [
      {
-      "id": "9490a8e0-3821-4987-a91f-989b53f97d88",
+      "id": "d19082e5-fd7c-4caa-acc4-3028b8f855a0",
       "fromChainId": 8453,
-      "fromAmountUSD": "25.0321",
+      "fromAmountUSD": "25.0482",
       "fromAmount": "25000000",
       "fromToken": {
        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
@@ -462,7 +462,7 @@
        "name": "USD Coin",
        "coinKey": "USDC",
        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-       "priceUSD": "1.0012830013",
+       "priceUSD": "1.0019280726",
        "tags": [
         "stablecoin"
        ],
@@ -477,7 +477,7 @@
       },
       "fromAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
       "toChainId": 42161,
-      "toAmountUSD": "24.9909",
+      "toAmountUSD": "24.8831",
       "toAmount": "24937500",
       "toAmountMin": "24937500",
       "toToken": {
@@ -488,7 +488,7 @@
        "name": "USD Coin",
        "coinKey": "USDC",
        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-       "priceUSD": "1.0021404534",
+       "priceUSD": "0.9978182313",
        "tags": [
         "stablecoin"
        ],
@@ -502,12 +502,12 @@
        ]
       },
       "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-      "gasCostUSD": "0.0032",
+      "gasCostUSD": "0.0034",
       "containsSwitchChain": false,
       "steps": [
        {
         "type": "lifi",
-        "id": "9490a8e0-3821-4987-a91f-989b53f97d88:0",
+        "id": "d19082e5-fd7c-4caa-acc4-3028b8f855a0:0",
         "tool": "polymerStandard",
         "toolDetails": {
          "key": "polymerStandard",
@@ -523,7 +523,7 @@
           "name": "USD Coin",
           "coinKey": "USDC",
           "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-          "priceUSD": "1.0012830013",
+          "priceUSD": "1.0019280726",
           "tags": [
            "stablecoin"
           ],
@@ -545,7 +545,7 @@
           "name": "USD Coin",
           "coinKey": "USDC",
           "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-          "priceUSD": "1.0021404534",
+          "priceUSD": "0.9978182313",
           "tags": [
            "stablecoin"
           ],
@@ -582,7 +582,7 @@
             "name": "USD Coin",
             "coinKey": "USDC",
             "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-            "priceUSD": "1.0012830013",
+            "priceUSD": "1.0019280726",
             "tags": [
              "stablecoin"
             ],
@@ -615,11 +615,11 @@
          "gasCosts": [
           {
            "type": "SEND",
-           "price": "6000039",
+           "price": "6473365",
            "estimate": "340000",
            "limit": "583000",
-           "amount": "2040013260000",
-           "amountUSD": "0.0032",
+           "amount": "2200944100000",
+           "amountUSD": "0.0034",
            "token": {
             "address": "0x0000000000000000000000000000000000000000",
             "chainId": 8453,
@@ -628,7 +628,7 @@
             "name": "ETH",
             "coinKey": "ETH",
             "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-            "priceUSD": "1587.5",
+            "priceUSD": "1559.35",
             "tags": [
              "major_asset"
             ],
@@ -644,13 +644,13 @@
           }
          ],
          "executionDuration": 1080,
-         "fromAmountUSD": "25.0321",
-         "toAmountUSD": "24.9909",
+         "fromAmountUSD": "25.0482",
+         "toAmountUSD": "24.8831",
          "skipPermit": false
         },
         "includedSteps": [
          {
-          "id": "724b2d50-bb78-421e-b4ea-9f9e925bf44d",
+          "id": "cff03d5c-1030-4e28-b74a-d6b281addca7",
           "type": "protocol",
           "action": {
            "fromChainId": 8453,
@@ -663,7 +663,7 @@
             "name": "USD Coin",
             "coinKey": "USDC",
             "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-            "priceUSD": "1.0012830013",
+            "priceUSD": "1.0019280726",
             "tags": [
              "stablecoin"
             ],
@@ -685,7 +685,7 @@
             "name": "USD Coin",
             "coinKey": "USDC",
             "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-            "priceUSD": "1.0012830013",
+            "priceUSD": "1.0019280726",
             "tags": [
              "stablecoin"
             ],
@@ -711,11 +711,11 @@
            "gasCosts": [
             {
              "type": "SEND",
-             "price": "6000039",
+             "price": "6473365",
              "estimate": "130000",
              "limit": "569000",
-             "amount": "780005070000",
-             "amountUSD": "0.0012",
+             "amount": "841537450000",
+             "amountUSD": "0.0013",
              "token": {
               "address": "0x0000000000000000000000000000000000000000",
               "chainId": 8453,
@@ -724,7 +724,7 @@
               "name": "ETH",
               "coinKey": "ETH",
               "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-              "priceUSD": "1587.5",
+              "priceUSD": "1559.35",
               "tags": [
                "major_asset"
               ],
@@ -751,7 +751,7 @@
               "name": "USD Coin",
               "coinKey": "USDC",
               "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-              "priceUSD": "1.0012830013",
+              "priceUSD": "1.0019280726",
               "tags": [
                "stablecoin"
               ],
@@ -791,7 +791,7 @@
           }
          },
          {
-          "id": "638d8eed-aaf2-4c59-abbf-ef3f96380a75",
+          "id": "a8a3992a-7a19-4349-a8f8-d2f4be0c9822",
           "type": "cross",
           "action": {
            "fromChainId": 8453,
@@ -804,7 +804,7 @@
             "name": "USD Coin",
             "coinKey": "USDC",
             "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-            "priceUSD": "1.0012830013",
+            "priceUSD": "1.0019280726",
             "tags": [
              "stablecoin"
             ],
@@ -826,7 +826,7 @@
             "name": "USD Coin",
             "coinKey": "USDC",
             "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-            "priceUSD": "1.0021404534",
+            "priceUSD": "0.9978182313",
             "tags": [
              "stablecoin"
             ],
@@ -852,11 +852,11 @@
            "gasCosts": [
             {
              "type": "SEND",
-             "price": "6000039",
+             "price": "6473365",
              "estimate": "210000",
              "limit": "673000",
-             "amount": "1260008190000",
-             "amountUSD": "0.0020",
+             "amount": "1359406650000",
+             "amountUSD": "0.0021",
              "token": {
               "address": "0x0000000000000000000000000000000000000000",
               "chainId": 8453,
@@ -865,7 +865,7 @@
               "name": "ETH",
               "coinKey": "ETH",
               "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-              "priceUSD": "1587.5",
+              "priceUSD": "1559.35",
               "tags": [
                "major_asset"
               ],
@@ -894,7 +894,7 @@
         ],
         "integrator": "lifi-api",
         "executionType": "transaction",
-        "recommendedSlippage": 0.0050079600000000005
+        "recommendedSlippage": 0.005250844866674422
        }
       ],
       "tags": [
@@ -917,8 +917,8 @@
     "name": "SOL",
     "coinKey": "SOL",
     "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
-    "priceUSD": "66.9626781498",
-    "marketCapUSD": 936714861.338967,
+    "priceUSD": "67.99251546361333",
+    "marketCapUSD": 961860735.9943826,
     "volumeUSD24H": 1450473537,
     "tags": [
      "major_asset"
@@ -954,9 +954,9 @@
    "answer": {
     "routes": [
      {
-      "id": "8ebc1ff1-1bd8-49f0-8cb0-9301df751b12",
+      "id": "ba712c72-a6ad-419a-9c45-cb384ceede0b",
       "fromChainId": 1151111081099710,
-      "fromAmountUSD": "33.4813",
+      "fromAmountUSD": "33.9963",
       "fromAmount": "500000000",
       "fromToken": {
        "address": "11111111111111111111111111111111",
@@ -966,7 +966,7 @@
        "name": "SOL",
        "coinKey": "SOL",
        "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
-       "priceUSD": "66.9626781498",
+       "priceUSD": "67.99251546361333",
        "tags": [
         "major_asset"
        ],
@@ -975,9 +975,9 @@
       },
       "fromAddress": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
       "toChainId": 42161,
-      "toAmountUSD": "32.9740",
-      "toAmount": "32903593",
-      "toAmountMin": "32739075",
+      "toAmountUSD": "31.9935",
+      "toAmount": "32063423",
+      "toAmountMin": "31903106",
       "toToken": {
        "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
        "chainId": 42161,
@@ -986,7 +986,7 @@
        "name": "USD Coin",
        "coinKey": "USDC",
        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-       "priceUSD": "1.0021404534",
+       "priceUSD": "0.9978182313",
        "tags": [
         "stablecoin"
        ],
@@ -1000,12 +1000,12 @@
        ]
       },
       "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-      "gasCostUSD": "0.0090",
+      "gasCostUSD": "0.0092",
       "containsSwitchChain": false,
       "steps": [
        {
         "type": "lifi",
-        "id": "8ebc1ff1-1bd8-49f0-8cb0-9301df751b12:0",
+        "id": "ba712c72-a6ad-419a-9c45-cb384ceede0b:0",
         "tool": "mayan",
         "toolDetails": {
          "key": "mayan",
@@ -1021,7 +1021,7 @@
           "name": "SOL",
           "coinKey": "SOL",
           "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
-          "priceUSD": "66.9626781498",
+          "priceUSD": "67.99251546361333",
           "tags": [
            "major_asset"
           ],
@@ -1037,7 +1037,7 @@
           "name": "USD Coin",
           "coinKey": "USDC",
           "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-          "priceUSD": "1.0021404534",
+          "priceUSD": "0.9978182313",
           "tags": [
            "stablecoin"
           ],
@@ -1059,8 +1059,8 @@
         "estimate": {
          "tool": "mayan",
          "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
-         "toAmountMin": "32739075",
-         "toAmount": "32903593",
+         "toAmountMin": "31903106",
+         "toAmount": "32063423",
          "fromAmount": "500000000",
          "feeCosts": [
           {
@@ -1074,7 +1074,7 @@
             "name": "SOL",
             "coinKey": "SOL",
             "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
-            "priceUSD": "66.9626781498",
+            "priceUSD": "67.99251546361333",
             "tags": [
              "major_asset"
             ],
@@ -1082,7 +1082,7 @@
             "verificationStatusBreakdown": []
            },
            "amount": "1250000",
-           "amountUSD": "0.0837",
+           "amountUSD": "0.0850",
            "percentage": "0.0025",
            "included": true,
            "feeSplit": {
@@ -1105,7 +1105,7 @@
            "estimate": "135000",
            "limit": "135000",
            "amount": "135000",
-           "amountUSD": "0.0090",
+           "amountUSD": "0.0092",
            "token": {
             "address": "11111111111111111111111111111111",
             "chainId": 1151111081099710,
@@ -1114,7 +1114,7 @@
             "name": "SOL",
             "coinKey": "SOL",
             "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
-            "priceUSD": "66.9626781498",
+            "priceUSD": "67.99251546361333",
             "tags": [
              "major_asset"
             ],
@@ -1124,13 +1124,13 @@
           }
          ],
          "executionDuration": 3,
-         "fromAmountUSD": "33.4813",
-         "toAmountUSD": "32.9740",
+         "fromAmountUSD": "33.9963",
+         "toAmountUSD": "31.9935",
          "skipPermit": false
         },
         "includedSteps": [
          {
-          "id": "1be41be5-ece4-4099-8407-fe6c28346704",
+          "id": "59f0bcae-1e9b-422e-b551-b46dd3b5c9cc",
           "type": "protocol",
           "action": {
            "fromChainId": 1151111081099710,
@@ -1143,7 +1143,7 @@
             "name": "SOL",
             "coinKey": "SOL",
             "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
-            "priceUSD": "66.9626781498",
+            "priceUSD": "67.99251546361333",
             "tags": [
              "major_asset"
             ],
@@ -1159,7 +1159,7 @@
             "name": "SOL",
             "coinKey": "SOL",
             "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
-            "priceUSD": "66.9626781498",
+            "priceUSD": "67.99251546361333",
             "tags": [
              "major_asset"
             ],
@@ -1183,7 +1183,7 @@
              "estimate": "130000",
              "limit": "169000",
              "amount": "130000",
-             "amountUSD": "0.0087",
+             "amountUSD": "0.0088",
              "token": {
               "address": "11111111111111111111111111111111",
               "chainId": 1151111081099710,
@@ -1192,7 +1192,7 @@
               "name": "SOL",
               "coinKey": "SOL",
               "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
-              "priceUSD": "66.9626781498",
+              "priceUSD": "67.99251546361333",
               "tags": [
                "major_asset"
               ],
@@ -1213,7 +1213,7 @@
               "name": "SOL",
               "coinKey": "SOL",
               "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
-              "priceUSD": "66.9626781498",
+              "priceUSD": "67.99251546361333",
               "tags": [
                "major_asset"
               ],
@@ -1221,7 +1221,7 @@
               "verificationStatusBreakdown": []
              },
              "amount": "1250000",
-             "amountUSD": "0.0837",
+             "amountUSD": "0.0850",
              "percentage": "0.0025",
              "included": true,
              "feeSplit": {
@@ -1247,7 +1247,7 @@
           }
          },
          {
-          "id": "5fbea158-af31-424b-ab41-142ab465da51",
+          "id": "a8eea356-596e-41ef-a61f-e437d5109d17",
           "type": "cross",
           "action": {
            "fromChainId": 1151111081099710,
@@ -1260,7 +1260,7 @@
             "name": "SOL",
             "coinKey": "SOL",
             "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
-            "priceUSD": "66.9626781498",
+            "priceUSD": "67.99251546361333",
             "tags": [
              "major_asset"
             ],
@@ -1276,7 +1276,7 @@
             "name": "USD Coin",
             "coinKey": "USDC",
             "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-            "priceUSD": "1.0021404534",
+            "priceUSD": "0.9978182313",
             "tags": [
              "stablecoin"
             ],
@@ -1297,8 +1297,8 @@
           "estimate": {
            "tool": "mayan",
            "fromAmount": "498750000",
-           "toAmount": "32903593",
-           "toAmountMin": "32739075",
+           "toAmount": "32063423",
+           "toAmountMin": "31903106",
            "gasCosts": [
             {
              "type": "SEND",
@@ -1315,7 +1315,7 @@
               "name": "SOL",
               "coinKey": "SOL",
               "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
-              "priceUSD": "66.9626781498",
+              "priceUSD": "67.99251546361333",
               "tags": [
                "major_asset"
               ],
@@ -1361,9 +1361,9 @@
     "name": "ETH",
     "coinKey": "ETH",
     "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-    "priceUSD": "1587.5",
+    "priceUSD": "1559.31",
     "marketCapUSD": 208126448575,
-    "volumeUSD24H": 120031242.613806,
+    "volumeUSD24H": 109415264.568934,
     "tags": [
      "major_asset"
     ],
@@ -1389,9 +1389,9 @@
     "name": "Bitcoin",
     "coinKey": "BTC",
     "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-    "priceUSD": "51852.387604867734",
-    "marketCapUSD": 1043197295568,
-    "volumeUSD24H": 98628591220,
+    "priceUSD": "51360.233574443766",
+    "marketCapUSD": 1032332332751,
+    "volumeUSD24H": 91348951346,
     "tags": [
      "major_asset"
     ],
@@ -1432,9 +1432,9 @@
    "answer": {
     "routes": [
      {
-      "id": "8af137e0-e257-417b-8f62-4ab439b8fd5f",
+      "id": "45ed5673-bd92-4948-87a9-ec49cb7ce628",
       "fromChainId": 20000000000001,
-      "fromAmountUSD": "518.5239",
+      "fromAmountUSD": "513.6023",
       "fromAmount": "1000000",
       "fromToken": {
        "address": "bitcoin",
@@ -1444,7 +1444,7 @@
        "name": "Bitcoin",
        "coinKey": "BTC",
        "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-       "priceUSD": "51852.387604867734",
+       "priceUSD": "51360.233574443766",
        "tags": [
         "major_asset"
        ],
@@ -1459,9 +1459,9 @@
       },
       "fromAddress": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
       "toChainId": 1,
-      "toAmountUSD": "522.4132",
-      "toAmount": "329079190000000000",
-      "toAmountMin": "327433790000000000",
+      "toAmountUSD": "510.4406",
+      "toAmount": "327350320000000000",
+      "toAmountMin": "325713570000000000",
       "toToken": {
        "address": "0x0000000000000000000000000000000000000000",
        "chainId": 1,
@@ -1470,7 +1470,7 @@
        "name": "ETH",
        "coinKey": "ETH",
        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-       "priceUSD": "1587.5",
+       "priceUSD": "1559.31",
        "tags": [
         "major_asset"
        ],
@@ -1484,12 +1484,12 @@
        ]
       },
       "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-      "gasCostUSD": "0.7907",
+      "gasCostUSD": "0.9399",
       "containsSwitchChain": false,
       "steps": [
        {
         "type": "lifi",
-        "id": "8af137e0-e257-417b-8f62-4ab439b8fd5f:0",
+        "id": "45ed5673-bd92-4948-87a9-ec49cb7ce628:0",
         "tool": "layerswap",
         "toolDetails": {
          "key": "layerswap",
@@ -1505,7 +1505,7 @@
           "name": "Bitcoin",
           "coinKey": "BTC",
           "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-          "priceUSD": "51852.387604867734",
+          "priceUSD": "51360.233574443766",
           "tags": [
            "major_asset"
           ],
@@ -1527,7 +1527,7 @@
           "name": "ETH",
           "coinKey": "ETH",
           "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-          "priceUSD": "1587.5",
+          "priceUSD": "1559.31",
           "tags": [
            "major_asset"
           ],
@@ -1549,8 +1549,8 @@
         "estimate": {
          "tool": "layerswap",
          "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
-         "toAmountMin": "327433790000000000",
-         "toAmount": "329079190000000000",
+         "toAmountMin": "325713570000000000",
+         "toAmount": "327350320000000000",
          "fromAmount": "1000000",
          "feeCosts": [
           {
@@ -1564,7 +1564,7 @@
             "name": "Bitcoin",
             "coinKey": "BTC",
             "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-            "priceUSD": "51852.387604867734",
+            "priceUSD": "51360.233574443766",
             "tags": [
              "major_asset"
             ],
@@ -1578,7 +1578,7 @@
             ]
            },
            "amount": "2500",
-           "amountUSD": "1.2963",
+           "amountUSD": "1.2840",
            "percentage": "0.0025",
            "included": true,
            "feeSplit": {
@@ -1605,7 +1605,7 @@
             "name": "Bitcoin",
             "coinKey": "BTC",
             "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-            "priceUSD": "51852.387604867734",
+            "priceUSD": "51360.233574443766",
             "tags": [
              "major_asset"
             ],
@@ -1618,19 +1618,19 @@
              }
             ]
            },
-           "amount": "850",
-           "amountUSD": "0.444817",
+           "amount": "886",
+           "amountUSD": "0.453076",
            "included": true
           }
          ],
          "gasCosts": [
           {
            "type": "SEND",
-           "price": "5",
+           "price": "6",
            "estimate": "305",
            "limit": "305",
-           "amount": "1525",
-           "amountUSD": "0.7907",
+           "amount": "1830",
+           "amountUSD": "0.9399",
            "token": {
             "address": "bitcoin",
             "chainId": 20000000000001,
@@ -1639,7 +1639,7 @@
             "name": "Bitcoin",
             "coinKey": "BTC",
             "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-            "priceUSD": "51852.387604867734",
+            "priceUSD": "51360.233574443766",
             "tags": [
              "major_asset"
             ],
@@ -1654,14 +1654,14 @@
            }
           }
          ],
-         "executionDuration": 1691,
-         "fromAmountUSD": "518.5239",
-         "toAmountUSD": "522.4132",
+         "executionDuration": 1817,
+         "fromAmountUSD": "513.6023",
+         "toAmountUSD": "510.4406",
          "skipPermit": false
         },
         "includedSteps": [
          {
-          "id": "b8d8edb5-26d7-4542-814d-72e128fbf1dc",
+          "id": "2bf47da4-90e0-4b17-a0ae-a0065ee7604d",
           "type": "protocol",
           "action": {
            "fromChainId": 20000000000001,
@@ -1674,7 +1674,7 @@
             "name": "Bitcoin",
             "coinKey": "BTC",
             "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-            "priceUSD": "51852.387604867734",
+            "priceUSD": "51360.233574443766",
             "tags": [
              "major_asset"
             ],
@@ -1696,7 +1696,7 @@
             "name": "Bitcoin",
             "coinKey": "BTC",
             "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-            "priceUSD": "51852.387604867734",
+            "priceUSD": "51360.233574443766",
             "tags": [
              "major_asset"
             ],
@@ -1722,11 +1722,11 @@
            "gasCosts": [
             {
              "type": "SEND",
-             "price": "5",
+             "price": "6",
              "estimate": "80",
              "limit": "104",
-             "amount": "400",
-             "amountUSD": "0.2074",
+             "amount": "480",
+             "amountUSD": "0.2465",
              "token": {
               "address": "bitcoin",
               "chainId": 20000000000001,
@@ -1735,7 +1735,7 @@
               "name": "Bitcoin",
               "coinKey": "BTC",
               "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-              "priceUSD": "51852.387604867734",
+              "priceUSD": "51360.233574443766",
               "tags": [
                "major_asset"
               ],
@@ -1762,7 +1762,7 @@
               "name": "Bitcoin",
               "coinKey": "BTC",
               "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-              "priceUSD": "51852.387604867734",
+              "priceUSD": "51360.233574443766",
               "tags": [
                "major_asset"
               ],
@@ -1776,7 +1776,7 @@
               ]
              },
              "amount": "2500",
-             "amountUSD": "1.2963",
+             "amountUSD": "1.2840",
              "percentage": "0.0025",
              "included": true,
              "feeSplit": {
@@ -1802,7 +1802,7 @@
           }
          },
          {
-          "id": "551b08fb-a027-47ce-a628-a9ad6e6c63dd",
+          "id": "7bb8c2cd-82a0-4d63-8339-134bb13420aa",
           "type": "cross",
           "action": {
            "fromChainId": 20000000000001,
@@ -1815,7 +1815,7 @@
             "name": "Bitcoin",
             "coinKey": "BTC",
             "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-            "priceUSD": "51852.387604867734",
+            "priceUSD": "51360.233574443766",
             "tags": [
              "major_asset"
             ],
@@ -1837,7 +1837,7 @@
             "name": "ETH",
             "coinKey": "ETH",
             "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-            "priceUSD": "1587.5",
+            "priceUSD": "1559.31",
             "tags": [
              "major_asset"
             ],
@@ -1858,16 +1858,16 @@
           "estimate": {
            "tool": "layerswap",
            "fromAmount": "997500",
-           "toAmount": "329079190000000000",
-           "toAmountMin": "327433790000000000",
+           "toAmount": "327350320000000000",
+           "toAmountMin": "325713570000000000",
            "gasCosts": [
             {
              "type": "SEND",
-             "price": "5",
+             "price": "6",
              "estimate": "225",
              "limit": "293",
-             "amount": "1125",
-             "amountUSD": "0.5833",
+             "amount": "1350",
+             "amountUSD": "0.6934",
              "token": {
               "address": "bitcoin",
               "chainId": 20000000000001,
@@ -1876,7 +1876,7 @@
               "name": "Bitcoin",
               "coinKey": "BTC",
               "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-              "priceUSD": "51852.387604867734",
+              "priceUSD": "51360.233574443766",
               "tags": [
                "major_asset"
               ],
@@ -1891,7 +1891,7 @@
              }
             }
            ],
-           "executionDuration": 1691,
+           "executionDuration": 1817,
            "approvalAddress": "bc1qz8p3w089t3tq3uvqmzhgdh5vuzm7gxr45xjppj",
            "feeCosts": [
             {
@@ -1906,7 +1906,7 @@
               "name": "Bitcoin",
               "coinKey": "BTC",
               "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
-              "priceUSD": "51852.387604867734",
+              "priceUSD": "51360.233574443766",
               "tags": [
                "major_asset"
               ],
@@ -1919,8 +1919,8 @@
                }
               ]
              },
-             "amount": "850",
-             "amountUSD": "0.444817",
+             "amount": "886",
+             "amountUSD": "0.453076",
              "included": true
             }
            ]
@@ -1940,8 +1940,7 @@
       ],
       "tags": [
        "RECOMMENDED",
-       "CHEAPEST",
-       "FASTEST"
+       "CHEAPEST"
       ]
      }
     ]
@@ -1952,7 +1951,7 @@
    "url": "https://li.quest/v1/advanced/stepTransaction",
    "body": {
     "type": "lifi",
-    "id": "9490a8e0-3821-4987-a91f-989b53f97d88:0",
+    "id": "d19082e5-fd7c-4caa-acc4-3028b8f855a0:0",
     "tool": "polymerStandard",
     "toolDetails": {
      "key": "polymerStandard",
@@ -1968,7 +1967,7 @@
       "name": "USD Coin",
       "coinKey": "USDC",
       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-      "priceUSD": "1.0012830013",
+      "priceUSD": "1.0019280726",
       "tags": [
        "stablecoin"
       ],
@@ -1990,7 +1989,7 @@
       "name": "USD Coin",
       "coinKey": "USDC",
       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-      "priceUSD": "1.0021404534",
+      "priceUSD": "0.9978182313",
       "tags": [
        "stablecoin"
       ],
@@ -2027,7 +2026,7 @@
         "name": "USD Coin",
         "coinKey": "USDC",
         "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-        "priceUSD": "1.0012830013",
+        "priceUSD": "1.0019280726",
         "tags": [
          "stablecoin"
         ],
@@ -2060,11 +2059,11 @@
      "gasCosts": [
       {
        "type": "SEND",
-       "price": "6000039",
+       "price": "6473365",
        "estimate": "340000",
        "limit": "583000",
-       "amount": "2040013260000",
-       "amountUSD": "0.0032",
+       "amount": "2200944100000",
+       "amountUSD": "0.0034",
        "token": {
         "address": "0x0000000000000000000000000000000000000000",
         "chainId": 8453,
@@ -2073,7 +2072,7 @@
         "name": "ETH",
         "coinKey": "ETH",
         "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-        "priceUSD": "1587.5",
+        "priceUSD": "1559.35",
         "tags": [
          "major_asset"
         ],
@@ -2089,13 +2088,13 @@
       }
      ],
      "executionDuration": 1080,
-     "fromAmountUSD": "25.0321",
-     "toAmountUSD": "24.9909",
+     "fromAmountUSD": "25.0482",
+     "toAmountUSD": "24.8831",
      "skipPermit": false
     },
     "includedSteps": [
      {
-      "id": "724b2d50-bb78-421e-b4ea-9f9e925bf44d",
+      "id": "cff03d5c-1030-4e28-b74a-d6b281addca7",
       "type": "protocol",
       "action": {
        "fromChainId": 8453,
@@ -2108,7 +2107,7 @@
         "name": "USD Coin",
         "coinKey": "USDC",
         "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-        "priceUSD": "1.0012830013",
+        "priceUSD": "1.0019280726",
         "tags": [
          "stablecoin"
         ],
@@ -2130,7 +2129,7 @@
         "name": "USD Coin",
         "coinKey": "USDC",
         "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-        "priceUSD": "1.0012830013",
+        "priceUSD": "1.0019280726",
         "tags": [
          "stablecoin"
         ],
@@ -2156,11 +2155,11 @@
        "gasCosts": [
         {
          "type": "SEND",
-         "price": "6000039",
+         "price": "6473365",
          "estimate": "130000",
          "limit": "569000",
-         "amount": "780005070000",
-         "amountUSD": "0.0012",
+         "amount": "841537450000",
+         "amountUSD": "0.0013",
          "token": {
           "address": "0x0000000000000000000000000000000000000000",
           "chainId": 8453,
@@ -2169,7 +2168,7 @@
           "name": "ETH",
           "coinKey": "ETH",
           "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-          "priceUSD": "1587.5",
+          "priceUSD": "1559.35",
           "tags": [
            "major_asset"
           ],
@@ -2196,7 +2195,7 @@
           "name": "USD Coin",
           "coinKey": "USDC",
           "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-          "priceUSD": "1.0012830013",
+          "priceUSD": "1.0019280726",
           "tags": [
            "stablecoin"
           ],
@@ -2236,7 +2235,7 @@
       }
      },
      {
-      "id": "638d8eed-aaf2-4c59-abbf-ef3f96380a75",
+      "id": "a8a3992a-7a19-4349-a8f8-d2f4be0c9822",
       "type": "cross",
       "action": {
        "fromChainId": 8453,
@@ -2249,7 +2248,7 @@
         "name": "USD Coin",
         "coinKey": "USDC",
         "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-        "priceUSD": "1.0012830013",
+        "priceUSD": "1.0019280726",
         "tags": [
          "stablecoin"
         ],
@@ -2271,7 +2270,7 @@
         "name": "USD Coin",
         "coinKey": "USDC",
         "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-        "priceUSD": "1.0021404534",
+        "priceUSD": "0.9978182313",
         "tags": [
          "stablecoin"
         ],
@@ -2297,11 +2296,11 @@
        "gasCosts": [
         {
          "type": "SEND",
-         "price": "6000039",
+         "price": "6473365",
          "estimate": "210000",
          "limit": "673000",
-         "amount": "1260008190000",
-         "amountUSD": "0.0020",
+         "amount": "1359406650000",
+         "amountUSD": "0.0021",
          "token": {
           "address": "0x0000000000000000000000000000000000000000",
           "chainId": 8453,
@@ -2310,7 +2309,7 @@
           "name": "ETH",
           "coinKey": "ETH",
           "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-          "priceUSD": "1587.5",
+          "priceUSD": "1559.35",
           "tags": [
            "major_asset"
           ],
@@ -2339,12 +2338,12 @@
     ],
     "integrator": "lifi-api",
     "executionType": "transaction",
-    "recommendedSlippage": 0.0050079600000000005
+    "recommendedSlippage": 0.005250844866674422
    },
    "status": 200,
    "answer": {
     "type": "lifi",
-    "id": "9490a8e0-3821-4987-a91f-989b53f97d88:0",
+    "id": "d19082e5-fd7c-4caa-acc4-3028b8f855a0:0",
     "tool": "polymerStandard",
     "toolDetails": {
      "key": "polymerStandard",
@@ -2360,7 +2359,7 @@
       "name": "USD Coin",
       "coinKey": "USDC",
       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-      "priceUSD": "1.0012830013",
+      "priceUSD": "1.0019280726",
       "tags": [
        "stablecoin"
       ],
@@ -2382,7 +2381,7 @@
       "name": "USD Coin",
       "coinKey": "USDC",
       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-      "priceUSD": "1.0021404534",
+      "priceUSD": "0.9978182313",
       "tags": [
        "stablecoin"
       ],
@@ -2419,7 +2418,7 @@
         "name": "USD Coin",
         "coinKey": "USDC",
         "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-        "priceUSD": "1.0012830013",
+        "priceUSD": "1.0019280726",
         "tags": [
          "stablecoin"
         ],
@@ -2452,11 +2451,11 @@
      "gasCosts": [
       {
        "type": "SEND",
-       "price": "6000039",
-       "estimate": "253360",
-       "limit": "729368",
-       "amount": "1520169881040",
-       "amountUSD": "0.0024",
+       "price": "6473365",
+       "estimate": "253348",
+       "limit": "729352",
+       "amount": "1640014076020",
+       "amountUSD": "0.0026",
        "token": {
         "address": "0x0000000000000000000000000000000000000000",
         "chainId": 8453,
@@ -2465,7 +2464,7 @@
         "name": "ETH",
         "coinKey": "ETH",
         "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-        "priceUSD": "1587.5",
+        "priceUSD": "1559.35",
         "tags": [
          "major_asset"
         ],
@@ -2481,12 +2480,12 @@
       }
      ],
      "executionDuration": 1080,
-     "fromAmountUSD": "25.0321",
-     "toAmountUSD": "24.9909"
+     "fromAmountUSD": "25.0482",
+     "toAmountUSD": "24.8831"
     },
     "includedSteps": [
      {
-      "id": "724b2d50-bb78-421e-b4ea-9f9e925bf44d",
+      "id": "cff03d5c-1030-4e28-b74a-d6b281addca7",
       "type": "protocol",
       "action": {
        "fromChainId": 8453,
@@ -2499,7 +2498,7 @@
         "name": "USD Coin",
         "coinKey": "USDC",
         "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-        "priceUSD": "1.0012830013",
+        "priceUSD": "1.0019280726",
         "tags": [
          "stablecoin"
         ],
@@ -2521,7 +2520,7 @@
         "name": "USD Coin",
         "coinKey": "USDC",
         "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-        "priceUSD": "1.0012830013",
+        "priceUSD": "1.0019280726",
         "tags": [
          "stablecoin"
         ],
@@ -2547,11 +2546,11 @@
        "gasCosts": [
         {
          "type": "SEND",
-         "price": "6000039",
+         "price": "6473365",
          "estimate": "130000",
          "limit": "569000",
-         "amount": "780005070000",
-         "amountUSD": "0.0012",
+         "amount": "841537450000",
+         "amountUSD": "0.0013",
          "token": {
           "address": "0x0000000000000000000000000000000000000000",
           "chainId": 8453,
@@ -2560,7 +2559,7 @@
           "name": "ETH",
           "coinKey": "ETH",
           "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-          "priceUSD": "1587.5",
+          "priceUSD": "1559.35",
           "tags": [
            "major_asset"
           ],
@@ -2587,7 +2586,7 @@
           "name": "USD Coin",
           "coinKey": "USDC",
           "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-          "priceUSD": "1.0012830013",
+          "priceUSD": "1.0019280726",
           "tags": [
            "stablecoin"
           ],
@@ -2627,7 +2626,7 @@
       }
      },
      {
-      "id": "638d8eed-aaf2-4c59-abbf-ef3f96380a75",
+      "id": "a8a3992a-7a19-4349-a8f8-d2f4be0c9822",
       "type": "cross",
       "action": {
        "fromChainId": 8453,
@@ -2640,7 +2639,7 @@
         "name": "USD Coin",
         "coinKey": "USDC",
         "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-        "priceUSD": "1.0012830013",
+        "priceUSD": "1.0019280726",
         "tags": [
          "stablecoin"
         ],
@@ -2662,7 +2661,7 @@
         "name": "USD Coin",
         "coinKey": "USDC",
         "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
-        "priceUSD": "1.0021404534",
+        "priceUSD": "0.9978182313",
         "tags": [
          "stablecoin"
         ],
@@ -2688,11 +2687,11 @@
        "gasCosts": [
         {
          "type": "SEND",
-         "price": "6000039",
+         "price": "6473365",
          "estimate": "210000",
          "limit": "673000",
-         "amount": "1260008190000",
-         "amountUSD": "0.0020",
+         "amount": "1359406650000",
+         "amountUSD": "0.0021",
          "token": {
           "address": "0x0000000000000000000000000000000000000000",
           "chainId": 8453,
@@ -2701,7 +2700,7 @@
           "name": "ETH",
           "coinKey": "ETH",
           "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
-          "priceUSD": "1587.5",
+          "priceUSD": "1559.35",
           "tags": [
            "major_asset"
           ],
@@ -2736,13 +2735,13 @@
     "transactionRequest": {
      "value": "0x0",
      "to": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
-     "data": "0x17917a4e000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000002200000000000000000000000000000000000000000000000000000000000000420cf97ed3278e655c86f280a8684309fee9b7b33d3ae2528eb15869ea933692f2f000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000001800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000017c841c000000000000000000000000000000000000000000000000000000000000a4b100000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f706f6c796d65725374616e64617264000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000086c6966692d61706900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000020000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000000000017d784000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000a4332d746b000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000001000000000000000000000000c06ebbefd94032b85424d51906e2a335efae264b000000000000000000000000000000000000000000000000000000000000f42400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007d0000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000000000e00000000000000000000000000000000000000000000000000000000000000000",
+     "data": "0x17917a4e000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000002200000000000000000000000000000000000000000000000000000000000000420d69adf6a1d0003eb4c11788439e1b06a62bbd36f12660b3c68f9a61fa83178c5000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000001800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000017c841c000000000000000000000000000000000000000000000000000000000000a4b100000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f706f6c796d65725374616e64617264000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000086c6966692d61706900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000020000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000000000017d784000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000a4332d746b000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000001000000000000000000000000c06ebbefd94032b85424d51906e2a335efae264b000000000000000000000000000000000000000000000000000000000000f42400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007d0000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000000000e00000000000000000000000000000000000000000000000000000000000000000",
      "from": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
      "chainId": 8453,
-     "gasPrice": "0x5b8da7",
-     "gasLimit": "0xb2118"
+     "gasPrice": "0x62c695",
+     "gasLimit": "0xb2108"
     },
-    "transactionId": "0xcf97ed3278e655c86f280a8684309fee9b7b33d3ae2528eb15869ea933692f2f"
+    "transactionId": "0xd69adf6a1d0003eb4c11788439e1b06a62bbd36f12660b3c68f9a61fa83178c5"
    }
   },
   {
@@ -2763,18 +2762,18 @@
      "finalityThreshold": 1000,
      "minimumFee": 1.3,
      "forwardFee": {
-      "low": 65363,
-      "med": 66827,
-      "high": 68290
+      "low": 65083,
+      "med": 66520,
+      "high": 67956
      }
     },
     {
      "finalityThreshold": 2000,
      "minimumFee": 0,
      "forwardFee": {
-      "low": 65363,
-      "med": 66827,
-      "high": 68290
+      "low": 65083,
+      "med": 66520,
+      "high": 67956
      }
     }
    ]
@@ -2788,18 +2787,18 @@
      "finalityThreshold": 1000,
      "minimumFee": 1.3,
      "forwardFee": {
-      "low": 75217,
-      "med": 77619,
-      "high": 80021
+      "low": 79377,
+      "med": 82175,
+      "high": 84973
      }
     },
     {
      "finalityThreshold": 2000,
      "minimumFee": 0,
      "forwardFee": {
-      "low": 75217,
-      "med": 77619,
-      "high": 80021
+      "low": 79377,
+      "med": 82175,
+      "high": 84973
      }
     }
    ]
@@ -2831,9 +2830,9 @@
      "status": "Available",
      "pending_inbound_asset": "156079849",
      "pending_inbound_rune": "0",
-     "balance_asset": "20267957633",
-     "balance_rune": "2100783691929673",
-     "asset_tor_price": "5208524691732",
+     "balance_asset": "20255554249",
+     "balance_rune": "2102159472306958",
+     "asset_tor_price": "4964920610220",
      "pool_units": "10162466833674327513078640",
      "LP_units": "196407893211523",
      "synth_units": "10162466833477919619867117",
@@ -2846,10 +2845,10 @@
      "synth_supply_remaining": "0",
      "derived_depth_bps": "0",
      "trading_halted": true,
-     "volume_rune": "26599261426137128",
-     "volume_asset": "264421750687",
+     "volume_rune": "26035896006405465",
+     "volume_asset": "257458832653",
      "pol_reserve_rune_deposited": "0",
-     "rolling_pool_liquidity_fee_rune": "10187666553910"
+     "rolling_pool_liquidity_fee_rune": "13172670801613"
     },
     {
      "asset": "ETH.ETH",
@@ -2857,12 +2856,12 @@
      "status": "Available",
      "pending_inbound_asset": "1584000",
      "pending_inbound_rune": "1000000",
-     "balance_asset": "202511670644",
-     "balance_rune": "641658265919046",
-     "asset_tor_price": "159219814852",
-     "pool_units": "190726951094518",
+     "balance_asset": "199777864143",
+     "balance_rune": "650533150163330",
+     "asset_tor_price": "155780411730",
+     "pool_units": "196294787068802",
      "LP_units": "62069445628482",
-     "synth_units": "128657505466036",
+     "synth_units": "134225341440320",
      "synth_supply": "273214102394",
      "savers_depth": "270839863332",
      "savers_units": "244801350699",
@@ -2872,22 +2871,50 @@
      "synth_supply_remaining": "0",
      "derived_depth_bps": "10000",
      "trading_halted": false,
-     "volume_rune": "26210285148255155",
-     "volume_asset": "8615977001028",
+     "volume_rune": "26264474846282626",
+     "volume_asset": "8556951139032",
      "pol_reserve_rune_deposited": "0",
-     "rolling_pool_liquidity_fee_rune": "10191601116971"
+     "rolling_pool_liquidity_fee_rune": "13312145922016"
     }
    ]
   },
   {
    "method": "GET",
-   "url": "https://gateway.liquify.com/chain/thorchain_api/thorchain/quote/swap?from_asset=ETH.ETH&to_asset=BTC.BTC&amount=10000000&destination=bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq&refund_address=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-   "status": 400,
-   "answer": {
-    "code": 3,
-    "message": "failed to simulate swap: failed to simulate handler: trading is halted, can't process swap: invalid request",
-    "details": []
-   }
+   "url": "https://gateway.liquify.com/chain/thorchain_api/thorchain/inbound_addresses",
+   "status": 200,
+   "answer": [
+    {
+     "chain": "BTC",
+     "pub_key": "thorpub1addwnpepqgcxqcnmpq204xmk02aart7mtdqzct8ts8cvyr7clffnxh2zq65q2nnyr03",
+     "address": "bc1qleccj86rxr9r0mp8v8pqkf7dqfjptmn96kxxs9",
+     "halted": true,
+     "global_trading_paused": false,
+     "chain_trading_paused": true,
+     "chain_lp_actions_paused": true,
+     "observed_fee_rate": "8",
+     "gas_rate": "12",
+     "gas_rate_units": "satsperbyte",
+     "outbound_tx_size": "1000",
+     "outbound_fee": "3357",
+     "dust_threshold": "1000"
+    },
+    {
+     "chain": "ETH",
+     "pub_key": "thorpub1addwnpepqgcxqcnmpq204xmk02aart7mtdqzct8ts8cvyr7clffnxh2zq65q2nnyr03",
+     "address": "0x8c479a5882246ee5dd6937f128712e7f30eeb3a5",
+     "router": "0xD37BbE5744D730a1d98d8DC97c42F0Ca46aD7146",
+     "halted": false,
+     "global_trading_paused": false,
+     "chain_trading_paused": false,
+     "chain_lp_actions_paused": true,
+     "observed_fee_rate": "10",
+     "gas_rate": "15",
+     "gas_rate_units": "gwei",
+     "outbound_tx_size": "100000",
+     "outbound_fee": "16048",
+     "dust_threshold": "1000"
+    }
+   ]
   },
   {
    "method": "GET",
@@ -2909,14 +2936,14 @@
    "status": 200,
    "answer": [
     {
-     "balance_cacao": "125865127911772810",
-     "balance_asset": "2172712803",
+     "balance_cacao": "126140981935823553",
+     "balance_asset": "2169397547",
      "asset": "BTC.BTC",
      "LP_units": "111978421738857506",
-     "pool_units": "113520531864882457",
+     "pool_units": "113522921009995845",
      "status": "Available",
      "decimals": 8,
-     "synth_units": "1542110126024951",
+     "synth_units": "1544499271138339",
      "synth_supply": "59030069",
      "pending_inbound_cacao": "0",
      "pending_inbound_asset": "0",
@@ -2924,18 +2951,50 @@
      "bondable": true
     },
     {
-     "balance_cacao": "47977663155843206",
-     "balance_asset": "27472183199",
+     "balance_cacao": "48112437146117609",
+     "balance_asset": "27437249710",
      "asset": "ETH.ETH",
      "LP_units": "52436057035161220",
-     "pool_units": "52562783031848258",
+     "pool_units": "52562944771596873",
      "status": "Available",
-     "synth_units": "126725996687038",
+     "synth_units": "126887736435653",
      "synth_supply": "132467864",
      "pending_inbound_cacao": "0",
      "pending_inbound_asset": "0",
      "synth_mint_paused": false,
      "bondable": true
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "url": "https://mayanode.mayachain.info/mayachain/inbound_addresses",
+   "status": 200,
+   "answer": [
+    {
+     "chain": "BTC",
+     "pub_key": "mayapub1addwnpepqwfr3pv4lta4p9vk8v9348tqzlxxt0fvdfm3lupgfp8wl7n6zgw7sks62ev",
+     "address": "bc1q35ke4azc0jywsny3nvs667dthh9n22yyc2v39q",
+     "halted": false,
+     "observed_fee_rate": "8",
+     "gas_rate": "12",
+     "gas_rate_units": "satsperbyte",
+     "outbound_tx_size": "1000",
+     "outbound_fee": "4134",
+     "dust_threshold": "10000"
+    },
+    {
+     "chain": "ETH",
+     "pub_key": "mayapub1addwnpepqwfr3pv4lta4p9vk8v9348tqzlxxt0fvdfm3lupgfp8wl7n6zgw7sks62ev",
+     "address": "0xfab1eb69ff4aec9b32456c8f154d65e0b7836732",
+     "router": "0xe3985E6b61b814F7Cdb188766562ba71b446B46d",
+     "halted": false,
+     "observed_fee_rate": "1",
+     "gas_rate": "1",
+     "gas_rate_units": "gwei",
+     "outbound_tx_size": "100000",
+     "outbound_fee": "6400",
+     "dust_threshold": "0"
     }
    ]
   },
@@ -2952,57 +3011,25 @@
     "fees": {
      "asset": "BTC.BTC",
      "affiliate": "0",
-     "outbound": "2081",
+     "outbound": "4134",
      "liquidity": "151",
-     "total": "2232",
+     "total": "4285",
      "slippage_bps": 5,
-     "total_bps": 73
+     "total_bps": 140
     },
     "router": "0xe3985E6b61b814F7Cdb188766562ba71b446B46d",
-    "expiry": 1796393031,
+    "expiry": 1796400032,
     "warning": "Do not cache this response. Do not send funds after the expiry.",
     "notes": "Base Asset: Send the inbound_address the asset with the memo encoded in hex in the data field. Tokens: First approve router to spend tokens from user: asset.approve(router, amount). Then call router.depositWithExpiry(inbound_address, asset, amount, memo, expiry). Asset is the token contract address. Amount should be in native asset decimals (eg 1e18 for most tokens). Do not send to or from contract addresses.",
-    "recommended_min_amount_in": "276116",
+    "recommended_min_amount_in": "548316",
     "recommended_gas_rate": "1",
     "gas_rate_units": "gwei",
     "memo": "=:b:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq/0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-    "expected_amount_out": "299085",
+    "expected_amount_out": "297140",
     "max_streaming_quantity": 0,
     "streaming_swap_blocks": 0,
     "total_swap_seconds": 24
    }
-  },
-  {
-   "method": "GET",
-   "url": "https://mayanode.mayachain.info/mayachain/inbound_addresses",
-   "status": 200,
-   "answer": [
-    {
-     "chain": "BTC",
-     "pub_key": "mayapub1addwnpepqwfr3pv4lta4p9vk8v9348tqzlxxt0fvdfm3lupgfp8wl7n6zgw7sks62ev",
-     "address": "bc1q35ke4azc0jywsny3nvs667dthh9n22yyc2v39q",
-     "halted": false,
-     "observed_fee_rate": "4",
-     "gas_rate": "6",
-     "gas_rate_units": "satsperbyte",
-     "outbound_tx_size": "1000",
-     "outbound_fee": "2081",
-     "dust_threshold": "10000"
-    },
-    {
-     "chain": "ETH",
-     "pub_key": "mayapub1addwnpepqwfr3pv4lta4p9vk8v9348tqzlxxt0fvdfm3lupgfp8wl7n6zgw7sks62ev",
-     "address": "0xfab1eb69ff4aec9b32456c8f154d65e0b7836732",
-     "router": "0xe3985E6b61b814F7Cdb188766562ba71b446B46d",
-     "halted": false,
-     "observed_fee_rate": "1",
-     "gas_rate": "1",
-     "gas_rate_units": "gwei",
-     "outbound_tx_size": "100000",
-     "outbound_fee": "6296",
-     "dust_threshold": "0"
-    }
-   ]
   },
   {
    "method": "GET",

@@ -109,6 +109,33 @@ export function thorProvider(fetchFn: FetchFn, config: ThorConfig, chains: Chain
     return poolCache.assets
   }
 
+  let inboundCache: { at: number; list: Inbound[] } | undefined
+  /** Vaults and halt flags per chain. `fresh` asks again: right before a deposit nothing older than now will do. */
+  const inbounds = async (fresh = false): Promise<Inbound[]> => {
+    if (!fresh && inboundCache && Date.now() - inboundCache.at < 60_000) return inboundCache.list
+    inboundCache = { at: Date.now(), list: await fetchJson<Inbound[]>(fetchFn, `${config.api}/inbound_addresses`) }
+    return inboundCache.list
+  }
+
+  /** Why the network does not swap through a chain right now, or undefined when it does. */
+  const pausedReason = (list: Inbound[], code: string): string | undefined => {
+    const entry = list.find((i) => i.chain === code)
+    if (!entry) return `${config.name} lists no vault for ${code} right now`
+    if (entry.global_trading_paused) return `${config.name} has paused all trading right now`
+    return entry.halted || entry.chain_trading_paused ? `${config.name} has paused ${code} right now` : undefined
+  }
+  /**
+   * Refuses a swap when the network has halted the chain it starts from or the one it pays out
+   * on. A deposit into a halted chain is not seen, and a payout on one waits until it resumes.
+   */
+  const refusePaused = (list: Inbound[], request: QuoteRequest): void => {
+    const codes = new Set([config.chainCodes[request.from.chainKey]!, config.chainCodes[request.to.chainKey]!])
+    for (const code of codes) {
+      const why = pausedReason(list, code)
+      if (why) throw new Error(`${why}; no swap through it is offered until it resumes`)
+    }
+  }
+
   /** The network's name for a token, or undefined if it does not trade here. */
   const assetOf = (token: Token, available: string[]): string | undefined => {
     const code = config.chainCodes[token.chainKey]
@@ -158,6 +185,8 @@ export function thorProvider(fetchFn: FetchFn, config: ThorConfig, chains: Chain
       const available = await pools()
       const [fromAsset, toAsset] = [assetOf(request.from, available), assetOf(request.to, available)]
       if (!fromAsset || !toAsset || fromAsset === toAsset) return []
+      // A halted chain gives no quote, so it is never ranked, chosen or saved as a route.
+      refusePaused(await inbounds(), request)
 
       let q: NodeQuote
       try {
@@ -165,6 +194,8 @@ export function thorProvider(fetchFn: FetchFn, config: ThorConfig, chains: Chain
       } catch (err) {
         // Bitcoin-family deposits carry the memo in a data output of at most 80 bytes; long destination addresses do not fit.
         if (/memo too long/.test((err as Error).message)) return []
+        // The node's own refusal for a halt the flags did not show yet, in the app's words.
+        if (/trading is (halted|paused)/i.test((err as Error).message)) throw new Error(`${config.name} has paused trading for this swap right now; it is not offered until trading resumes`)
         throw err
       }
       const normalised = rescale(request.amount, request.from.decimals, NORMAL)
@@ -206,8 +237,14 @@ export function thorProvider(fetchFn: FetchFn, config: ThorConfig, chains: Chain
       if (outAmount(q, request.to) < quote.toAmountMin) throw new Error(`The ${config.name} rate moved below your minimum since the quote; nothing was sent`)
 
       const code = config.chainCodes[request.from.chainKey]!
-      const inbound = (await fetchJson<Inbound[]>(fetchFn, `${config.api}/inbound_addresses`)).find((i) => i.chain === code)
-      if (!inbound || inbound.halted || inbound.chain_trading_paused || inbound.global_trading_paused) throw new Error(`${config.name} has paused deposits on ${code}`)
+      // Asked again, not taken from the quote: a chain can be halted between the quote and the deposit.
+      const list = await inbounds(true)
+      try {
+        refusePaused(list, request)
+      } catch (err) {
+        throw new Error(`${(err as Error).message}. Nothing was sent.`)
+      }
+      const inbound = list.find((i) => i.chain === code)!
       if (!q.inbound_address || q.inbound_address !== inbound.address) throw new Error(`${config.name} returned inconsistent deposit addresses; refusing to send`)
 
       const memo = memoWithLimit(q.memo, quote.toAmountMin, request.to)

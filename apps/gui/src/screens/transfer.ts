@@ -180,7 +180,7 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
       results,
       h('h2', {}, `${routes.length} route${routes.length === 1 ? '' : 's'}, ${engine.settings.prefer} first`),
       h('div', { class: 'table-wrap' }, h('table', { class: 'data routes' }, h('caption', { class: 'sr-only' }, 'Routes ranked by what arrives'), h('thead', {}, h('tr', {}, h('th', {}, h('span', { class: 'sr-only' }, 'Choose')), h('th', { scope: 'col' }, 'Via'), h('th', { scope: 'col', class: 'num' }, 'You receive'), h('th', { scope: 'col', class: 'num' }, 'At worst'), h('th', { scope: 'col', class: 'num' }, 'Gas + fees'), h('th', { scope: 'col', class: 'num' }, 'Net value'), h('th', { scope: 'col', class: 'num' }, 'Time'))), body)),
-      errors.length ? h('p', { class: 'hint' }, `Some sources did not answer: ${errors.join('; ')}`) : null,
+      errors.length ? h('p', { class: 'hint' }, `Some sources gave no route: ${errors.join('; ')}`) : null,
       detail,
       h('div', { class: 'actions' }, save, send),
     )

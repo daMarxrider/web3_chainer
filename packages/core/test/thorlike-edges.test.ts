@@ -17,16 +17,21 @@ const DEST = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
 const request = (from: Token, to: Token, amount = 10n ** 18n): QuoteRequest => ({ from, to, amount, fromAddress: '0xme', toAddress: DEST, slippage: 0.01 })
 
 type QuoteAnswer = Record<string, unknown> | { error: string }
-/** A THORNode whose pools, swap quotes (in turn) and inbound list each test sets. */
-function node(opts: { pools?: { asset: string; status: string }[]; quotes?: QuoteAnswer[]; inbound?: Record<string, unknown>[] } = {}) {
+const HEALTHY = [{ chain: 'ETH', address: VAULT, halted: false, gas_rate: '15', gas_rate_units: 'gwei' }, { chain: 'BTC', address: 'bc1qvault', halted: false }]
+/**
+ * A THORNode whose pools, swap quotes (in turn) and inbound list each test sets. `inboundAtDeposit` is
+ * the list from the second time it is asked for: the state of the chains when the deposit is built.
+ */
+function node(opts: { pools?: { asset: string; status: string }[]; quotes?: QuoteAnswer[]; inbound?: Record<string, unknown>[]; inboundAtDeposit?: Record<string, unknown>[] } = {}) {
   const calls: string[] = []
   let quoteNo = 0
+  let inboundNo = 0
   const fetchFn = (async (url: string) => {
     const u = new URL(url)
     calls.push(u.pathname)
     const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status })
     if (u.pathname.endsWith('/pools')) return json(opts.pools ?? [{ asset: 'ETH.ETH', status: 'Available' }, { asset: 'BTC.BTC', status: 'Available' }])
-    if (u.pathname.endsWith('/inbound_addresses')) return json(opts.inbound ?? [{ chain: 'ETH', address: VAULT, halted: false, gas_rate: '15', gas_rate_units: 'gwei' }])
+    if (u.pathname.endsWith('/inbound_addresses')) return json((inboundNo++ > 0 ? opts.inboundAtDeposit : undefined) ?? opts.inbound ?? HEALTHY)
     if (u.pathname.endsWith('/quote/swap')) {
       const q = (opts.quotes ?? [swapQuote()])[Math.min(quoteNo++, (opts.quotes?.length ?? 1) - 1)]!
       return 'error' in q ? json({ message: q.error }, 400) : json(q)
@@ -62,8 +67,9 @@ test('a destination too long for a Bitcoin memo gives no quote instead of an err
 })
 
 test('any other refusal by the node is passed on', async () => {
-  const n = node({ quotes: [{ error: 'trading is halted' }] })
-  await assert.rejects(thor(n).getQuotes(request(ETH, BTC), 'cheapest'), /trading is halted/)
+  // A trading halt has its own words (thorlike-halts.test.ts); anything else comes through as the node said it.
+  const n = node({ quotes: [{ error: 'destination address is not valid for the network' }] })
+  await assert.rejects(thor(n).getQuotes(request(ETH, BTC), 'cheapest'), /responded 400: destination address is not valid for the network/)
 })
 
 test('a payout that would not cover the network’s fee is reported in plain words', async () => {
@@ -178,24 +184,27 @@ test('a rate exactly at the quoted minimum is still sent', async () => {
   assert.equal((await quoteThenBuild(n)).length, 1)
 })
 
-test('a halted source chain stops the deposit', async () => {
-  const n = node({ inbound: [{ chain: 'ETH', address: VAULT, halted: true }] })
-  await assert.rejects(quoteThenBuild(n), /^Error: thorchain has paused deposits on ETH$/)
+// A chain can be halted between the quote and the deposit; halts already there at the quote are in thorlike-halts.test.ts.
+const BTC_OK = { chain: 'BTC', address: 'bc1qvault', halted: false }
+
+test('a source chain halted since the quote stops the deposit', async () => {
+  const n = node({ inboundAtDeposit: [{ chain: 'ETH', address: VAULT, halted: true }, BTC_OK] })
+  await assert.rejects(quoteThenBuild(n), /^Error: thorchain has paused ETH right now; no swap through it is offered until it resumes\. Nothing was sent\.$/)
 })
 
-test('paused trading on the source chain stops the deposit', async () => {
-  const n = node({ inbound: [{ chain: 'ETH', address: VAULT, halted: false, chain_trading_paused: true }] })
-  await assert.rejects(quoteThenBuild(n), /paused deposits on ETH/)
+test('trading paused on the source chain since the quote stops the deposit', async () => {
+  const n = node({ inboundAtDeposit: [{ chain: 'ETH', address: VAULT, halted: false, chain_trading_paused: true }, BTC_OK] })
+  await assert.rejects(quoteThenBuild(n), /thorchain has paused ETH right now.* Nothing was sent\.$/)
 })
 
-test('globally paused trading stops the deposit', async () => {
-  const n = node({ inbound: [{ chain: 'ETH', address: VAULT, halted: false, global_trading_paused: true }] })
-  await assert.rejects(quoteThenBuild(n), /paused deposits on ETH/)
+test('trading paused everywhere since the quote stops the deposit', async () => {
+  const n = node({ inboundAtDeposit: [{ chain: 'ETH', address: VAULT, halted: false, global_trading_paused: true }, BTC_OK] })
+  await assert.rejects(quoteThenBuild(n), /thorchain has paused all trading right now.* Nothing was sent\.$/)
 })
 
-test('a source chain missing from the vault list stops the deposit', async () => {
-  const n = node({ inbound: [{ chain: 'BTC', address: 'bc1qvault', halted: false }] })
-  await assert.rejects(quoteThenBuild(n), /paused deposits on ETH/)
+test('a source chain gone from the vault list since the quote stops the deposit', async () => {
+  const n = node({ inboundAtDeposit: [BTC_OK] })
+  await assert.rejects(quoteThenBuild(n), /thorchain lists no vault for ETH right now.* Nothing was sent\.$/)
 })
 
 test('a quote naming a different vault than the vault list is refused', async () => {

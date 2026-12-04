@@ -36,8 +36,10 @@ await test('every answer in the snapshot has the fields the app reads', () => {
   assert.deepEqual(snapshot.exchanges.flatMap(answerProblems), [])
 })
 
-/** Services whose quote was refused for a trading halt when the snapshot was recorded: their later steps could not run. */
-const haltedThen = new Set(snapshot.exchanges.filter((e) => e.status === 400).map((e) => endpointOf(e)?.service))
+/** A recorded list of vaults that shows a chain halted or trading paused. */
+const showsHalt = (e: Exchange) => endpointOf(e)?.name === 'deposit addresses' && (e.answer as Record<string, unknown>[]).some((v) => v.halted === true || v.chain_trading_paused === true || v.global_trading_paused === true)
+/** Services that had a chain halted, or refused the quote for a halt, when the snapshot was recorded: their later steps could not run. */
+const haltedThen = new Set(snapshot.exchanges.filter((e) => e.status === 400 || showsHalt(e)).map((e) => endpointOf(e)?.service))
 
 await test('the snapshot holds an answer for every endpoint the app uses, except behind a trading halt', () => {
   const answered = new Set(snapshot.exchanges.map((e) => endpointOf(e)))
@@ -177,7 +179,9 @@ const NODE_TOKENS: Token[] = [
 /** A plausible recipient on a chain; Bitcoin Cash in the prefixed form wallets show. */
 const RECIPIENT: Record<string, string> = { eth: '0x2222222222222222222222222222222222222222', btc: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', doge: 'DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L', bch: 'bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a' }
 const nodes = (f: typeof fetch): BridgeProvider[] => [thorProvider(f, THORCHAIN, NODE_CHAINS), thorProvider(f, MAYA, NODE_CHAINS)]
-const nodeAnswer = (url: URL) => (url.pathname.endsWith('/pools') ? POOLS : NODE_QUOTE)
+const VAULTS = ['ETH', 'BTC', 'DOGE', 'BCH'].map((chain) => ({ chain, address: `${chain}-vault`, halted: false }))
+const NODE_ANSWERS: Record<string, unknown> = { pools: POOLS, inbound_addresses: VAULTS, swap: NODE_QUOTE }
+const nodeAnswer = (url: URL) => NODE_ANSWERS[url.pathname.split('/').pop() ?? '']
 
 await test('THORChain and Maya: every quote request the app can build has the agreed format, for coins, tokens and each address form', async () => {
   let quoteRequests = 0
@@ -189,7 +193,7 @@ await test('THORChain and Maya: every quote request the app can build has the ag
     async ({ node, ...request }) => {
       const sent = await requestsOf(nodeAnswer, (f) => nodes(f)[node].getQuotes(request, 'cheapest'))
       assert.deepEqual(sent.flatMap(requestProblems), [])
-      quoteRequests += sent.length - 1
+      quoteRequests += sent.filter((e) => e.url.includes('/quote/swap')).length
     },
   )
   assert.ok(quoteRequests > 50, `only ${String(quoteRequests)} quote requests were built`)

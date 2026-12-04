@@ -139,10 +139,10 @@ const ETH_TO_BTC: QuoteRequest = {
 }
 const SERVICE: Record<ThorConfig['name'], Service> = { thorchain: 'THORChain', maya: 'Maya' }
 
-/** A node that understood the quote request but has trading switched off answers 400 with this in the message. */
+/** The provider's own words for a chain the network has halted or a swap it has paused (thorlike.ts). */
 function haltedOr(err: unknown): Error {
   const message = err instanceof Error ? err.message : String(err)
-  return /responded 400: .*(halted|paused)/i.test(message) ? new Halted(message) : new Error(message)
+  return /has paused|lists no vault/.test(message) ? new Halted(message) : new Error(message)
 }
 
 function nodeSteps(fetchFn: FetchFn, config: ThorConfig): Step[] {
