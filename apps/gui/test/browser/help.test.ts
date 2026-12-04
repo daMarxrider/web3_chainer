@@ -261,6 +261,16 @@ await test('the same chain on both sides with another token offers a swap on tha
   assert.match(await page.text('.route-detail'), /100 USDC on Arbitrum\s+0\.0333 ETH on Arbitrum/)
 })
 
+await test('a swap on one chain runs to its end after the one confirmation, and what arrives is on that chain', options, async (t) => {
+  const page = await sameChainForm(t, 'ETH')
+  await page.waitFor('document.querySelectorAll("input[name=route]").length > 0')
+  await page.click('button', 'Review and send')
+  await page.waitFor('document.querySelector("dialog[open]")', 45_000)
+  await page.click('dialog[open] button', 'Send now')
+  await page.waitFor('document.querySelector(".job-result .banner")', 30_000)
+  assert.equal(await page.text('.job-result'), 'Done. Received 0.0333 ETH at 0x9858Ef…aEda94.')
+})
+
 await test('the same token on the same chain on both sides is refused in plain words, before any route is asked for', options, async (t) => {
   const page = await sameChainForm(t, '')
   await page.waitFor('document.querySelector(".transfer-form .form-error").textContent !== ""')

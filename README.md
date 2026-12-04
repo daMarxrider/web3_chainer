@@ -75,6 +75,7 @@ chainer balances arbitrum  # your tokens on a chain
 ```sh
 chainer quote 100 USDC arbitrum base             # same token on another chain
 chainer quote 100 USDC arbitrum ETH optimism     # into a different token
+chainer quote 100 USDC arbitrum ETH arbitrum     # a swap without leaving the chain
 chainer quote 100 USDC arbitrum base --prefer fastest
 ```
 
