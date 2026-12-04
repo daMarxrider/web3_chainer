@@ -1,7 +1,17 @@
 import { h, replace } from '../dom.ts'
 import { engine } from '../engine.ts'
 import { disableFingerprint, enableFingerprint, fingerprintStatus } from '../fingerprint.ts'
+import { help } from '../help.ts'
 import { prefs, savePrefs, THEMES, type ThemeName } from '../prefs.ts'
+
+// ---- what the help buttons on this screen say ----
+
+const HELP_RANK = 'Cheapest puts the route first that leaves you the most after gas and fees. Fastest puts the quickest one first.'
+const HELP_SLIPPAGE = 'How far the price may move against you between the quote and the arrival before the transfer is refused or refunded. 0.5 is usual; thinly traded tokens can need more.'
+const HELP_LEGS = 'Two chains without a direct connection are joined through chains in between, one transfer per leg. This is the most legs a route found for you may have.'
+const HELP_LIMIT = 'A single transfer worth more than this is refused before anything is signed. Leave it empty for no limit. Test networks ignore it.'
+const HELP_AVOID = 'Token symbols separated by commas. A route that would pass through one of them, or deliver it, is not offered.'
+const HELP_GAS = 'Multiple: that many times the estimated gas cost of the next step. Fixed: always that value in dollars. Off: never send gas ahead.'
 
 /** Look, network mode and defaults. Everything here is stored on this device. */
 export async function settingsScreen(sheet: HTMLElement): Promise<void> {
@@ -47,13 +57,13 @@ export async function settingsScreen(sheet: HTMLElement): Promise<void> {
         err.textContent = (e2 as Error).message
       }
     } },
-    h('label', { class: 'row', for: 's-prefer' }, h('span', { class: 'label' }, 'Rank routes by'), prefer),
-    h('label', { class: 'row', for: 's-slippage' }, h('span', { class: 'label' }, 'Slippage, percent'), slippage),
-    h('label', { class: 'row', for: 's-hops' }, h('span', { class: 'label' }, 'Most legs per route'), hops),
-    h('label', { class: 'row', for: 's-limit' }, h('span', { class: 'label' }, 'Limit per transfer, USD'), limit),
-    h('label', { class: 'row', for: 's-avoid' }, h('span', { class: 'label' }, 'Never route through'), avoid),
+    h('label', { class: 'row', for: 's-prefer' }, h('span', { class: 'label with-help' }, 'Rank routes by', help('ranking', HELP_RANK)), prefer),
+    h('label', { class: 'row', for: 's-slippage' }, h('span', { class: 'label with-help' }, 'Slippage, percent', help('slippage', HELP_SLIPPAGE)), slippage),
+    h('label', { class: 'row', for: 's-hops' }, h('span', { class: 'label with-help' }, 'Most legs per route', help('legs per route', HELP_LEGS)), hops),
+    h('label', { class: 'row', for: 's-limit' }, h('span', { class: 'label with-help' }, 'Limit per transfer, USD', help('the limit per transfer', HELP_LIMIT)), limit),
+    h('label', { class: 'row', for: 's-avoid' }, h('span', { class: 'label with-help' }, 'Never route through', help('tokens to avoid', HELP_AVOID)), avoid),
     h('p', { class: 'hint' }, 'Gas: a small extra transfer is sent ahead to a chain a route stops on when its next leg would have no coin to pay with, and after a transfer to a recipient who has none of the destination chain’s coin. Both are shown and confirmed with the transfer.'),
-    h('label', { class: 'row', for: 's-gasmode' }, h('span', { class: 'label' }, 'Gas top-up'), gasMode),
+    h('label', { class: 'row', for: 's-gasmode' }, h('span', { class: 'label with-help' }, 'Gas top-up', help('the gas top-up', HELP_GAS)), gasMode),
     h('label', { class: 'row', for: 's-gasmult' }, h('span', { class: 'label' }, 'Multiplier'), gasMult),
     h('label', { class: 'row', for: 's-gasfixed' }, h('span', { class: 'label' }, 'Fixed value, USD'), gasFixed),
     err,

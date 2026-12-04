@@ -1,10 +1,14 @@
 import { freezeNote, routeEta, routeNetUsd, type Chain, type SweepPlan, type Token } from '@chainer/core'
 import { amount, duration, h, replace, usd } from '../dom.ts'
 import { engine } from '../engine.ts'
+import { help } from '../help.ts'
 import { icon } from '../icons.ts'
 import { tokenPicker } from '../tokenpicker.ts'
 import { askText, confirmRun } from './confirm.ts'
 import { showJobs } from './job.ts'
+
+const HELP_TARGET = 'Leave this empty and each token arrives as the same token on the other chain. Pick a token and everything you tick is converted into that one token there.'
+const HELP_RECIPIENT = 'Leave this empty to receive at this wallet’s own address on the destination chain. Otherwise type an address, or a label from the Address book.'
 
 const via = (r: { legs: { provider: string; tool: string }[] }) => r.legs.map((q) => `${q.provider}/${q.tool}`).join(' > ')
 
@@ -170,7 +174,7 @@ export async function sweepScreen(sheet: HTMLElement): Promise<void> {
     sheet,
     h('h1', { class: 'sheet-title' }, 'Bridge wallet'),
     h('p', { class: 'hint' }, 'Move many tokens from one chain to another. Each token becomes its own transfer, biggest value first, and the chain’s own coin goes last with enough held back for gas.'),
-    h('form', { class: 'form transfer-form', onSubmit: (e: Event) => e.preventDefault() }, h('fieldset', { class: 'group' }, h('legend', {}, 'Chains'), h('label', { class: 'row', for: 'sw-from' }, h('span', { class: 'label' }, 'From'), from), h('label', { class: 'row', for: 'sw-to' }, h('span', { class: 'label' }, 'To'), to), h('label', { class: 'row', for: 'sw-target' }, h('span', { class: 'label' }, 'Receive as'), targetPicker.el), h('label', { class: 'row', for: 'sw-recipient' }, h('span', { class: 'label' }, 'Recipient'), recipient), h('div', { class: 'actions' }, find))),
+    h('form', { class: 'form transfer-form', onSubmit: (e: Event) => e.preventDefault() }, h('fieldset', { class: 'group' }, h('legend', {}, 'Chains'), h('label', { class: 'row', for: 'sw-from' }, h('span', { class: 'label' }, 'From'), from), h('label', { class: 'row', for: 'sw-to' }, h('span', { class: 'label' }, 'To'), to), h('label', { class: 'row', for: 'sw-target' }, h('span', { class: 'label with-help' }, 'Receive as', help('the token to receive', HELP_TARGET)), targetPicker.el), h('label', { class: 'row', for: 'sw-recipient' }, h('span', { class: 'label with-help' }, 'Recipient', help('the recipient', HELP_RECIPIENT)), recipient), h('div', { class: 'actions' }, find))),
     err,
     held,
     h('div', { class: 'actions' }, planHint, plan),

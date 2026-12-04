@@ -110,7 +110,8 @@ describe('the Transfer screen', { concurrency: 6, skip: browserMissing }, () => 
 
   test('"all" of a token the wallet does not hold is refused', async (t) => {
     const page = await transferScreen(t)
-    await fillForm(page, { token: 'ETH', amount: 'all', toChain: 'eth' })
+    // Received on Base: the same coin on the same chain on both sides is refused before the amount is looked at.
+    await fillForm(page, { token: 'ETH', amount: 'all', toChain: 'bas' })
     await page.fill('#f-fromChain', 'bas')
     await page.waitFor('document.querySelector("#held-note").textContent.length > 0')
     page.setWorld(standardWorld({ balances: {} }))

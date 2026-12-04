@@ -1,8 +1,11 @@
 import { parseDuration, type Trigger } from '@chainer/core'
 import { h, replace, usd } from '../dom.ts'
 import { engine } from '../engine.ts'
+import { help } from '../help.ts'
 import { newSchedule } from '../scheduler.ts'
 import { askLocation } from './confirm.ts'
+
+const HELP_WHEN = 'Once at a time you choose, again and again at an interval, or as soon as the route’s total gas and fees are at or under a limit you set.'
 
 const mins = (ms: number) => (ms % 3_600_000 === 0 ? `${ms / 3_600_000} h` : `${Math.round(ms / 60_000)} min`)
 const triggerText = (t: Trigger) =>
@@ -80,7 +83,7 @@ export async function schedulesScreen(sheet: HTMLElement): Promise<void> {
       }
     } },
     h('label', { class: 'row', for: 'sc-route' }, h('span', { class: 'label' }, 'Saved route'), route),
-    h('label', { class: 'row', for: 'sc-kind' }, h('span', { class: 'label' }, 'When'), kind),
+    h('label', { class: 'row', for: 'sc-kind' }, h('span', { class: 'label with-help' }, 'When', help('when a schedule runs', HELP_WHEN)), kind),
     dynamic,
     err,
     h('div', { class: 'actions' }, add),
