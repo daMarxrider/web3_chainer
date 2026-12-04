@@ -1,5 +1,5 @@
 import { geoAllowed } from './geo.ts'
-import { findRoutes, netUsd } from './optimizer.ts'
+import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
 import { isNative } from './tokens.ts'
 import { executeQuote, getTransfer, trackTransfer, type TransferRecord } from './transfer.ts'
@@ -22,13 +22,11 @@ export function routeNetUsd(route: Route): number | undefined {
 }
 export const routeEta = (route: Route) => route.legs.reduce((sum, q) => sum + q.etaSeconds, 0)
 
+const lastLeg = (route: Route): Quote => route.legs[route.legs.length - 1]
+const earlierCosts = (route: Route) => route.legs.slice(0, -1).reduce((sum, q) => sum + q.costUsd + (q.riskUsd ?? 0), 0)
+
 export function rankRoutes(routes: Route[], prefer: Prefer): Route[] {
-  const value = (a: Route, b: Route) => {
-    const [na, nb] = [routeNetUsd(a), routeNetUsd(b)]
-    if (na !== undefined && nb !== undefined && na !== nb) return nb - na
-    const [ta, tb] = [a.legs.at(-1)!.toAmount, b.legs.at(-1)!.toAmount]
-    return ta === tb ? 0 : ta > tb ? -1 : 1
-  }
+  const value = mostValueFirst(routes, lastLeg, earlierCosts)
   const speed = (a: Route, b: Route) => routeEta(a) - routeEta(b)
   return [...routes].sort(prefer === 'fastest' ? (a, b) => speed(a, b) || value(a, b) : (a, b) => value(a, b) || speed(a, b))
 }

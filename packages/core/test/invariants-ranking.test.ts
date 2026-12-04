@@ -65,6 +65,48 @@ await test('ranking a ranked list changes nothing', async () => {
   })
 })
 
+// ---- a destination token without a known price ----
+
+const UNPRICED = requestOf(FROM, token('bas', 'ODD', 6), 1_000_000n)
+/** Some sources state a USD value (all at $0.002 a unit), some do not. */
+function partlyPricedQuote(g: Gen): Quote {
+  const toAmount = g.bigint(1n, 10n ** 6n)
+  return quoteOf(UNPRICED, { toAmount, toAmountUsd: g.bool() ? Number(toAmount) * 0.002 : undefined, costUsd: g.pick([0, 0.1, 0.5, 2]), etaSeconds: g.pick([30, 60, 600]) })
+}
+const partlyPriced = (g: Gen) => ({ quotes: g.list(0, 8, () => partlyPricedQuote(g)), prefer: g.pick(PREFER) })
+/** What the ranking can tell two of these quotes apart by (their USD values, where stated, follow from the amount). */
+const facts = (q: Quote) => `${q.toAmount.toString()} ${String(q.costUsd)} ${String(q.etaSeconds)}`
+/** Pairs where the later quote delivers more for no higher cost: it should have come first. */
+const better = (late: Quote, early: Quote) => late.toAmount > early.toAmount && late.costUsd <= early.costUsd
+const outranked = (ranked: Quote[]) => ranked.flatMap((early, i) => ranked.slice(i + 1).filter((late) => better(late, early)))
+
+await test('with only some quotes valued in USD, the ranking still does not depend on the order in which the sources answered', async () => {
+  await forAll(partlyPriced, ({ quotes, prefer }, g) => {
+    assert.deepEqual(rankQuotes(g.shuffle(quotes), prefer).map(facts), rankQuotes(quotes, prefer).map(facts))
+  })
+})
+
+await test('with only some quotes valued in USD, a quote that delivers more for no higher cost is never ranked below, cheapest first', async () => {
+  await forAll(partlyPriced, ({ quotes }) => {
+    assert.deepEqual(outranked(rankQuotes(quotes, 'cheapest')), [])
+  })
+})
+
+/** What the ranking can tell two routes apart by: what the last leg delivers, the costs of all legs, the total time. */
+const worth = (r: Route) => `${r.legs[r.legs.length - 1].toAmount.toString()} ${r.legs.reduce((sum, q) => sum + q.costUsd, 0).toFixed(6)} ${String(routeEta(r))}`
+
+const partlyPricedRoute = (g: Gen): Route => ({ legs: g.list(1, 3, () => partlyPricedQuote(g)) })
+const partlyPricedRoutes = (g: Gen) => g.list(0, 6, () => partlyPricedRoute(g))
+
+await test('with only some last legs valued in USD, the route ranking does not depend on the order of the routes', async () => {
+  await forAll(
+    partlyPricedRoutes,
+    (routes, g) => {
+      assert.deepEqual(rankRoutes(g.shuffle(routes), 'cheapest').map(worth), rankRoutes(routes, 'cheapest').map(worth))
+    },
+  )
+})
+
 // ---- multi-leg routes ----
 
 const pricedRoute = (g: Gen): Route => ({ legs: g.list(1, 3, () => pricedQuote(g)) })
