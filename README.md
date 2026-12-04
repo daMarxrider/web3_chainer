@@ -300,7 +300,7 @@ Settings, the encrypted wallet file and the transfer journal are in `~/.config/c
 
 ```sh
 npm ci
-npm test            # unit tests, and the CLI run end to end against a fake network (nothing leaves the machine)
+npm test            # unit tests (test:unit), then the CLI run end to end against a fake network (test:cli); nothing leaves the machine
 npm run test:gui    # the GUI in headless Chromium against the same fake network (needs chromium)
 npm run test:live   # read-only requests to the real bridge services: are they there, is the format still right (needs a network)
 npm run typecheck

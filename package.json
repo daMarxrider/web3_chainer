@@ -13,7 +13,9 @@
   ],
   "scripts": {
     "chainer": "node apps/cli/src/main.ts",
-    "test": "node --test \"packages/*/test/*.test.ts\" \"apps/*/test/*.test.ts\" \"scripts/*.test.ts\"",
+    "test": "npm run test:unit && npm run test:cli",
+    "test:unit": "node --test \"packages/*/test/*.test.ts\" \"apps/gui/test/*.test.ts\" \"scripts/*.test.ts\"",
+    "test:cli": "node --test --test-concurrency=1 \"apps/cli/test/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "test:gui": "node --test --test-concurrency=1 \"apps/gui/test/browser/*.test.ts\"",
     "test:live": "node --test testing/bridges/live.test.ts testing/bridges/chains.live.test.ts",
