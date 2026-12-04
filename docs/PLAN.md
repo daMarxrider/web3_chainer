@@ -65,6 +65,18 @@ Found on the way: the ranking depended on the order the sources answered in when
 
 **Paused chains on THORChain and Maya** (4 Dec 2026, #67). Both networks list, per chain, whether it is halted or its trading paused (`inbound_addresses`). The providers read these flags for the source and the destination chain when quoting (cached for a minute): a paused chain gives no quote and a plain reason ("thorchain has paused BTC right now; no swap through it is offered until it resumes"), so such a route is never ranked, chosen, saved or picked as a stop-over, and the other sources still answer. The flags are asked again, uncached, right before the deposit is built, now for the destination chain too: a payout on a halted chain would wait until it resumes. The node's own "trading is halted" refusal is reported in the same plain words. LI.FI leaves out bridges that are down by itself; Circle publishes no such status for CCTP. Tests: `packages/core/test/thorlike-halts.test.ts`.
 
+**GUI: two races, help buttons and a first-start guide** (4 Dec 2026).
+- *Races behind the flaky browser tests* (#44). The Transfer screen read balances in the background and a search started before they arrived remembered a balance of 0, so Review and send refused ("The wallet holds 0 USDC" next to "You hold 1,000 USDC"); the search now waits for the read and says so. The wallet set-up form could be sent twice while the wallet was being saved. In the tests, the helper that unlocks typed into the first password field on the page, which is the set-up form's while a new wallet is saved; on a slow runner the unlock window then waited for ever. A token list could also open over a field that had already lost the focus, and stay open (found with #69).
+- *Help buttons* (#69, `apps/gui/src/help.ts`): a question mark next to terms on Transfer, Bridge wallet, Settings and Schedules. One behaviour for every input: hovering shows the text, a click, tap, Enter or Space keeps it open, Escape or a tap elsewhere closes it.
+- *First-start guide* (#69, `apps/gui/src/guide.ts`): six steps through the main window after the first wallet is made, each marking the real control; not modal, skippable, not shown to wallets that existed before, again from About. The preference `guide` is `pending` until it is finished or skipped.
+- *Swaps on one chain*: the Transfer screen with the same chain on both sides (or `chainer quote 100 USDC arbitrum ETH arbitrum`). Tested end to end against the fake network in the GUI and the command line; live, quotes only. The same token on the same chain on both sides is refused before any route search, in both.
+- *Screenshots*: the README's theme screenshots are retaken from sample data with `node scripts/gui-screenshots.ts`. The Impeccable sidecar `apps/gui/.impeccable/design.json` was brought up to `DESIGN.md` (#72: Crimson ticket, Help, Guide).
+- Open: a check on a real phone (#75).
+
+**`npm test` in two steps** (4 Dec 2026, #38): the unit tests in parallel (`test:unit`), then the command-line test files one at a time (`test:cli`), about 90 s together. Every CLI test starts the real program; with all files at once tests timed out, locally under load and, since the suite grew, on CI.
+
+**Follow-ups filed on 4 Dec 2026:** re-record the bridge snapshot once THORChain trades BTC again (#74; until then two replay steps are skipped); a real phone for the guide and help buttons (#75); the first runs with real funds of a swap on one chain and of a whole wallet into one token, the owner's task (#76; the sweep planner was run with real quotes for made-up balances, and every token was converted).
+
 Verified so far:
 
 - unit tests (`npm test`), live quotes, a live balance scan;
