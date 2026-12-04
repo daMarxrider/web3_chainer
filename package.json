@@ -16,7 +16,7 @@
     "test": "node --test \"packages/*/test/*.test.ts\" \"apps/*/test/*.test.ts\" \"scripts/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "test:gui": "node --test --test-concurrency=1 \"apps/gui/test/browser/*.test.ts\"",
-    "test:live": "node --test testing/bridges/live.test.ts",
+    "test:live": "node --test testing/bridges/live.test.ts testing/bridges/chains.live.test.ts",
     "test:live:record": "node testing/bridges/record.ts",
     "version:check": "node scripts/version.ts check",
     "version:bump": "node scripts/version.ts bump",

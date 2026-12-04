@@ -7,7 +7,10 @@
  * last answers (offline test), so both look at the same requests.
  */
 import assert from 'node:assert/strict'
-import { cctpProvider, defaultSettings, lifiChains, lifiProvider, lifiToken, lifiTokens, MAYA, THORCHAIN, thorProvider, type Action, type Chain, type EvmTxAction, type FetchFn, type Quote, type QuoteRequest, type ThorConfig, type Token } from '../../packages/core/src/index.ts'
+import { entropyToMnemonic, mnemonicToSeedSync } from '@scure/bip39'
+import { wordlist } from '@scure/bip39/wordlists/english.js'
+import { mnemonicToAccount } from 'viem/accounts'
+import { cctpProvider, defaultSettings, lifiChains, lifiProvider, lifiToken, lifiTokens, MAYA, THORCHAIN, thorProvider, walletAddresses, type Action, type Chain, type EvmTxAction, type FetchFn, type Quote, type QuoteRequest, type ThorConfig, type Token } from '../../packages/core/src/index.ts'
 import { must, ZERO_ADDRESS } from '../kit.ts'
 import type { Service } from './contracts.ts'
 
@@ -22,6 +25,9 @@ export interface Step {
 
 /** First account of the well-known "test test ... junk" development seed: public, owned by nobody. */
 const SENDER = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266'
+/** Where quotes from Solana and Bitcoin start: the addresses of the public BIP-39 test phrase (sixteen zero bytes). */
+const TEST_PHRASE = entropyToMnemonic(new Uint8Array(16), wordlist)
+const TEST_WALLET = walletAddresses({ evm: mnemonicToAccount(TEST_PHRASE), seed: mnemonicToSeedSync(TEST_PHRASE) })
 /** The example address of the Bech32 specification (BIP 173). */
 const BTC_RECIPIENT = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
 /** A transaction no chain has. */
@@ -67,7 +73,19 @@ function lifiSteps(fetchFn: FetchFn): Step[] {
       assert.ok(quotes.length > 0, 'no route offered')
       quotes.forEach(assertSaneQuote)
     }),
-    step('builds the transaction for the first route', async () => {
+    step('quotes 0.5 SOL from Solana to USDC on Arbitrum', async () => {
+      const [from, to] = await Promise.all([lifiToken(fetchFn, chain('sol'), 'SOL'), lifiToken(fetchFn, chain('arb'), 'USDC')])
+      const found = await provider().getQuotes({ from, to, amount: 500_000_000n, fromAddress: TEST_WALLET.sol, toAddress: SENDER, slippage: 0.005 }, 'cheapest')
+      assert.ok(found.length > 0, 'no route offered')
+      found.forEach(assertSaneQuote)
+    }),
+    step('quotes 0.01 BTC from Bitcoin to ETH on Ethereum', async () => {
+      const [from, to] = await Promise.all([lifiToken(fetchFn, chain('btc'), 'BTC'), lifiToken(fetchFn, chain('eth'), 'ETH')])
+      const found = await provider().getQuotes({ from, to, amount: 1_000_000n, fromAddress: TEST_WALLET.btc, toAddress: SENDER, slippage: 0.005 }, 'cheapest')
+      assert.ok(found.length > 0, 'no route offered')
+      found.forEach(assertSaneQuote)
+    }),
+    step('builds the transaction for the first Base to Arbitrum route', async () => {
       const tx = evmTx((await provider().buildActions(firstQuote()))[0])
       assert.ok(isHex(tx.to) && isHex(tx.data) && tx.data.length > 10, 'not a contract call')
       assert.equal(tx.approval?.amount, USDC_25)
