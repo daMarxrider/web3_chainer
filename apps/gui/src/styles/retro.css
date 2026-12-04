@@ -316,4 +316,4 @@
 }
 
 /* token picker */
-[data-theme='retro'] .combo-list { border-color: var(--edge); box-shadow: 2px 3px 6px rgb(0 0 0 / 0.25); }
+[data-theme='retro'] .combo-list, [data-theme='retro'] .tip { border-color: var(--edge); box-shadow: 2px 3px 6px rgb(0 0 0 / 0.25); }

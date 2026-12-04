@@ -75,6 +75,7 @@ chainer balances arbitrum  # your tokens on a chain
 ```sh
 chainer quote 100 USDC arbitrum base             # same token on another chain
 chainer quote 100 USDC arbitrum ETH optimism     # into a different token
+chainer quote 100 USDC arbitrum ETH arbitrum     # a swap without leaving the chain
 chainer quote 100 USDC arbitrum base --prefer fastest
 ```
 
@@ -259,16 +260,17 @@ The release APK is built unsigned (Android will not install it as it is). Releas
 In the desktop app the network requests go through Tauri's HTTP plugin (the window itself may not call other origins) and a content security policy limits the page to its own files. The wallet and journal stay in the app's own storage on this machine.
 
 1. **First launch.** Choose a look, read and accept the disclaimer, then create a wallet (a seed phrase is shown once; write it down) or import one. The wallet is encrypted with your password and stored on this device only.
-2. **Unlock** with the password. **Lock** is at the bottom of the screen list.
+2. **Unlock** with the password. **Lock** is at the bottom of the screen list. The first time the main window opens, a guide of six short steps points at where things are; Skip or Escape ends it, the window stays usable meanwhile, and About shows it again.
 3. **Balances.** Pick a chain to see what the wallet holds and its address on that chain (with a Copy button, for funding it).
-4. **Transfer.** Choose the chain and token to send and where to (the token field lists the chain's own coin, BTC, SOL and stablecoins and what you hold, and finds others as you type; tokens on Uniswap's curated token list come first, others are tagged, and tokens flagged as scams are not offered), enter an amount or `all` for the whole balance (Max does the same), press Find routes, pick a route from the ranked table (what you receive, the worst case, gas and fees, net value, time; a `region` tag marks services with location restrictions), then Review and send. The confirmation window shows the amounts, route and recipient, and asks for your location if a restricted service is used. Progress is shown step by step. **The route you choose is the route that runs.** Save as route keeps it under a name.
+4. **Transfer.** Choose the chain and token to send and where to (the token field lists the chain's own coin, BTC, SOL and stablecoins and what you hold, and finds others as you type; tokens on Uniswap's curated token list come first, others are tagged, and tokens flagged as scams are not offered), enter an amount or `all` for the whole balance (Max does the same), press Find routes, pick a route from the ranked table (what you receive, the worst case, gas and fees, net value, time; a `region` tag marks services with location restrictions), then Review and send. The confirmation window shows the amounts, route and recipient, and asks for your location if a restricted service is used. Progress is shown step by step. **The route you choose is the route that runs.** Save as route keeps it under a name. To swap one token for another without leaving a chain, choose the same chain on both sides and another token under To.
 5. **Unfinished transfers.** If the app is closed or crashes during a transfer, it shows up at the top of the Transfer screen and in History after unlocking, with a Resume button. A step that already went out is never sent twice.
 6. **Bridge wallet.** Pick two chains, press Show tokens, tick the tokens to move (there is a select-all box), optionally choose one token to receive everything as, and Plan the sweep. Each token becomes its own transfer, biggest value first, and the chain's own coin goes last with gas held back. Skipped tokens are listed with the reason. After one confirmation they run one after another; one failing does not stop the others.
 7. **Pipelines.** Write a chain of legs yourself (the first has an amount, later legs send "all" of what arrived, starting where the last ended), Dry run to see what each leg would deliver, then Review and run.
 8. **Saved routes and Schedules.** Saved routes are re-quoted along their saved path when they run. A schedule (once, repeating, or when gas and fees are low) runs a saved route while the app is open and the wallet unlocked; the location form is answered once when you create the schedule.
 9. **Address book and History.** Saved addresses are validated against their chain and can be typed as the recipient; History lists every run, with the reason when one stopped.
 10. **Test networks.** Click the network button in the status strip (bottom) to switch between real and test networks. In test mode everything runs on test networks with test funds, and the confirmation says so. See [docs/TESTNET.md](docs/TESTNET.md) for free test funds.
-11. **About.** Shows the version, the developer and the disclaimer. Check for updates compares the version with the latest release on GitHub and gives the link to its release page; it downloads nothing.
+11. **About.** Shows the version, the developer and the disclaimer. Check for updates compares the version with the latest release on GitHub and gives the link to its release page; it downloads nothing. Show the guide starts the first-start guide again.
+12. **Help.** A question mark next to a term (At worst, Net value, Slippage, Receive as and others) explains it. Point at it with the mouse, click it, tap it on a phone, or reach it with Tab and press Enter; Escape or a tap elsewhere closes it.
 
 The desktop app keeps the wallet, settings and journal in the same data folder as the command line (`CHAINER_HOME`, otherwise `~/.config/chainer`, or `%APPDATA%\chainer` on Windows), as owner-only files, so both use the same wallet. Versions before this one kept them in the app's web view storage; the first start moves them into the folder. If the folder already holds a different file under the same name (for example a wallet made with the command line), that file is kept, the app's copy is saved under `webview-backup/` in the folder, and the app says so. The browser build (`npm run dev`) keeps everything in the browser's local storage.
 
@@ -282,7 +284,7 @@ The app asks for a theme on first launch, and the choice can be changed later in
 - **Night glass**: a translucent frame with a diagonal sheen around a dark pane, cyan accent
 - **Crimson ticket**: a crimson stage with a faint "0401" print, graphite windows under a black title bar with a red rule, dashed ticket edges and rounded type (M PLUS Rounded 1c, SIL Open Font License)
 
-The Transfer screen with ranked routes in each theme (browser build, test networks, Arc Testnet to Base Sepolia through Circle CCTP; captured 26 Nov 2026):
+The Transfer screen with ranked routes in each theme (sample data, not real quotes; retaken with `node scripts/gui-screenshots.ts`, last on 4 Dec 2026):
 
 | Modern | Retro |
 |---|---|

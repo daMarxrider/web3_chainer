@@ -225,6 +225,12 @@ A sheet list on the left (on a phone: a bottom tab strip of four, the rest under
 ### Dialogs
 Native `<dialog>` windows for the single confirmation before anything is signed, and for short name prompts. The confirmation always opens with a banner saying real or test networks.
 
+### Help
+A question-mark button (`help.ts`, `.help`, the `help` icon) after a label or heading whose term needs explaining; never on a term that already explains itself. It opens a short text, or a list of term and meaning, in a small surface (`.tip`) on `--popup` with the skin's field radius, like the token list: under the button, above it when there is no room, always inside the window. One behaviour for every input: hovering shows it while the pointer is there; a click, a tap, Enter or Space keeps it until Escape, a tap elsewhere or the same button. On touch screens the button keeps its 18px drawing and gets a 44px touch area.
+
+### Guide
+The first-start guide (`guide.ts`): a small window (`.window.guide`, the skin's own window and title bar) next to the control it explains, which carries a 2px accent outline (`.guide-target`) while its step is shown. Six steps, a count ("2 of 6"), Skip, Back and Next. It is not modal: the app stays usable under it. On a phone it docks to the edge away from the marked control. Shown once after the first wallet is made; About shows it again.
+
 ### Status strip
 Wallet name, the network toggle (a button) and the job lamp with its text. On a phone the toggle moves to the title bar.
 

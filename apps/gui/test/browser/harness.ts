@@ -214,6 +214,12 @@ export class Page {
     }
   }
 
+  /** The page as it is drawn right now, as a PNG (for scripts/gui-screenshots.ts). */
+  async screenshot(): Promise<Buffer> {
+    const shot = await this.send<{ data: string }>('Page.captureScreenshot', { format: 'png' })
+    return Buffer.from(shot.data, 'base64')
+  }
+
   /** Requests nothing in the fake network answers; a test expects none. */
   get unexpected(): string[] {
     return this.log.flatMap((l) => (l.kind === 'unexpected' ? [l.url] : []))

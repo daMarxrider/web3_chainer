@@ -277,4 +277,4 @@
 }
 
 /* token picker */
-[data-theme='modern'] .combo-list { border-radius: 8px; }
+[data-theme='modern'] .combo-list, [data-theme='modern'] .tip { border-radius: 8px; }

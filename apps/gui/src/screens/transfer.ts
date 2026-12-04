@@ -1,6 +1,7 @@
 import { freezeNote, geoKeys, geoNotices, geoStatement, parseUnits, resolveRecipient, routeEta, routeNetUsd, type Chain, type PipelineRecord, type Route, type Token } from '@chainer/core'
 import { amount, duration, h, replace, shortAddress, showDialog, usd } from '../dom.ts'
 import { engine, type GasPlan } from '../engine.ts'
+import { help, type HelpText } from '../help.ts'
 import { icon } from '../icons.ts'
 import { tokenPicker, trustNote } from '../tokenpicker.ts'
 import { askText, confirmRun } from './confirm.ts'
@@ -18,6 +19,27 @@ interface Form {
 const form: Form = { fromSymbol: '', amount: '', toSymbol: '', recipient: '' }
 
 const routeVia = (route: Route) => route.legs.map((q) => `${q.provider}/${q.tool}`).join(' > ')
+
+// ---- what the help buttons on this screen say ----
+
+const HELP_AMOUNT = 'A number, or "all" for the whole balance; Max writes that for you. Sending all of a chain’s own coin keeps back what the transfer’s gas needs.'
+const HELP_TO_CHAIN = 'Where the tokens should arrive. Choose the same chain as under From to swap one token for another without leaving that chain.'
+const HELP_TO_TOKEN = 'Leave this empty to receive the same token you send. Pick another one to have it swapped on the way.'
+const HELP_RECIPIENT = 'Leave this empty to receive at this wallet’s own address on the destination chain. Otherwise type an address, or a label from the Address book.'
+const HELP_ROUTES: HelpText = [
+  ['Via', 'The service that carries the transfer. A "region" tag means it may not be used from some countries; you are asked before it is.'],
+  ['You receive', 'What is expected to arrive if prices stay as they are now.'],
+  ['At worst', 'The least that can arrive. If the price moves further than that, the transfer is refused or refunded instead.'],
+  ['Gas + fees', 'What you pay on top of the amount sent. Fees already taken out of "You receive" are not counted twice.'],
+  ['Net value', 'The value of what arrives, less gas and fees. Routes are ranked by it when you rank by cheapest.'],
+  ['Time', 'How long the service expects to take, start to arrival.'],
+]
+
+/** The token to receive, refused when it is the token sent on the chain it is sent from: there is nothing to do then. */
+function receivable(from: Token, to: Token, chain: Chain): Token {
+  if (from.chainKey !== to.chainKey || from.address.toLowerCase() !== to.address.toLowerCase()) return to
+  throw new Error(`Both sides are ${from.symbol} on ${chain.name}. Choose another token under To, or another chain.`)
+}
 
 export async function transferScreen(sheet: HTMLElement): Promise<void> {
   const chains = await engine.pickerChains()
@@ -96,7 +118,7 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
     const fromRated = await fromPicker.resolve(symbol, `There is no token "${symbol}" on ${fc.name}.`)
     const from = fromRated.token
     const toRated = await toPicker.resolve(toTyped || from.symbol, toTyped ? `There is no token "${toTyped}" on ${tc.name}.` : `${from.symbol} does not exist on ${tc.name}. Choose the token to receive under To, Token.`)
-    const to = toRated.token
+    const to = receivable(from, toRated.token, fc)
     const tokenNotes = [trustNote(fromRated, fc, fromPicker.covers()), trustNote(toRated, tc, toPicker.covers()), freezeNote(to, tc)].filter((n): n is string => !!n)
     const amountText = amountInput.value.trim()
     const wholeBalance = /^all$/i.test(amountText)
@@ -197,7 +219,7 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
     send.addEventListener('click', () => confirm(req, routes[chosen]!, balance))
     replace(
       results,
-      h('h2', {}, `${routes.length} route${routes.length === 1 ? '' : 's'}, ${engine.settings.prefer} first`),
+      h('h2', {}, `${routes.length} route${routes.length === 1 ? '' : 's'}, ${engine.settings.prefer} first`, help('the columns of the route table', HELP_ROUTES)),
       h('div', { class: 'table-wrap' }, h('table', { class: 'data routes' }, h('caption', { class: 'sr-only' }, 'Routes ranked by what arrives'), h('thead', {}, h('tr', {}, h('th', {}, h('span', { class: 'sr-only' }, 'Choose')), h('th', { scope: 'col' }, 'Via'), h('th', { scope: 'col', class: 'num' }, 'You receive'), h('th', { scope: 'col', class: 'num' }, 'At worst'), h('th', { scope: 'col', class: 'num' }, 'Gas + fees'), h('th', { scope: 'col', class: 'num' }, 'Net value'), h('th', { scope: 'col', class: 'num' }, 'Time'))), body)),
       errors.length ? h('p', { class: 'hint' }, `Some sources gave no route: ${errors.join('; ')}`) : null,
       detail,
@@ -289,8 +311,8 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
     h(
       'form',
       { class: 'form transfer-form', onSubmit: search },
-      h('fieldset', { class: 'group' }, h('legend', {}, 'From'), h('label', { class: 'row', for: 'f-fromChain' }, h('span', { class: 'label' }, 'Chain'), fromChain), h('label', { class: 'row', for: 'f-fromSymbol' }, h('span', { class: 'label' }, 'Token'), fromPicker.el), h('label', { class: 'row', for: 'f-amount' }, h('span', { class: 'label' }, 'Amount'), h('span', { class: 'with-button' }, amountInput, maxBtn)), heldNote),
-      h('fieldset', { class: 'group' }, h('legend', {}, 'To'), h('label', { class: 'row', for: 'f-toChain' }, h('span', { class: 'label' }, 'Chain'), toChain), h('label', { class: 'row', for: 'f-toSymbol' }, h('span', { class: 'label' }, 'Token'), toPicker.el), h('label', { class: 'row', for: 'f-recipient' }, h('span', { class: 'label' }, 'Recipient'), recipient)),
+      h('fieldset', { class: 'group' }, h('legend', {}, 'From'), h('label', { class: 'row', for: 'f-fromChain' }, h('span', { class: 'label' }, 'Chain'), fromChain), h('label', { class: 'row', for: 'f-fromSymbol' }, h('span', { class: 'label' }, 'Token'), fromPicker.el), h('label', { class: 'row', for: 'f-amount' }, h('span', { class: 'label with-help' }, 'Amount', help('the amount to send', HELP_AMOUNT)), h('span', { class: 'with-button' }, amountInput, maxBtn)), heldNote),
+      h('fieldset', { class: 'group' }, h('legend', {}, 'To'), h('label', { class: 'row', for: 'f-toChain' }, h('span', { class: 'label with-help' }, 'Chain', help('the chain to receive on', HELP_TO_CHAIN)), toChain), h('label', { class: 'row', for: 'f-toSymbol' }, h('span', { class: 'label with-help' }, 'Token', help('the token to receive', HELP_TO_TOKEN)), toPicker.el), h('label', { class: 'row', for: 'f-recipient' }, h('span', { class: 'label with-help' }, 'Recipient', help('the recipient', HELP_RECIPIENT)), recipient)),
       formError,
       h('div', { class: 'actions' }, findBtn),
     ),

@@ -1,5 +1,6 @@
 import { append, h, closeDialog, ownPop, replace, showDialog } from './dom.ts'
 import { engine } from './engine.ts'
+import { showGuideIfDue } from './guide.ts'
 import { icon, type icons } from './icons.ts'
 import { prefs, savePrefs } from './prefs.ts'
 import { addressBookScreen } from './screens/addressbook.ts'
@@ -158,7 +159,8 @@ export function mainWindow(root: HTMLElement, onLock: () => void): void {
     h('div', { class: 'window main', role: 'application', 'aria-label': 'chainer' }, titlebar('chainer', h('span', { class: 'title-meta' }, prefs().testMode ? 'Test networks' : 'Real networks'), modeButton('mode-top')), h('div', { class: 'window-body' }, list, sheet), status),
   )
   replace(root, win)
-  void open(showing)
+  // The guide points at this window's controls, so it follows once the first screen is drawn.
+  void open(showing).then(showGuideIfDue)
   // Schedules run while the app is open and unlocked.
   startScheduler()
 }

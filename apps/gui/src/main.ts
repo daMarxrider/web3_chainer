@@ -8,7 +8,8 @@ import { mainWindow } from './app.ts'
 import { h, labelTableCells, replace } from './dom.ts'
 import { engine } from './engine.ts'
 import { firstLaunch, titlebar, unlockWindow } from './firstlaunch.ts'
-import { loadPrefs } from './prefs.ts'
+import { hideGuide } from './guide.ts'
+import { loadPrefs, savePrefs } from './prefs.ts'
 
 /** Says which webview copies were kept as backups because the data folder held different files; resolves on OK. */
 function movedNotice(root: HTMLElement, keys: string[]): Promise<void> {
@@ -52,13 +53,19 @@ async function boot(): Promise<void> {
   await engine.load()
 
   const showLock = async () => {
+    // The guide points at the main window; with the wallet locked there is nothing to point at.
+    hideGuide()
     const accounts = await engine.accounts()
     await unlockWindow(root, accounts.map((a) => a.name))
     mainWindow(root, () => void showLock())
   }
 
   // A wallet is made on first launch; after that the app always opens on the unlock window.
-  if ((await engine.accounts()).length === 0) await firstLaunch(root)
+  if ((await engine.accounts()).length === 0) {
+    await firstLaunch(root)
+    // A first wallet was just made: the guide through the main window is due once it opens.
+    await savePrefs({ guide: 'pending' })
+  }
   await showLock()
 }
 

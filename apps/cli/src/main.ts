@@ -472,6 +472,8 @@ async function buildPlan(args: string[]): Promise<Plan> {
   const account = findAccount(await loadKeystore(store), opts.wallet)
   const [fromChain, toChain] = await Promise.all([resolveChain(fromChainQuery), resolveChain(args.at(-1)!)])
   const [from, to] = await Promise.all([lifiToken(fetchFn, fromChain, fromSymbol), lifiToken(fetchFn, toChain, toSymbol)])
+  // The same chain on both sides is a swap there; the same token as well leaves nothing to do, and a route search would only use up quota.
+  if (from.chainKey === to.chainKey && from.address.toLowerCase() === to.address.toLowerCase()) throw new Error(`Both sides are ${from.symbol} on ${fromChain.name}. Name another token to receive, or another chain.`)
   const amount = parseAmount(amountText, from)
   const toAddress = opts.to ? resolveRecipient(settings, opts.to, toChain.key) : ownAddress(account, toChain)
   if (!adapterFor(toChain).validateAddress(toAddress)) throw new Error(`"${toAddress}" is not a valid address on ${toChain.name}`)

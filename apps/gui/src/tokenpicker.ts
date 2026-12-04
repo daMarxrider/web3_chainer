@@ -28,6 +28,15 @@ export function trustNote(rated: RatedToken, chain: Chain, listCovers: boolean):
 }
 
 /**
+ * Opens a field's list once its tokens are ready, unless the field has lost the focus meanwhile:
+ * a list that opened over a field nobody is in would never be closed by a blur.
+ */
+async function whenStillFocused(input: HTMLInputElement, ready: Promise<void>, open: () => void): Promise<void> {
+  await ready
+  if (document.activeElement === input) open()
+}
+
+/**
  * A text field with a list of tokens under it: the chain's coin, majors and stablecoins when empty
  * (and what the wallet holds, for the sending side), matches by symbol, name or address while typing.
  * Tokens on the curated list come first; look-alikes are tagged; flagged ones are never offered.
@@ -139,12 +148,12 @@ export function tokenPicker(opts: { id: string; name?: string; value?: string; p
     chosen = r
   }
 
-  input.addEventListener('focus', () => void loading.then(open))
+  input.addEventListener('focus', () => void whenStillFocused(input, loading, open))
   let picking = false
   input.addEventListener('input', () => {
     if (picking) return
     chosen = undefined
-    if (document.activeElement === input) void loading.then(open)
+    void whenStillFocused(input, loading, open)
   })
   input.addEventListener('blur', close)
   input.addEventListener('keydown', (e) => {

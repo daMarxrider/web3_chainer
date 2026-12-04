@@ -16,6 +16,8 @@ interface Prefs {
   disclaimerAccepted: boolean
   testMode: boolean
   lastChain?: string
+  /** The first-start guide: "pending" from the moment a first wallet is made until it is finished or skipped. Absent for wallets made before the guide existed, which never see it unasked. */
+  guide?: 'pending' | 'done'
 }
 
 const KEY = 'ui.json'
