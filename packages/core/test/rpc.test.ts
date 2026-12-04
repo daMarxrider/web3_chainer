@@ -21,3 +21,7 @@ test('Solana uses PublicNode first and never the old mainnet-beta hostname', () 
 test('Solana devnet is left alone', () => {
   assert.deepEqual(defaultRpcUrls({ family: 'solana', id: 1151111081099711 }, ['https://api.devnet.solana.com']), ['https://api.devnet.solana.com'])
 })
+
+await test('OP Sepolia uses PublicNode only: Pocket stopped serving that network', () => {
+  assert.deepEqual(defaultRpcUrls({ family: 'evm', id: 11155420 }, []), ['https://optimism-sepolia-rpc.publicnode.com'])
+})

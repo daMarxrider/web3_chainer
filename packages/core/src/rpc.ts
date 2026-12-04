@@ -67,7 +67,7 @@ const REVIEWED_EVM_RPC: Record<number, string[]> = {
   747474: ['https://katana.drpc.org'], // kat
   5042002: ['https://arc-testnet-rpc.publicnode.com'], // arct
   11155111: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://eth-sepolia-testnet.api.pocket.network'], // eths
-  11155420: ['https://optimism-sepolia-rpc.publicnode.com', 'https://op-sepolia-testnet.api.pocket.network'], // opst
+  11155420: ['https://optimism-sepolia-rpc.publicnode.com'], // opst (Pocket stopped serving OP Sepolia; found 4 Dec 2026)
 }
 
 /**
