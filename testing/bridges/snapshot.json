@@ -1,0 +1,3022 @@
+{
+ "recordedAt": "2026-12-04T13:48:54.671Z",
+ "exchanges": [
+  {
+   "method": "GET",
+   "url": "https://li.quest/v1/chains?chainTypes=EVM,SVM,UTXO",
+   "status": 200,
+   "answer": {
+    "chains": [
+     {
+      "key": "eth",
+      "chainType": "EVM",
+      "name": "Ethereum",
+      "coin": "ETH",
+      "id": 1,
+      "mainnet": true,
+      "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/chains/ethereum.svg",
+      "tokenlistUrl": "https://gateway.ipfs.io/ipns/tokens.uniswap.org",
+      "multicallAddress": "0xcA11bde05977b3631167028862bE2a173976CA11",
+      "relayerSupported": false,
+      "metamask": {
+       "chainId": "0x1",
+       "blockExplorerUrls": [
+        "https://etherscan.io/"
+       ],
+       "chainName": "Ethereum Mainnet",
+       "nativeCurrency": {
+        "name": "ETH",
+        "symbol": "ETH",
+        "decimals": 18
+       },
+       "rpcUrls": [
+        "https://ethereum-rpc.publicnode.com",
+        "https://eth.drpc.org"
+       ]
+      },
+      "nativeToken": {
+       "address": "0x0000000000000000000000000000000000000000",
+       "chainId": 1,
+       "symbol": "ETH",
+       "decimals": 18,
+       "name": "ETH",
+       "coinKey": "ETH",
+       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+       "priceUSD": "1590.18",
+       "tags": [
+        "major_asset"
+       ],
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      "diamondAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+      "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+      "permit2Proxy": "0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c",
+      "nonStandardNativeDecimals": false
+     },
+     {
+      "key": "sol",
+      "chainType": "SVM",
+      "name": "Solana",
+      "coin": "SOL",
+      "id": 1151111081099710,
+      "mainnet": true,
+      "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/chains/solana.svg",
+      "faucetUrls": [],
+      "metamask": {
+       "chainId": "1151111081099710",
+       "blockExplorerUrls": [
+        "https://solscan.io/",
+        "https://solana.fm/",
+        "https://explorer.solana.com/"
+       ],
+       "chainName": "Solana",
+       "nativeCurrency": {
+        "name": "SOL",
+        "symbol": "SOL",
+        "decimals": 9
+       },
+       "rpcUrls": [
+        "https://api.mainnet-beta.solana.com",
+        "https://solana-rpc.publicnode.com"
+       ]
+      },
+      "nativeToken": {
+       "address": "11111111111111111111111111111111",
+       "chainId": 1151111081099710,
+       "symbol": "SOL",
+       "decimals": 9,
+       "name": "SOL",
+       "coinKey": "SOL",
+       "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+       "priceUSD": "66.9626781498",
+       "tags": [
+        "major_asset"
+       ],
+       "verificationStatus": "unverified",
+       "verificationStatusBreakdown": []
+      },
+      "nonStandardNativeDecimals": false
+     },
+     {
+      "key": "arb",
+      "chainType": "EVM",
+      "name": "Arbitrum",
+      "coin": "ETH",
+      "id": 42161,
+      "mainnet": true,
+      "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/chains/arbitrum.svg",
+      "tokenlistUrl": "https://raw.githubusercontent.com/sushiswap/default-token-list/master/tokens/arbitrum.json",
+      "faucetUrls": [
+       "https://bridge.arbitrum.io/"
+      ],
+      "multicallAddress": "0xcA11bde05977b3631167028862bE2a173976CA11",
+      "relayerSupported": true,
+      "metamask": {
+       "chainId": "0xa4b1",
+       "blockExplorerUrls": [
+        "https://arbiscan.io/"
+       ],
+       "chainName": "Arbitrum One",
+       "nativeCurrency": {
+        "name": "ETH",
+        "symbol": "ETH",
+        "decimals": 18
+       },
+       "rpcUrls": [
+        "https://arb1.arbitrum.io/rpc",
+        "https://arbitrum-one-rpc.publicnode.com",
+        "https://arbitrum.drpc.org"
+       ]
+      },
+      "nativeToken": {
+       "address": "0x0000000000000000000000000000000000000000",
+       "chainId": 42161,
+       "symbol": "ETH",
+       "decimals": 18,
+       "name": "ETH",
+       "coinKey": "ETH",
+       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+       "priceUSD": "1588.65",
+       "tags": [
+        "major_asset"
+       ],
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      "diamondAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+      "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+      "permit2Proxy": "0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c",
+      "nonStandardNativeDecimals": false
+     },
+     {
+      "key": "bas",
+      "chainType": "EVM",
+      "name": "Base",
+      "coin": "ETH",
+      "id": 8453,
+      "mainnet": true,
+      "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/chains/base.svg",
+      "multicallAddress": "0xcA11bde05977b3631167028862bE2a173976CA11",
+      "relayerSupported": true,
+      "metamask": {
+       "chainId": "0x2105",
+       "blockExplorerUrls": [
+        "https://basescan.org/"
+       ],
+       "chainName": "Base",
+       "nativeCurrency": {
+        "name": "Ethereum",
+        "symbol": "ETH",
+        "decimals": 18
+       },
+       "rpcUrls": [
+        "https://mainnet.base.org",
+        "https://base-rpc.publicnode.com",
+        "https://base.drpc.org"
+       ]
+      },
+      "nativeToken": {
+       "address": "0x0000000000000000000000000000000000000000",
+       "chainId": 8453,
+       "symbol": "ETH",
+       "decimals": 18,
+       "name": "ETH",
+       "coinKey": "ETH",
+       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+       "priceUSD": "1588.79",
+       "tags": [
+        "major_asset"
+       ],
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      "diamondAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+      "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+      "permit2Proxy": "0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c",
+      "nonStandardNativeDecimals": false
+     },
+     {
+      "key": "btc",
+      "chainType": "UTXO",
+      "name": "Bitcoin",
+      "coin": "BTC",
+      "id": 20000000000001,
+      "mainnet": true,
+      "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/chains/bitcoin.svg",
+      "faucetUrls": [],
+      "metamask": {
+       "chainId": "20000000000001",
+       "blockExplorerUrls": [
+        "https://mempool.space/",
+        "https://blockstream.info/",
+        "https://www.blockchain.com/explorer/transactions/btc/"
+       ],
+       "chainName": "Bitcoin",
+       "nativeCurrency": {
+        "name": "BTC",
+        "symbol": "BTC",
+        "decimals": 8
+       },
+       "rpcUrls": [
+        "https://bitcoin-rpc.publicnode.com"
+       ]
+      },
+      "nativeToken": {
+       "address": "bitcoin",
+       "chainId": 20000000000001,
+       "symbol": "BTC",
+       "decimals": 8,
+       "name": "Bitcoin",
+       "coinKey": "BTC",
+       "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+       "priceUSD": "51852.387604867734",
+       "tags": [
+        "major_asset"
+       ],
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      "nonStandardNativeDecimals": false
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://li.quest/v1/token?chain=8453&token=USDC",
+   "status": 200,
+   "answer": {
+    "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "chainId": 8453,
+    "symbol": "USDC",
+    "decimals": 6,
+    "name": "USD Coin",
+    "coinKey": "USDC",
+    "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+    "priceUSD": "1.0012830013",
+    "marketCapUSD": 68334752638.0414,
+    "volumeUSD24H": 1091218928.46962,
+    "tags": [
+     "stablecoin"
+    ],
+    "verificationStatus": "verified",
+    "verificationStatusBreakdown": [
+     {
+      "provider": "hypernative",
+      "result": "verified",
+      "providerResult": "accept"
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://li.quest/v1/tokens?chains=8453",
+   "status": 200,
+   "answer": {
+    "tokens": {
+     "8453": [
+      {
+       "chainId": 8453,
+       "address": "0x0000000000000000000000000000000000000000",
+       "symbol": "ETH",
+       "name": "ETH",
+       "decimals": 18,
+       "priceUSD": "1590.94",
+       "coinKey": "ETH",
+       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      {
+       "chainId": 8453,
+       "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+       "symbol": "USDC",
+       "name": "USD Coin",
+       "decimals": 6,
+       "priceUSD": "1.0012830013",
+       "coinKey": "USDC",
+       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      {
+       "chainId": 8453,
+       "address": "0x4200000000000000000000000000000000000006",
+       "symbol": "WETH",
+       "name": "Wrapped Ether",
+       "decimals": 18,
+       "priceUSD": "1590.94",
+       "coinKey": "WETH",
+       "logoURI": "https://static.debank.com/image/coin/logo_url/eth/d61441782d4a08a7479d54aea211679e.png",
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      {
+       "chainId": 8453,
+       "address": "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+       "symbol": "USDT",
+       "name": "Tether USD",
+       "decimals": 6,
+       "priceUSD": "1.0003938023",
+       "coinKey": "USDT",
+       "logoURI": "https://static.debank.com/image/coin/logo_url/usdt/23af7472292cb41dc39b3f1146ead0fe.png",
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      {
+       "chainId": 8453,
+       "address": "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
+       "symbol": "DAI",
+       "name": "DAI Stablecoin",
+       "decimals": 18,
+       "priceUSD": "0.9980410319",
+       "coinKey": "DAI",
+       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0x6B175474E89094C44Da98b954EedeAC495271d0F/logo.png",
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://li.quest/v1/token?chain=42161&token=USDC",
+   "status": 200,
+   "answer": {
+    "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "chainId": 42161,
+    "symbol": "USDC",
+    "decimals": 6,
+    "name": "USD Coin",
+    "coinKey": "USDC",
+    "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+    "priceUSD": "1.0021404534",
+    "marketCapUSD": 68488378134.2505,
+    "volumeUSD24H": 184126160.004293,
+    "tags": [
+     "stablecoin"
+    ],
+    "verificationStatus": "verified",
+    "verificationStatusBreakdown": [
+     {
+      "provider": "hypernative",
+      "result": "verified",
+      "providerResult": "accept"
+     }
+    ]
+   }
+  },
+  {
+   "method": "POST",
+   "url": "https://li.quest/v1/advanced/routes",
+   "body": {
+    "fromChainId": 8453,
+    "toChainId": 42161,
+    "fromTokenAddress": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "toTokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "fromAmount": "25000000",
+    "fromAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+    "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+    "options": {
+     "slippage": 0.005,
+     "order": "CHEAPEST",
+     "allowSwitchChain": false,
+     "bridges": {
+      "deny": [
+       "paxos",
+       "unit"
+      ]
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "routes": [
+     {
+      "id": "9490a8e0-3821-4987-a91f-989b53f97d88",
+      "fromChainId": 8453,
+      "fromAmountUSD": "25.0321",
+      "fromAmount": "25000000",
+      "fromToken": {
+       "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+       "chainId": 8453,
+       "symbol": "USDC",
+       "decimals": 6,
+       "name": "USD Coin",
+       "coinKey": "USDC",
+       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+       "priceUSD": "1.0012830013",
+       "tags": [
+        "stablecoin"
+       ],
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      "fromAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "toChainId": 42161,
+      "toAmountUSD": "24.9909",
+      "toAmount": "24937500",
+      "toAmountMin": "24937500",
+      "toToken": {
+       "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+       "chainId": 42161,
+       "symbol": "USDC",
+       "decimals": 6,
+       "name": "USD Coin",
+       "coinKey": "USDC",
+       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+       "priceUSD": "1.0021404534",
+       "tags": [
+        "stablecoin"
+       ],
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "gasCostUSD": "0.0032",
+      "containsSwitchChain": false,
+      "steps": [
+       {
+        "type": "lifi",
+        "id": "9490a8e0-3821-4987-a91f-989b53f97d88:0",
+        "tool": "polymerStandard",
+        "toolDetails": {
+         "key": "polymerStandard",
+         "name": "Polymer (Standard)",
+         "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/bridges/polymer.svg"
+        },
+        "action": {
+         "fromToken": {
+          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "chainId": 8453,
+          "symbol": "USDC",
+          "decimals": 6,
+          "name": "USD Coin",
+          "coinKey": "USDC",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+          "priceUSD": "1.0012830013",
+          "tags": [
+           "stablecoin"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+           {
+            "provider": "hypernative",
+            "result": "verified",
+            "providerResult": "accept"
+           }
+          ]
+         },
+         "fromAmount": "25000000",
+         "toToken": {
+          "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "chainId": 42161,
+          "symbol": "USDC",
+          "decimals": 6,
+          "name": "USD Coin",
+          "coinKey": "USDC",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+          "priceUSD": "1.0021404534",
+          "tags": [
+           "stablecoin"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+           {
+            "provider": "hypernative",
+            "result": "verified",
+            "providerResult": "accept"
+           }
+          ]
+         },
+         "fromChainId": 8453,
+         "toChainId": 42161,
+         "slippage": 0.005,
+         "fromAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+         "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+        },
+        "estimate": {
+         "tool": "polymerStandard",
+         "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+         "toAmountMin": "24937500",
+         "toAmount": "24937500",
+         "fromAmount": "25000000",
+         "feeCosts": [
+          {
+           "name": "LIFI Fixed Fee",
+           "description": "Fixed LIFI fee, independent of any other fee",
+           "token": {
+            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "chainId": 8453,
+            "symbol": "USDC",
+            "decimals": 6,
+            "name": "USD Coin",
+            "coinKey": "USDC",
+            "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+            "priceUSD": "1.0012830013",
+            "tags": [
+             "stablecoin"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           },
+           "amount": "62500",
+           "amountUSD": "0.0626",
+           "percentage": "0.0025",
+           "included": true,
+           "feeSplit": {
+            "lifiFee": "62500",
+            "integratorFee": "0",
+            "recipients": [
+             {
+              "name": "lifi",
+              "type": "FIXED",
+              "fee": "62500"
+             }
+            ]
+           }
+          }
+         ],
+         "gasCosts": [
+          {
+           "type": "SEND",
+           "price": "6000039",
+           "estimate": "340000",
+           "limit": "583000",
+           "amount": "2040013260000",
+           "amountUSD": "0.0032",
+           "token": {
+            "address": "0x0000000000000000000000000000000000000000",
+            "chainId": 8453,
+            "symbol": "ETH",
+            "decimals": 18,
+            "name": "ETH",
+            "coinKey": "ETH",
+            "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+            "priceUSD": "1587.5",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           }
+          }
+         ],
+         "executionDuration": 1080,
+         "fromAmountUSD": "25.0321",
+         "toAmountUSD": "24.9909",
+         "skipPermit": false
+        },
+        "includedSteps": [
+         {
+          "id": "724b2d50-bb78-421e-b4ea-9f9e925bf44d",
+          "type": "protocol",
+          "action": {
+           "fromChainId": 8453,
+           "fromAmount": "25000000",
+           "fromToken": {
+            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "chainId": 8453,
+            "symbol": "USDC",
+            "decimals": 6,
+            "name": "USD Coin",
+            "coinKey": "USDC",
+            "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+            "priceUSD": "1.0012830013",
+            "tags": [
+             "stablecoin"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           },
+           "toChainId": 8453,
+           "toToken": {
+            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "chainId": 8453,
+            "symbol": "USDC",
+            "decimals": 6,
+            "name": "USD Coin",
+            "coinKey": "USDC",
+            "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+            "priceUSD": "1.0012830013",
+            "tags": [
+             "stablecoin"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           },
+           "slippage": 0.005,
+           "fromAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+           "toAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE"
+          },
+          "estimate": {
+           "fromAmount": "25000000",
+           "toAmount": "24937500",
+           "toAmountMin": "24937500",
+           "tool": "feeCollection",
+           "approvalAddress": "0xDe2b920506EE931a6A2ABDF566526220214FBbAE",
+           "gasCosts": [
+            {
+             "type": "SEND",
+             "price": "6000039",
+             "estimate": "130000",
+             "limit": "569000",
+             "amount": "780005070000",
+             "amountUSD": "0.0012",
+             "token": {
+              "address": "0x0000000000000000000000000000000000000000",
+              "chainId": 8453,
+              "symbol": "ETH",
+              "decimals": 18,
+              "name": "ETH",
+              "coinKey": "ETH",
+              "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+              "priceUSD": "1587.5",
+              "tags": [
+               "major_asset"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+               {
+                "provider": "hypernative",
+                "result": "verified",
+                "providerResult": "accept"
+               }
+              ]
+             }
+            }
+           ],
+           "feeCosts": [
+            {
+             "name": "LIFI Fixed Fee",
+             "description": "Fixed LIFI fee, independent of any other fee",
+             "token": {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "chainId": 8453,
+              "symbol": "USDC",
+              "decimals": 6,
+              "name": "USD Coin",
+              "coinKey": "USDC",
+              "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+              "priceUSD": "1.0012830013",
+              "tags": [
+               "stablecoin"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+               {
+                "provider": "hypernative",
+                "result": "verified",
+                "providerResult": "accept"
+               }
+              ]
+             },
+             "amount": "62500",
+             "amountUSD": "0.0626",
+             "percentage": "0.0025",
+             "included": true,
+             "feeSplit": {
+              "lifiFee": "62500",
+              "integratorFee": "0",
+              "recipients": [
+               {
+                "name": "lifi",
+                "type": "FIXED",
+                "fee": "62500"
+               }
+              ]
+             }
+            }
+           ],
+           "executionDuration": 0
+          },
+          "tool": "feeCollection",
+          "toolDetails": {
+           "key": "feeCollection",
+           "name": "Integrator Fee",
+           "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/protocols/feeCollection.svg"
+          }
+         },
+         {
+          "id": "638d8eed-aaf2-4c59-abbf-ef3f96380a75",
+          "type": "cross",
+          "action": {
+           "fromChainId": 8453,
+           "fromAmount": "24937500",
+           "fromToken": {
+            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "chainId": 8453,
+            "symbol": "USDC",
+            "decimals": 6,
+            "name": "USD Coin",
+            "coinKey": "USDC",
+            "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+            "priceUSD": "1.0012830013",
+            "tags": [
+             "stablecoin"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           },
+           "toChainId": 42161,
+           "toToken": {
+            "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            "chainId": 42161,
+            "symbol": "USDC",
+            "decimals": 6,
+            "name": "USD Coin",
+            "coinKey": "USDC",
+            "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+            "priceUSD": "1.0021404534",
+            "tags": [
+             "stablecoin"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           },
+           "slippage": 0.005,
+           "fromAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+           "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+           "destinationGasConsumption": "0"
+          },
+          "estimate": {
+           "tool": "polymerStandard",
+           "fromAmount": "24937500",
+           "toAmount": "24937500",
+           "toAmountMin": "24937500",
+           "gasCosts": [
+            {
+             "type": "SEND",
+             "price": "6000039",
+             "estimate": "210000",
+             "limit": "673000",
+             "amount": "1260008190000",
+             "amountUSD": "0.0020",
+             "token": {
+              "address": "0x0000000000000000000000000000000000000000",
+              "chainId": 8453,
+              "symbol": "ETH",
+              "decimals": 18,
+              "name": "ETH",
+              "coinKey": "ETH",
+              "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+              "priceUSD": "1587.5",
+              "tags": [
+               "major_asset"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+               {
+                "provider": "hypernative",
+                "result": "verified",
+                "providerResult": "accept"
+               }
+              ]
+             }
+            }
+           ],
+           "executionDuration": 1080,
+           "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+           "feeCosts": []
+          },
+          "tool": "polymerStandard",
+          "toolDetails": {
+           "key": "polymerStandard",
+           "name": "Polymer (Standard)",
+           "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/bridges/polymer.svg"
+          }
+         }
+        ],
+        "integrator": "lifi-api",
+        "executionType": "transaction",
+        "recommendedSlippage": 0.0050079600000000005
+       }
+      ],
+      "tags": [
+       "RECOMMENDED",
+       "CHEAPEST"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://li.quest/v1/token?chain=1151111081099710&token=SOL",
+   "status": 200,
+   "answer": {
+    "address": "11111111111111111111111111111111",
+    "chainId": 1151111081099710,
+    "symbol": "SOL",
+    "decimals": 9,
+    "name": "SOL",
+    "coinKey": "SOL",
+    "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+    "priceUSD": "66.9626781498",
+    "marketCapUSD": 936714861.338967,
+    "volumeUSD24H": 1450473537,
+    "tags": [
+     "major_asset"
+    ],
+    "verificationStatus": "unverified",
+    "verificationStatusBreakdown": []
+   }
+  },
+  {
+   "method": "POST",
+   "url": "https://li.quest/v1/advanced/routes",
+   "body": {
+    "fromChainId": 1151111081099710,
+    "toChainId": 42161,
+    "fromTokenAddress": "11111111111111111111111111111111",
+    "toTokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "fromAmount": "500000000",
+    "fromAddress": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+    "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+    "options": {
+     "slippage": 0.005,
+     "order": "CHEAPEST",
+     "allowSwitchChain": false,
+     "bridges": {
+      "deny": [
+       "paxos",
+       "unit"
+      ]
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "routes": [
+     {
+      "id": "8ebc1ff1-1bd8-49f0-8cb0-9301df751b12",
+      "fromChainId": 1151111081099710,
+      "fromAmountUSD": "33.4813",
+      "fromAmount": "500000000",
+      "fromToken": {
+       "address": "11111111111111111111111111111111",
+       "chainId": 1151111081099710,
+       "symbol": "SOL",
+       "decimals": 9,
+       "name": "SOL",
+       "coinKey": "SOL",
+       "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+       "priceUSD": "66.9626781498",
+       "tags": [
+        "major_asset"
+       ],
+       "verificationStatus": "unverified",
+       "verificationStatusBreakdown": []
+      },
+      "fromAddress": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+      "toChainId": 42161,
+      "toAmountUSD": "32.9740",
+      "toAmount": "32903593",
+      "toAmountMin": "32739075",
+      "toToken": {
+       "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+       "chainId": 42161,
+       "symbol": "USDC",
+       "decimals": 6,
+       "name": "USD Coin",
+       "coinKey": "USDC",
+       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+       "priceUSD": "1.0021404534",
+       "tags": [
+        "stablecoin"
+       ],
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "gasCostUSD": "0.0090",
+      "containsSwitchChain": false,
+      "steps": [
+       {
+        "type": "lifi",
+        "id": "8ebc1ff1-1bd8-49f0-8cb0-9301df751b12:0",
+        "tool": "mayan",
+        "toolDetails": {
+         "key": "mayan",
+         "name": "Mayan (Swift)",
+         "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/bridges/mayan.svg"
+        },
+        "action": {
+         "fromToken": {
+          "address": "11111111111111111111111111111111",
+          "chainId": 1151111081099710,
+          "symbol": "SOL",
+          "decimals": 9,
+          "name": "SOL",
+          "coinKey": "SOL",
+          "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+          "priceUSD": "66.9626781498",
+          "tags": [
+           "major_asset"
+          ],
+          "verificationStatus": "unverified",
+          "verificationStatusBreakdown": []
+         },
+         "fromAmount": "500000000",
+         "toToken": {
+          "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "chainId": 42161,
+          "symbol": "USDC",
+          "decimals": 6,
+          "name": "USD Coin",
+          "coinKey": "USDC",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+          "priceUSD": "1.0021404534",
+          "tags": [
+           "stablecoin"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+           {
+            "provider": "hypernative",
+            "result": "verified",
+            "providerResult": "accept"
+           }
+          ]
+         },
+         "fromChainId": 1151111081099710,
+         "toChainId": 42161,
+         "slippage": 0.005,
+         "fromAddress": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+         "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+        },
+        "estimate": {
+         "tool": "mayan",
+         "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+         "toAmountMin": "32739075",
+         "toAmount": "32903593",
+         "fromAmount": "500000000",
+         "feeCosts": [
+          {
+           "name": "LIFI Fixed Fee",
+           "description": "Fixed LIFI fee, independent of any other fee",
+           "token": {
+            "address": "11111111111111111111111111111111",
+            "chainId": 1151111081099710,
+            "symbol": "SOL",
+            "decimals": 9,
+            "name": "SOL",
+            "coinKey": "SOL",
+            "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+            "priceUSD": "66.9626781498",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "unverified",
+            "verificationStatusBreakdown": []
+           },
+           "amount": "1250000",
+           "amountUSD": "0.0837",
+           "percentage": "0.0025",
+           "included": true,
+           "feeSplit": {
+            "lifiFee": "1250000",
+            "integratorFee": "0",
+            "recipients": [
+             {
+              "name": "lifi",
+              "type": "FIXED",
+              "fee": "1250000"
+             }
+            ]
+           }
+          }
+         ],
+         "gasCosts": [
+          {
+           "type": "SEND",
+           "price": "1",
+           "estimate": "135000",
+           "limit": "135000",
+           "amount": "135000",
+           "amountUSD": "0.0090",
+           "token": {
+            "address": "11111111111111111111111111111111",
+            "chainId": 1151111081099710,
+            "symbol": "SOL",
+            "decimals": 9,
+            "name": "SOL",
+            "coinKey": "SOL",
+            "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+            "priceUSD": "66.9626781498",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "unverified",
+            "verificationStatusBreakdown": []
+           }
+          }
+         ],
+         "executionDuration": 3,
+         "fromAmountUSD": "33.4813",
+         "toAmountUSD": "32.9740",
+         "skipPermit": false
+        },
+        "includedSteps": [
+         {
+          "id": "1be41be5-ece4-4099-8407-fe6c28346704",
+          "type": "protocol",
+          "action": {
+           "fromChainId": 1151111081099710,
+           "fromAmount": "500000000",
+           "fromToken": {
+            "address": "11111111111111111111111111111111",
+            "chainId": 1151111081099710,
+            "symbol": "SOL",
+            "decimals": 9,
+            "name": "SOL",
+            "coinKey": "SOL",
+            "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+            "priceUSD": "66.9626781498",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "unverified",
+            "verificationStatusBreakdown": []
+           },
+           "toChainId": 1151111081099710,
+           "toToken": {
+            "address": "11111111111111111111111111111111",
+            "chainId": 1151111081099710,
+            "symbol": "SOL",
+            "decimals": 9,
+            "name": "SOL",
+            "coinKey": "SOL",
+            "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+            "priceUSD": "66.9626781498",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "unverified",
+            "verificationStatusBreakdown": []
+           },
+           "slippage": 0.005,
+           "fromAddress": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+           "toAddress": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk"
+          },
+          "estimate": {
+           "fromAmount": "500000000",
+           "toAmount": "498750000",
+           "toAmountMin": "498750000",
+           "tool": "feeCollection",
+           "approvalAddress": "0x0000000000000000000000000000000000000000",
+           "gasCosts": [
+            {
+             "type": "SEND",
+             "price": "1",
+             "estimate": "130000",
+             "limit": "169000",
+             "amount": "130000",
+             "amountUSD": "0.0087",
+             "token": {
+              "address": "11111111111111111111111111111111",
+              "chainId": 1151111081099710,
+              "symbol": "SOL",
+              "decimals": 9,
+              "name": "SOL",
+              "coinKey": "SOL",
+              "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+              "priceUSD": "66.9626781498",
+              "tags": [
+               "major_asset"
+              ],
+              "verificationStatus": "unverified",
+              "verificationStatusBreakdown": []
+             }
+            }
+           ],
+           "feeCosts": [
+            {
+             "name": "LIFI Fixed Fee",
+             "description": "Fixed LIFI fee, independent of any other fee",
+             "token": {
+              "address": "11111111111111111111111111111111",
+              "chainId": 1151111081099710,
+              "symbol": "SOL",
+              "decimals": 9,
+              "name": "SOL",
+              "coinKey": "SOL",
+              "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+              "priceUSD": "66.9626781498",
+              "tags": [
+               "major_asset"
+              ],
+              "verificationStatus": "unverified",
+              "verificationStatusBreakdown": []
+             },
+             "amount": "1250000",
+             "amountUSD": "0.0837",
+             "percentage": "0.0025",
+             "included": true,
+             "feeSplit": {
+              "lifiFee": "1250000",
+              "integratorFee": "0",
+              "recipients": [
+               {
+                "name": "lifi",
+                "type": "FIXED",
+                "fee": "1250000"
+               }
+              ]
+             }
+            }
+           ],
+           "executionDuration": 0
+          },
+          "tool": "feeCollection",
+          "toolDetails": {
+           "key": "feeCollection",
+           "name": "Integrator Fee",
+           "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/protocols/feeCollection.svg"
+          }
+         },
+         {
+          "id": "5fbea158-af31-424b-ab41-142ab465da51",
+          "type": "cross",
+          "action": {
+           "fromChainId": 1151111081099710,
+           "fromAmount": "498750000",
+           "fromToken": {
+            "address": "11111111111111111111111111111111",
+            "chainId": 1151111081099710,
+            "symbol": "SOL",
+            "decimals": 9,
+            "name": "SOL",
+            "coinKey": "SOL",
+            "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+            "priceUSD": "66.9626781498",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "unverified",
+            "verificationStatusBreakdown": []
+           },
+           "toChainId": 42161,
+           "toToken": {
+            "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            "chainId": 42161,
+            "symbol": "USDC",
+            "decimals": 6,
+            "name": "USD Coin",
+            "coinKey": "USDC",
+            "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+            "priceUSD": "1.0021404534",
+            "tags": [
+             "stablecoin"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           },
+           "slippage": 0.005,
+           "fromAddress": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+           "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+           "destinationGasConsumption": "0"
+          },
+          "estimate": {
+           "tool": "mayan",
+           "fromAmount": "498750000",
+           "toAmount": "32903593",
+           "toAmountMin": "32739075",
+           "gasCosts": [
+            {
+             "type": "SEND",
+             "price": "1",
+             "estimate": "5000",
+             "limit": "6500",
+             "amount": "5000",
+             "amountUSD": "0.0003",
+             "token": {
+              "address": "11111111111111111111111111111111",
+              "chainId": 1151111081099710,
+              "symbol": "SOL",
+              "decimals": 9,
+              "name": "SOL",
+              "coinKey": "SOL",
+              "logoURI": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+              "priceUSD": "66.9626781498",
+              "tags": [
+               "major_asset"
+              ],
+              "verificationStatus": "unverified",
+              "verificationStatusBreakdown": []
+             }
+            }
+           ],
+           "executionDuration": 3,
+           "approvalAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+           "feeCosts": []
+          },
+          "tool": "mayan",
+          "toolDetails": {
+           "key": "mayan",
+           "name": "Mayan (Swift)",
+           "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/bridges/mayan.svg"
+          }
+         }
+        ],
+        "integrator": "lifi-api",
+        "executionType": "transaction",
+        "recommendedSlippage": null
+       }
+      ],
+      "tags": [
+       "RECOMMENDED",
+       "CHEAPEST"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://li.quest/v1/token?chain=1&token=ETH",
+   "status": 200,
+   "answer": {
+    "address": "0x0000000000000000000000000000000000000000",
+    "chainId": 1,
+    "symbol": "ETH",
+    "decimals": 18,
+    "name": "ETH",
+    "coinKey": "ETH",
+    "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+    "priceUSD": "1587.5",
+    "marketCapUSD": 208126448575,
+    "volumeUSD24H": 120031242.613806,
+    "tags": [
+     "major_asset"
+    ],
+    "verificationStatus": "verified",
+    "verificationStatusBreakdown": [
+     {
+      "provider": "hypernative",
+      "result": "verified",
+      "providerResult": "accept"
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://li.quest/v1/token?chain=20000000000001&token=BTC",
+   "status": 200,
+   "answer": {
+    "address": "bitcoin",
+    "chainId": 20000000000001,
+    "symbol": "BTC",
+    "decimals": 8,
+    "name": "Bitcoin",
+    "coinKey": "BTC",
+    "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+    "priceUSD": "51852.387604867734",
+    "marketCapUSD": 1043197295568,
+    "volumeUSD24H": 98628591220,
+    "tags": [
+     "major_asset"
+    ],
+    "verificationStatus": "verified",
+    "verificationStatusBreakdown": [
+     {
+      "provider": "hypernative",
+      "result": "verified",
+      "providerResult": "accept"
+     }
+    ]
+   }
+  },
+  {
+   "method": "POST",
+   "url": "https://li.quest/v1/advanced/routes",
+   "body": {
+    "fromChainId": 20000000000001,
+    "toChainId": 1,
+    "fromTokenAddress": "bitcoin",
+    "toTokenAddress": "0x0000000000000000000000000000000000000000",
+    "fromAmount": "1000000",
+    "fromAddress": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+    "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+    "options": {
+     "slippage": 0.005,
+     "order": "CHEAPEST",
+     "allowSwitchChain": false,
+     "bridges": {
+      "deny": [
+       "paxos",
+       "unit"
+      ]
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "routes": [
+     {
+      "id": "8af137e0-e257-417b-8f62-4ab439b8fd5f",
+      "fromChainId": 20000000000001,
+      "fromAmountUSD": "518.5239",
+      "fromAmount": "1000000",
+      "fromToken": {
+       "address": "bitcoin",
+       "chainId": 20000000000001,
+       "symbol": "BTC",
+       "decimals": 8,
+       "name": "Bitcoin",
+       "coinKey": "BTC",
+       "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+       "priceUSD": "51852.387604867734",
+       "tags": [
+        "major_asset"
+       ],
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      "fromAddress": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+      "toChainId": 1,
+      "toAmountUSD": "522.4132",
+      "toAmount": "329079190000000000",
+      "toAmountMin": "327433790000000000",
+      "toToken": {
+       "address": "0x0000000000000000000000000000000000000000",
+       "chainId": 1,
+       "symbol": "ETH",
+       "decimals": 18,
+       "name": "ETH",
+       "coinKey": "ETH",
+       "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+       "priceUSD": "1587.5",
+       "tags": [
+        "major_asset"
+       ],
+       "verificationStatus": "verified",
+       "verificationStatusBreakdown": [
+        {
+         "provider": "hypernative",
+         "result": "verified",
+         "providerResult": "accept"
+        }
+       ]
+      },
+      "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "gasCostUSD": "0.7907",
+      "containsSwitchChain": false,
+      "steps": [
+       {
+        "type": "lifi",
+        "id": "8af137e0-e257-417b-8f62-4ab439b8fd5f:0",
+        "tool": "layerswap",
+        "toolDetails": {
+         "key": "layerswap",
+         "name": "Layerswap",
+         "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/bridges/layerswap.svg"
+        },
+        "action": {
+         "fromToken": {
+          "address": "bitcoin",
+          "chainId": 20000000000001,
+          "symbol": "BTC",
+          "decimals": 8,
+          "name": "Bitcoin",
+          "coinKey": "BTC",
+          "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+          "priceUSD": "51852.387604867734",
+          "tags": [
+           "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+           {
+            "provider": "hypernative",
+            "result": "verified",
+            "providerResult": "accept"
+           }
+          ]
+         },
+         "fromAmount": "1000000",
+         "toToken": {
+          "address": "0x0000000000000000000000000000000000000000",
+          "chainId": 1,
+          "symbol": "ETH",
+          "decimals": 18,
+          "name": "ETH",
+          "coinKey": "ETH",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+          "priceUSD": "1587.5",
+          "tags": [
+           "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+           {
+            "provider": "hypernative",
+            "result": "verified",
+            "providerResult": "accept"
+           }
+          ]
+         },
+         "fromChainId": 20000000000001,
+         "toChainId": 1,
+         "slippage": 0.005,
+         "fromAddress": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+         "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+        },
+        "estimate": {
+         "tool": "layerswap",
+         "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+         "toAmountMin": "327433790000000000",
+         "toAmount": "329079190000000000",
+         "fromAmount": "1000000",
+         "feeCosts": [
+          {
+           "name": "LIFI Fixed Fee",
+           "description": "Fixed LIFI fee, independent of any other fee",
+           "token": {
+            "address": "bitcoin",
+            "chainId": 20000000000001,
+            "symbol": "BTC",
+            "decimals": 8,
+            "name": "Bitcoin",
+            "coinKey": "BTC",
+            "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+            "priceUSD": "51852.387604867734",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           },
+           "amount": "2500",
+           "amountUSD": "1.2963",
+           "percentage": "0.0025",
+           "included": true,
+           "feeSplit": {
+            "lifiFee": "2500",
+            "integratorFee": "0",
+            "recipients": [
+             {
+              "name": "lifi",
+              "type": "FIXED",
+              "fee": "2500"
+             }
+            ]
+           }
+          },
+          {
+           "name": "LayerSwap fee",
+           "description": "LayerSwap bridge fee",
+           "percentage": "0.0009",
+           "token": {
+            "address": "bitcoin",
+            "chainId": 20000000000001,
+            "symbol": "BTC",
+            "decimals": 8,
+            "name": "Bitcoin",
+            "coinKey": "BTC",
+            "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+            "priceUSD": "51852.387604867734",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           },
+           "amount": "850",
+           "amountUSD": "0.444817",
+           "included": true
+          }
+         ],
+         "gasCosts": [
+          {
+           "type": "SEND",
+           "price": "5",
+           "estimate": "305",
+           "limit": "305",
+           "amount": "1525",
+           "amountUSD": "0.7907",
+           "token": {
+            "address": "bitcoin",
+            "chainId": 20000000000001,
+            "symbol": "BTC",
+            "decimals": 8,
+            "name": "Bitcoin",
+            "coinKey": "BTC",
+            "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+            "priceUSD": "51852.387604867734",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           }
+          }
+         ],
+         "executionDuration": 1691,
+         "fromAmountUSD": "518.5239",
+         "toAmountUSD": "522.4132",
+         "skipPermit": false
+        },
+        "includedSteps": [
+         {
+          "id": "b8d8edb5-26d7-4542-814d-72e128fbf1dc",
+          "type": "protocol",
+          "action": {
+           "fromChainId": 20000000000001,
+           "fromAmount": "1000000",
+           "fromToken": {
+            "address": "bitcoin",
+            "chainId": 20000000000001,
+            "symbol": "BTC",
+            "decimals": 8,
+            "name": "Bitcoin",
+            "coinKey": "BTC",
+            "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+            "priceUSD": "51852.387604867734",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           },
+           "toChainId": 20000000000001,
+           "toToken": {
+            "address": "bitcoin",
+            "chainId": 20000000000001,
+            "symbol": "BTC",
+            "decimals": 8,
+            "name": "Bitcoin",
+            "coinKey": "BTC",
+            "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+            "priceUSD": "51852.387604867734",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           },
+           "slippage": 0.005,
+           "fromAddress": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+           "toAddress": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+          },
+          "estimate": {
+           "fromAmount": "1000000",
+           "toAmount": "997500",
+           "toAmountMin": "997500",
+           "tool": "feeCollection",
+           "approvalAddress": "0x0000000000000000000000000000000000000000",
+           "gasCosts": [
+            {
+             "type": "SEND",
+             "price": "5",
+             "estimate": "80",
+             "limit": "104",
+             "amount": "400",
+             "amountUSD": "0.2074",
+             "token": {
+              "address": "bitcoin",
+              "chainId": 20000000000001,
+              "symbol": "BTC",
+              "decimals": 8,
+              "name": "Bitcoin",
+              "coinKey": "BTC",
+              "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+              "priceUSD": "51852.387604867734",
+              "tags": [
+               "major_asset"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+               {
+                "provider": "hypernative",
+                "result": "verified",
+                "providerResult": "accept"
+               }
+              ]
+             }
+            }
+           ],
+           "feeCosts": [
+            {
+             "name": "LIFI Fixed Fee",
+             "description": "Fixed LIFI fee, independent of any other fee",
+             "token": {
+              "address": "bitcoin",
+              "chainId": 20000000000001,
+              "symbol": "BTC",
+              "decimals": 8,
+              "name": "Bitcoin",
+              "coinKey": "BTC",
+              "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+              "priceUSD": "51852.387604867734",
+              "tags": [
+               "major_asset"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+               {
+                "provider": "hypernative",
+                "result": "verified",
+                "providerResult": "accept"
+               }
+              ]
+             },
+             "amount": "2500",
+             "amountUSD": "1.2963",
+             "percentage": "0.0025",
+             "included": true,
+             "feeSplit": {
+              "lifiFee": "2500",
+              "integratorFee": "0",
+              "recipients": [
+               {
+                "name": "lifi",
+                "type": "FIXED",
+                "fee": "2500"
+               }
+              ]
+             }
+            }
+           ],
+           "executionDuration": 0
+          },
+          "tool": "feeCollection",
+          "toolDetails": {
+           "key": "feeCollection",
+           "name": "Integrator Fee",
+           "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/protocols/feeCollection.svg"
+          }
+         },
+         {
+          "id": "551b08fb-a027-47ce-a628-a9ad6e6c63dd",
+          "type": "cross",
+          "action": {
+           "fromChainId": 20000000000001,
+           "fromAmount": "997500",
+           "fromToken": {
+            "address": "bitcoin",
+            "chainId": 20000000000001,
+            "symbol": "BTC",
+            "decimals": 8,
+            "name": "Bitcoin",
+            "coinKey": "BTC",
+            "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+            "priceUSD": "51852.387604867734",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           },
+           "toChainId": 1,
+           "toToken": {
+            "address": "0x0000000000000000000000000000000000000000",
+            "chainId": 1,
+            "symbol": "ETH",
+            "decimals": 18,
+            "name": "ETH",
+            "coinKey": "ETH",
+            "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+            "priceUSD": "1587.5",
+            "tags": [
+             "major_asset"
+            ],
+            "verificationStatus": "verified",
+            "verificationStatusBreakdown": [
+             {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+             }
+            ]
+           },
+           "slippage": 0.005,
+           "fromAddress": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+           "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+           "destinationGasConsumption": "0"
+          },
+          "estimate": {
+           "tool": "layerswap",
+           "fromAmount": "997500",
+           "toAmount": "329079190000000000",
+           "toAmountMin": "327433790000000000",
+           "gasCosts": [
+            {
+             "type": "SEND",
+             "price": "5",
+             "estimate": "225",
+             "limit": "293",
+             "amount": "1125",
+             "amountUSD": "0.5833",
+             "token": {
+              "address": "bitcoin",
+              "chainId": 20000000000001,
+              "symbol": "BTC",
+              "decimals": 8,
+              "name": "Bitcoin",
+              "coinKey": "BTC",
+              "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+              "priceUSD": "51852.387604867734",
+              "tags": [
+               "major_asset"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+               {
+                "provider": "hypernative",
+                "result": "verified",
+                "providerResult": "accept"
+               }
+              ]
+             }
+            }
+           ],
+           "executionDuration": 1691,
+           "approvalAddress": "bc1qz8p3w089t3tq3uvqmzhgdh5vuzm7gxr45xjppj",
+           "feeCosts": [
+            {
+             "name": "LayerSwap fee",
+             "description": "LayerSwap bridge fee",
+             "percentage": "0.0009",
+             "token": {
+              "address": "bitcoin",
+              "chainId": 20000000000001,
+              "symbol": "BTC",
+              "decimals": 8,
+              "name": "Bitcoin",
+              "coinKey": "BTC",
+              "logoURI": "https://assets.coingecko.com/coins/images/1/standard/bitcoin.png",
+              "priceUSD": "51852.387604867734",
+              "tags": [
+               "major_asset"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+               {
+                "provider": "hypernative",
+                "result": "verified",
+                "providerResult": "accept"
+               }
+              ]
+             },
+             "amount": "850",
+             "amountUSD": "0.444817",
+             "included": true
+            }
+           ]
+          },
+          "tool": "layerswap",
+          "toolDetails": {
+           "key": "layerswap",
+           "name": "Layerswap",
+           "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/bridges/layerswap.svg"
+          }
+         }
+        ],
+        "integrator": "lifi-api",
+        "executionType": "transaction",
+        "recommendedSlippage": null
+       }
+      ],
+      "tags": [
+       "RECOMMENDED",
+       "CHEAPEST",
+       "FASTEST"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "method": "POST",
+   "url": "https://li.quest/v1/advanced/stepTransaction",
+   "body": {
+    "type": "lifi",
+    "id": "9490a8e0-3821-4987-a91f-989b53f97d88:0",
+    "tool": "polymerStandard",
+    "toolDetails": {
+     "key": "polymerStandard",
+     "name": "Polymer (Standard)",
+     "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/bridges/polymer.svg"
+    },
+    "action": {
+     "fromToken": {
+      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "chainId": 8453,
+      "symbol": "USDC",
+      "decimals": 6,
+      "name": "USD Coin",
+      "coinKey": "USDC",
+      "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+      "priceUSD": "1.0012830013",
+      "tags": [
+       "stablecoin"
+      ],
+      "verificationStatus": "verified",
+      "verificationStatusBreakdown": [
+       {
+        "provider": "hypernative",
+        "result": "verified",
+        "providerResult": "accept"
+       }
+      ]
+     },
+     "fromAmount": "25000000",
+     "toToken": {
+      "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+      "chainId": 42161,
+      "symbol": "USDC",
+      "decimals": 6,
+      "name": "USD Coin",
+      "coinKey": "USDC",
+      "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+      "priceUSD": "1.0021404534",
+      "tags": [
+       "stablecoin"
+      ],
+      "verificationStatus": "verified",
+      "verificationStatusBreakdown": [
+       {
+        "provider": "hypernative",
+        "result": "verified",
+        "providerResult": "accept"
+       }
+      ]
+     },
+     "fromChainId": 8453,
+     "toChainId": 42161,
+     "slippage": 0.005,
+     "fromAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+     "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+    },
+    "estimate": {
+     "tool": "polymerStandard",
+     "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+     "toAmountMin": "24937500",
+     "toAmount": "24937500",
+     "fromAmount": "25000000",
+     "feeCosts": [
+      {
+       "name": "LIFI Fixed Fee",
+       "description": "Fixed LIFI fee, independent of any other fee",
+       "token": {
+        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "chainId": 8453,
+        "symbol": "USDC",
+        "decimals": 6,
+        "name": "USD Coin",
+        "coinKey": "USDC",
+        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+        "priceUSD": "1.0012830013",
+        "tags": [
+         "stablecoin"
+        ],
+        "verificationStatus": "verified",
+        "verificationStatusBreakdown": [
+         {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+         }
+        ]
+       },
+       "amount": "62500",
+       "amountUSD": "0.0626",
+       "percentage": "0.0025",
+       "included": true,
+       "feeSplit": {
+        "lifiFee": "62500",
+        "integratorFee": "0",
+        "recipients": [
+         {
+          "name": "lifi",
+          "type": "FIXED",
+          "fee": "62500"
+         }
+        ]
+       }
+      }
+     ],
+     "gasCosts": [
+      {
+       "type": "SEND",
+       "price": "6000039",
+       "estimate": "340000",
+       "limit": "583000",
+       "amount": "2040013260000",
+       "amountUSD": "0.0032",
+       "token": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "chainId": 8453,
+        "symbol": "ETH",
+        "decimals": 18,
+        "name": "ETH",
+        "coinKey": "ETH",
+        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+        "priceUSD": "1587.5",
+        "tags": [
+         "major_asset"
+        ],
+        "verificationStatus": "verified",
+        "verificationStatusBreakdown": [
+         {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+         }
+        ]
+       }
+      }
+     ],
+     "executionDuration": 1080,
+     "fromAmountUSD": "25.0321",
+     "toAmountUSD": "24.9909",
+     "skipPermit": false
+    },
+    "includedSteps": [
+     {
+      "id": "724b2d50-bb78-421e-b4ea-9f9e925bf44d",
+      "type": "protocol",
+      "action": {
+       "fromChainId": 8453,
+       "fromAmount": "25000000",
+       "fromToken": {
+        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "chainId": 8453,
+        "symbol": "USDC",
+        "decimals": 6,
+        "name": "USD Coin",
+        "coinKey": "USDC",
+        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+        "priceUSD": "1.0012830013",
+        "tags": [
+         "stablecoin"
+        ],
+        "verificationStatus": "verified",
+        "verificationStatusBreakdown": [
+         {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+         }
+        ]
+       },
+       "toChainId": 8453,
+       "toToken": {
+        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "chainId": 8453,
+        "symbol": "USDC",
+        "decimals": 6,
+        "name": "USD Coin",
+        "coinKey": "USDC",
+        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+        "priceUSD": "1.0012830013",
+        "tags": [
+         "stablecoin"
+        ],
+        "verificationStatus": "verified",
+        "verificationStatusBreakdown": [
+         {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+         }
+        ]
+       },
+       "slippage": 0.005,
+       "fromAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+       "toAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE"
+      },
+      "estimate": {
+       "fromAmount": "25000000",
+       "toAmount": "24937500",
+       "toAmountMin": "24937500",
+       "tool": "feeCollection",
+       "approvalAddress": "0xDe2b920506EE931a6A2ABDF566526220214FBbAE",
+       "gasCosts": [
+        {
+         "type": "SEND",
+         "price": "6000039",
+         "estimate": "130000",
+         "limit": "569000",
+         "amount": "780005070000",
+         "amountUSD": "0.0012",
+         "token": {
+          "address": "0x0000000000000000000000000000000000000000",
+          "chainId": 8453,
+          "symbol": "ETH",
+          "decimals": 18,
+          "name": "ETH",
+          "coinKey": "ETH",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+          "priceUSD": "1587.5",
+          "tags": [
+           "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+           {
+            "provider": "hypernative",
+            "result": "verified",
+            "providerResult": "accept"
+           }
+          ]
+         }
+        }
+       ],
+       "feeCosts": [
+        {
+         "name": "LIFI Fixed Fee",
+         "description": "Fixed LIFI fee, independent of any other fee",
+         "token": {
+          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "chainId": 8453,
+          "symbol": "USDC",
+          "decimals": 6,
+          "name": "USD Coin",
+          "coinKey": "USDC",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+          "priceUSD": "1.0012830013",
+          "tags": [
+           "stablecoin"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+           {
+            "provider": "hypernative",
+            "result": "verified",
+            "providerResult": "accept"
+           }
+          ]
+         },
+         "amount": "62500",
+         "amountUSD": "0.0626",
+         "percentage": "0.0025",
+         "included": true,
+         "feeSplit": {
+          "lifiFee": "62500",
+          "integratorFee": "0",
+          "recipients": [
+           {
+            "name": "lifi",
+            "type": "FIXED",
+            "fee": "62500"
+           }
+          ]
+         }
+        }
+       ],
+       "executionDuration": 0
+      },
+      "tool": "feeCollection",
+      "toolDetails": {
+       "key": "feeCollection",
+       "name": "Integrator Fee",
+       "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/protocols/feeCollection.svg"
+      }
+     },
+     {
+      "id": "638d8eed-aaf2-4c59-abbf-ef3f96380a75",
+      "type": "cross",
+      "action": {
+       "fromChainId": 8453,
+       "fromAmount": "24937500",
+       "fromToken": {
+        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "chainId": 8453,
+        "symbol": "USDC",
+        "decimals": 6,
+        "name": "USD Coin",
+        "coinKey": "USDC",
+        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+        "priceUSD": "1.0012830013",
+        "tags": [
+         "stablecoin"
+        ],
+        "verificationStatus": "verified",
+        "verificationStatusBreakdown": [
+         {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+         }
+        ]
+       },
+       "toChainId": 42161,
+       "toToken": {
+        "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "chainId": 42161,
+        "symbol": "USDC",
+        "decimals": 6,
+        "name": "USD Coin",
+        "coinKey": "USDC",
+        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+        "priceUSD": "1.0021404534",
+        "tags": [
+         "stablecoin"
+        ],
+        "verificationStatus": "verified",
+        "verificationStatusBreakdown": [
+         {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+         }
+        ]
+       },
+       "slippage": 0.005,
+       "fromAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+       "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+       "destinationGasConsumption": "0"
+      },
+      "estimate": {
+       "tool": "polymerStandard",
+       "fromAmount": "24937500",
+       "toAmount": "24937500",
+       "toAmountMin": "24937500",
+       "gasCosts": [
+        {
+         "type": "SEND",
+         "price": "6000039",
+         "estimate": "210000",
+         "limit": "673000",
+         "amount": "1260008190000",
+         "amountUSD": "0.0020",
+         "token": {
+          "address": "0x0000000000000000000000000000000000000000",
+          "chainId": 8453,
+          "symbol": "ETH",
+          "decimals": 18,
+          "name": "ETH",
+          "coinKey": "ETH",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+          "priceUSD": "1587.5",
+          "tags": [
+           "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+           {
+            "provider": "hypernative",
+            "result": "verified",
+            "providerResult": "accept"
+           }
+          ]
+         }
+        }
+       ],
+       "executionDuration": 1080,
+       "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+       "feeCosts": []
+      },
+      "tool": "polymerStandard",
+      "toolDetails": {
+       "key": "polymerStandard",
+       "name": "Polymer (Standard)",
+       "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/bridges/polymer.svg"
+      }
+     }
+    ],
+    "integrator": "lifi-api",
+    "executionType": "transaction",
+    "recommendedSlippage": 0.0050079600000000005
+   },
+   "status": 200,
+   "answer": {
+    "type": "lifi",
+    "id": "9490a8e0-3821-4987-a91f-989b53f97d88:0",
+    "tool": "polymerStandard",
+    "toolDetails": {
+     "key": "polymerStandard",
+     "name": "Polymer (Standard)",
+     "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/bridges/polymer.svg"
+    },
+    "action": {
+     "fromToken": {
+      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "chainId": 8453,
+      "symbol": "USDC",
+      "decimals": 6,
+      "name": "USD Coin",
+      "coinKey": "USDC",
+      "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+      "priceUSD": "1.0012830013",
+      "tags": [
+       "stablecoin"
+      ],
+      "verificationStatus": "verified",
+      "verificationStatusBreakdown": [
+       {
+        "provider": "hypernative",
+        "result": "verified",
+        "providerResult": "accept"
+       }
+      ]
+     },
+     "fromAmount": "25000000",
+     "toToken": {
+      "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+      "chainId": 42161,
+      "symbol": "USDC",
+      "decimals": 6,
+      "name": "USD Coin",
+      "coinKey": "USDC",
+      "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+      "priceUSD": "1.0021404534",
+      "tags": [
+       "stablecoin"
+      ],
+      "verificationStatus": "verified",
+      "verificationStatusBreakdown": [
+       {
+        "provider": "hypernative",
+        "result": "verified",
+        "providerResult": "accept"
+       }
+      ]
+     },
+     "fromChainId": 8453,
+     "toChainId": 42161,
+     "slippage": 0.005,
+     "fromAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+     "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+    },
+    "estimate": {
+     "tool": "polymerStandard",
+     "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+     "toAmountMin": "24937500",
+     "toAmount": "24937500",
+     "fromAmount": "25000000",
+     "feeCosts": [
+      {
+       "name": "LIFI Fixed Fee",
+       "description": "Fixed LIFI fee, independent of any other fee",
+       "token": {
+        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "chainId": 8453,
+        "symbol": "USDC",
+        "decimals": 6,
+        "name": "USD Coin",
+        "coinKey": "USDC",
+        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+        "priceUSD": "1.0012830013",
+        "tags": [
+         "stablecoin"
+        ],
+        "verificationStatus": "verified",
+        "verificationStatusBreakdown": [
+         {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+         }
+        ]
+       },
+       "amount": "62500",
+       "amountUSD": "0.0626",
+       "percentage": "0.0025",
+       "included": true,
+       "feeSplit": {
+        "lifiFee": "62500",
+        "integratorFee": "0",
+        "recipients": [
+         {
+          "name": "lifi",
+          "type": "FIXED",
+          "fee": "62500"
+         }
+        ]
+       }
+      }
+     ],
+     "gasCosts": [
+      {
+       "type": "SEND",
+       "price": "6000039",
+       "estimate": "253360",
+       "limit": "729368",
+       "amount": "1520169881040",
+       "amountUSD": "0.0024",
+       "token": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "chainId": 8453,
+        "symbol": "ETH",
+        "decimals": 18,
+        "name": "ETH",
+        "coinKey": "ETH",
+        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+        "priceUSD": "1587.5",
+        "tags": [
+         "major_asset"
+        ],
+        "verificationStatus": "verified",
+        "verificationStatusBreakdown": [
+         {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+         }
+        ]
+       }
+      }
+     ],
+     "executionDuration": 1080,
+     "fromAmountUSD": "25.0321",
+     "toAmountUSD": "24.9909"
+    },
+    "includedSteps": [
+     {
+      "id": "724b2d50-bb78-421e-b4ea-9f9e925bf44d",
+      "type": "protocol",
+      "action": {
+       "fromChainId": 8453,
+       "fromAmount": "25000000",
+       "fromToken": {
+        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "chainId": 8453,
+        "symbol": "USDC",
+        "decimals": 6,
+        "name": "USD Coin",
+        "coinKey": "USDC",
+        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+        "priceUSD": "1.0012830013",
+        "tags": [
+         "stablecoin"
+        ],
+        "verificationStatus": "verified",
+        "verificationStatusBreakdown": [
+         {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+         }
+        ]
+       },
+       "toChainId": 8453,
+       "toToken": {
+        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "chainId": 8453,
+        "symbol": "USDC",
+        "decimals": 6,
+        "name": "USD Coin",
+        "coinKey": "USDC",
+        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+        "priceUSD": "1.0012830013",
+        "tags": [
+         "stablecoin"
+        ],
+        "verificationStatus": "verified",
+        "verificationStatusBreakdown": [
+         {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+         }
+        ]
+       },
+       "slippage": 0.005,
+       "fromAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+       "toAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE"
+      },
+      "estimate": {
+       "fromAmount": "25000000",
+       "toAmount": "24937500",
+       "toAmountMin": "24937500",
+       "tool": "feeCollection",
+       "approvalAddress": "0xDe2b920506EE931a6A2ABDF566526220214FBbAE",
+       "gasCosts": [
+        {
+         "type": "SEND",
+         "price": "6000039",
+         "estimate": "130000",
+         "limit": "569000",
+         "amount": "780005070000",
+         "amountUSD": "0.0012",
+         "token": {
+          "address": "0x0000000000000000000000000000000000000000",
+          "chainId": 8453,
+          "symbol": "ETH",
+          "decimals": 18,
+          "name": "ETH",
+          "coinKey": "ETH",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+          "priceUSD": "1587.5",
+          "tags": [
+           "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+           {
+            "provider": "hypernative",
+            "result": "verified",
+            "providerResult": "accept"
+           }
+          ]
+         }
+        }
+       ],
+       "feeCosts": [
+        {
+         "name": "LIFI Fixed Fee",
+         "description": "Fixed LIFI fee, independent of any other fee",
+         "token": {
+          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "chainId": 8453,
+          "symbol": "USDC",
+          "decimals": 6,
+          "name": "USD Coin",
+          "coinKey": "USDC",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+          "priceUSD": "1.0012830013",
+          "tags": [
+           "stablecoin"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+           {
+            "provider": "hypernative",
+            "result": "verified",
+            "providerResult": "accept"
+           }
+          ]
+         },
+         "amount": "62500",
+         "amountUSD": "0.0626",
+         "percentage": "0.0025",
+         "included": true,
+         "feeSplit": {
+          "lifiFee": "62500",
+          "integratorFee": "0",
+          "recipients": [
+           {
+            "name": "lifi",
+            "type": "FIXED",
+            "fee": "62500"
+           }
+          ]
+         }
+        }
+       ],
+       "executionDuration": 0
+      },
+      "tool": "feeCollection",
+      "toolDetails": {
+       "key": "feeCollection",
+       "name": "Integrator Fee",
+       "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/protocols/feeCollection.svg"
+      }
+     },
+     {
+      "id": "638d8eed-aaf2-4c59-abbf-ef3f96380a75",
+      "type": "cross",
+      "action": {
+       "fromChainId": 8453,
+       "fromAmount": "24937500",
+       "fromToken": {
+        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "chainId": 8453,
+        "symbol": "USDC",
+        "decimals": 6,
+        "name": "USD Coin",
+        "coinKey": "USDC",
+        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+        "priceUSD": "1.0012830013",
+        "tags": [
+         "stablecoin"
+        ],
+        "verificationStatus": "verified",
+        "verificationStatusBreakdown": [
+         {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+         }
+        ]
+       },
+       "toChainId": 42161,
+       "toToken": {
+        "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "chainId": 42161,
+        "symbol": "USDC",
+        "decimals": 6,
+        "name": "USD Coin",
+        "coinKey": "USDC",
+        "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+        "priceUSD": "1.0021404534",
+        "tags": [
+         "stablecoin"
+        ],
+        "verificationStatus": "verified",
+        "verificationStatusBreakdown": [
+         {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+         }
+        ]
+       },
+       "slippage": 0.005,
+       "fromAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+       "toAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+       "destinationGasConsumption": "0"
+      },
+      "estimate": {
+       "tool": "polymerStandard",
+       "fromAmount": "24937500",
+       "toAmount": "24937500",
+       "toAmountMin": "24937500",
+       "gasCosts": [
+        {
+         "type": "SEND",
+         "price": "6000039",
+         "estimate": "210000",
+         "limit": "673000",
+         "amount": "1260008190000",
+         "amountUSD": "0.0020",
+         "token": {
+          "address": "0x0000000000000000000000000000000000000000",
+          "chainId": 8453,
+          "symbol": "ETH",
+          "decimals": 18,
+          "name": "ETH",
+          "coinKey": "ETH",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+          "priceUSD": "1587.5",
+          "tags": [
+           "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+           {
+            "provider": "hypernative",
+            "result": "verified",
+            "providerResult": "accept"
+           }
+          ]
+         }
+        }
+       ],
+       "executionDuration": 1080,
+       "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+       "feeCosts": []
+      },
+      "tool": "polymerStandard",
+      "toolDetails": {
+       "key": "polymerStandard",
+       "name": "Polymer (Standard)",
+       "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/bridges/polymer.svg"
+      }
+     }
+    ],
+    "integrator": "lifi-api",
+    "stepSimulation": {
+     "status": "success",
+     "gasSource": "simulation"
+    },
+    "transactionRequest": {
+     "value": "0x0",
+     "to": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+     "data": "0x17917a4e000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000002200000000000000000000000000000000000000000000000000000000000000420cf97ed3278e655c86f280a8684309fee9b7b33d3ae2528eb15869ea933692f2f000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000001800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000017c841c000000000000000000000000000000000000000000000000000000000000a4b100000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f706f6c796d65725374616e64617264000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000086c6966692d61706900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000020000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000000000017d784000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000a4332d746b000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000001000000000000000000000000c06ebbefd94032b85424d51906e2a335efae264b000000000000000000000000000000000000000000000000000000000000f42400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007d0000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000000000e00000000000000000000000000000000000000000000000000000000000000000",
+     "from": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+     "chainId": 8453,
+     "gasPrice": "0x5b8da7",
+     "gasLimit": "0xb2118"
+    },
+    "transactionId": "0xcf97ed3278e655c86f280a8684309fee9b7b33d3ae2528eb15869ea933692f2f"
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://li.quest/v1/status?txHash=0x1212121212121212121212121212121212121212121212121212121212121212&fromChain=8453&toChain=42161&bridge=polymerStandard",
+   "status": 404,
+   "answer": {
+    "message": "Transaction hash is not found in any chain.",
+    "code": 1003
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://iris-api.circle.com/v2/burn/USDC/fees/6/3?forward=true",
+   "status": 200,
+   "answer": [
+    {
+     "finalityThreshold": 1000,
+     "minimumFee": 1.3,
+     "forwardFee": {
+      "low": 65363,
+      "med": 66827,
+      "high": 68290
+     }
+    },
+    {
+     "finalityThreshold": 2000,
+     "minimumFee": 0,
+     "forwardFee": {
+      "low": 65363,
+      "med": 66827,
+      "high": 68290
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "url": "https://iris-api-sandbox.circle.com/v2/burn/USDC/fees/6/3?forward=true",
+   "status": 200,
+   "answer": [
+    {
+     "finalityThreshold": 1000,
+     "minimumFee": 1.3,
+     "forwardFee": {
+      "low": 75217,
+      "med": 77619,
+      "high": 80021
+     }
+    },
+    {
+     "finalityThreshold": 2000,
+     "minimumFee": 0,
+     "forwardFee": {
+      "low": 75217,
+      "med": 77619,
+      "high": 80021
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "url": "https://iris-api.circle.com/v2/messages/6?transactionHash=0x1212121212121212121212121212121212121212121212121212121212121212",
+   "status": 404,
+   "answer": {
+    "error": "Message not found for provided parameters"
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://iris-api-sandbox.circle.com/v2/messages/6?transactionHash=0x1212121212121212121212121212121212121212121212121212121212121212",
+   "status": 404,
+   "answer": {
+    "error": "Message not found for provided parameters"
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://gateway.liquify.com/chain/thorchain_api/thorchain/pools",
+   "status": 200,
+   "answer": [
+    {
+     "asset": "BTC.BTC",
+     "short_code": "b",
+     "status": "Available",
+     "pending_inbound_asset": "156079849",
+     "pending_inbound_rune": "0",
+     "balance_asset": "20267957633",
+     "balance_rune": "2100783691929673",
+     "asset_tor_price": "5208524691732",
+     "pool_units": "10162466833674327513078640",
+     "LP_units": "196407893211523",
+     "synth_units": "10162466833477919619867117",
+     "synth_supply": "51741641679",
+     "savers_depth": "51613139211",
+     "savers_units": "49167830592",
+     "savers_fill_bps": "0",
+     "savers_capacity_remaining": "0",
+     "synth_mint_paused": true,
+     "synth_supply_remaining": "0",
+     "derived_depth_bps": "0",
+     "trading_halted": true,
+     "volume_rune": "26599261426137128",
+     "volume_asset": "264421750687",
+     "pol_reserve_rune_deposited": "0",
+     "rolling_pool_liquidity_fee_rune": "10187666553910"
+    },
+    {
+     "asset": "ETH.ETH",
+     "short_code": "e",
+     "status": "Available",
+     "pending_inbound_asset": "1584000",
+     "pending_inbound_rune": "1000000",
+     "balance_asset": "202511670644",
+     "balance_rune": "641658265919046",
+     "asset_tor_price": "159219814852",
+     "pool_units": "190726951094518",
+     "LP_units": "62069445628482",
+     "synth_units": "128657505466036",
+     "synth_supply": "273214102394",
+     "savers_depth": "270839863332",
+     "savers_units": "244801350699",
+     "savers_fill_bps": "0",
+     "savers_capacity_remaining": "0",
+     "synth_mint_paused": true,
+     "synth_supply_remaining": "0",
+     "derived_depth_bps": "10000",
+     "trading_halted": false,
+     "volume_rune": "26210285148255155",
+     "volume_asset": "8615977001028",
+     "pol_reserve_rune_deposited": "0",
+     "rolling_pool_liquidity_fee_rune": "10191601116971"
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "url": "https://gateway.liquify.com/chain/thorchain_api/thorchain/quote/swap?from_asset=ETH.ETH&to_asset=BTC.BTC&amount=10000000&destination=bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq&refund_address=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+   "status": 400,
+   "answer": {
+    "code": 3,
+    "message": "failed to simulate swap: failed to simulate handler: trading is halted, can't process swap: invalid request",
+    "details": []
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://gateway.liquify.com/chain/thorchain_api/thorchain/tx/status/1212121212121212121212121212121212121212121212121212121212121212",
+   "status": 200,
+   "answer": {
+    "stages": {
+     "inbound_observed": {
+      "started": false,
+      "final_count": 0,
+      "completed": false
+     }
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://mayanode.mayachain.info/mayachain/pools",
+   "status": 200,
+   "answer": [
+    {
+     "balance_cacao": "125865127911772810",
+     "balance_asset": "2172712803",
+     "asset": "BTC.BTC",
+     "LP_units": "111978421738857506",
+     "pool_units": "113520531864882457",
+     "status": "Available",
+     "decimals": 8,
+     "synth_units": "1542110126024951",
+     "synth_supply": "59030069",
+     "pending_inbound_cacao": "0",
+     "pending_inbound_asset": "0",
+     "synth_mint_paused": false,
+     "bondable": true
+    },
+    {
+     "balance_cacao": "47977663155843206",
+     "balance_asset": "27472183199",
+     "asset": "ETH.ETH",
+     "LP_units": "52436057035161220",
+     "pool_units": "52562783031848258",
+     "status": "Available",
+     "synth_units": "126725996687038",
+     "synth_supply": "132467864",
+     "pending_inbound_cacao": "0",
+     "pending_inbound_asset": "0",
+     "synth_mint_paused": false,
+     "bondable": true
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "url": "https://mayanode.mayachain.info/mayachain/quote/swap?from_asset=ETH.ETH&to_asset=BTC.BTC&amount=10000000&destination=bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq&refund_address=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+   "status": 200,
+   "answer": {
+    "inbound_address": "0xfab1eb69ff4aec9b32456c8f154d65e0b7836732",
+    "inbound_confirmation_blocks": 2,
+    "inbound_confirmation_seconds": 24,
+    "outbound_delay_blocks": 0,
+    "outbound_delay_seconds": 0,
+    "fees": {
+     "asset": "BTC.BTC",
+     "affiliate": "0",
+     "outbound": "2081",
+     "liquidity": "151",
+     "total": "2232",
+     "slippage_bps": 5,
+     "total_bps": 73
+    },
+    "router": "0xe3985E6b61b814F7Cdb188766562ba71b446B46d",
+    "expiry": 1796393031,
+    "warning": "Do not cache this response. Do not send funds after the expiry.",
+    "notes": "Base Asset: Send the inbound_address the asset with the memo encoded in hex in the data field. Tokens: First approve router to spend tokens from user: asset.approve(router, amount). Then call router.depositWithExpiry(inbound_address, asset, amount, memo, expiry). Asset is the token contract address. Amount should be in native asset decimals (eg 1e18 for most tokens). Do not send to or from contract addresses.",
+    "recommended_min_amount_in": "276116",
+    "recommended_gas_rate": "1",
+    "gas_rate_units": "gwei",
+    "memo": "=:b:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq/0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+    "expected_amount_out": "299085",
+    "max_streaming_quantity": 0,
+    "streaming_swap_blocks": 0,
+    "total_swap_seconds": 24
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://mayanode.mayachain.info/mayachain/inbound_addresses",
+   "status": 200,
+   "answer": [
+    {
+     "chain": "BTC",
+     "pub_key": "mayapub1addwnpepqwfr3pv4lta4p9vk8v9348tqzlxxt0fvdfm3lupgfp8wl7n6zgw7sks62ev",
+     "address": "bc1q35ke4azc0jywsny3nvs667dthh9n22yyc2v39q",
+     "halted": false,
+     "observed_fee_rate": "4",
+     "gas_rate": "6",
+     "gas_rate_units": "satsperbyte",
+     "outbound_tx_size": "1000",
+     "outbound_fee": "2081",
+     "dust_threshold": "10000"
+    },
+    {
+     "chain": "ETH",
+     "pub_key": "mayapub1addwnpepqwfr3pv4lta4p9vk8v9348tqzlxxt0fvdfm3lupgfp8wl7n6zgw7sks62ev",
+     "address": "0xfab1eb69ff4aec9b32456c8f154d65e0b7836732",
+     "router": "0xe3985E6b61b814F7Cdb188766562ba71b446B46d",
+     "halted": false,
+     "observed_fee_rate": "1",
+     "gas_rate": "1",
+     "gas_rate_units": "gwei",
+     "outbound_tx_size": "100000",
+     "outbound_fee": "6296",
+     "dust_threshold": "0"
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "url": "https://mayanode.mayachain.info/mayachain/tx/status/1212121212121212121212121212121212121212121212121212121212121212",
+   "status": 200,
+   "answer": {
+    "stages": {
+     "inbound_observed": {
+      "started": false,
+      "final_count": 0,
+      "completed": false
+     }
+    }
+   }
+  }
+ ]
+}
