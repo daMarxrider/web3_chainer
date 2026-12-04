@@ -37,6 +37,7 @@ export const GEO_RESTRICTIONS: Record<string, GeoRestriction> = {
   stargateV2: { name: 'Stargate', regions: SANCTIONED, note: LISTS, terms: 'Stargate Foundation Terms of Use, 17 Sep 2025' },
   stargateV2Bus: { name: 'Stargate', regions: SANCTIONED, note: LISTS, terms: 'Stargate Foundation Terms of Use, 17 Sep 2025' },
   cctp: CIRCLE,
+  cctpFast: CIRCLE,
   celercircle: { ...CIRCLE, name: 'Celer (CCTP)', note: `${LISTS} Celer has no terms of its own; the USDC leg falls under Circle's.` },
   celercirclefast: { ...CIRCLE, name: 'Celer (CCTP)', note: `${LISTS} Celer has no terms of its own; the USDC leg falls under Circle's.` },
   polymerStandard: { ...CIRCLE, name: 'Polymer (Standard)', note: `${LISTS} Polymer has no terms of its own; the route is built on Circle CCTP.` },
