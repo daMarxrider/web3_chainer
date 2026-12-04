@@ -113,18 +113,20 @@ test('Bitcoin and Solana deposits go to their vaults with the memo', async () =>
   if (as!.kind === 'solana-transfer') assert.equal(as.to, SOL_VAULT)
 })
 
-test('a halted chain stops the deposit', async () => {
+test('a chain halted after the quote stops the deposit', async () => {
   const node = fakeNode()
+  let asked = 0
   const fetchFn: typeof fetch = async (url, init) => {
     const res = await node.fetchFn(url, init)
-    if (!String(url).endsWith('/inbound_addresses')) return res
+    // Healthy when the quote is made, halted when the deposit is built.
+    if (!String(url).endsWith('/inbound_addresses') || asked++ === 0) return res
     const list = (await res.json()) as { halted: boolean }[]
     list.forEach((e) => (e.halted = true))
     return new Response(JSON.stringify(list))
   }
   const provider = thorProvider(fetchFn, THORCHAIN, chains)
   const [q] = await provider.getQuotes(request(ETH, BTC, 10n ** 18n), 'cheapest')
-  await assert.rejects(provider.buildActions(q!), /paused deposits/)
+  await assert.rejects(provider.buildActions(q!), /has paused ETH right now.* Nothing was sent/)
 })
 
 test('status follows the swap to the payout', async () => {
@@ -160,7 +162,7 @@ test('a Dogecoin deposit asks for no refund address and a Bitcoin Cash destinati
     const u = new URL(String(url))
     const json = (v: unknown) => new Response(JSON.stringify(v))
     if (u.pathname.endsWith('/pools')) return json(['DOGE.DOGE', 'BCH.BCH'].map((asset) => ({ asset, status: 'Available' })))
-    if (u.pathname.endsWith('/inbound_addresses')) return json([{ chain: 'DOGE', address: 'DOGE_VAULT', halted: false }])
+    if (u.pathname.endsWith('/inbound_addresses')) return json([{ chain: 'DOGE', address: 'DOGE_VAULT', halted: false }, { chain: 'BCH', address: 'BCH_VAULT', halted: false }])
     quoteUrls.push(u.searchParams)
     return json({ inbound_address: 'DOGE_VAULT', expiry: 4102444800, memo: `=:c:${u.searchParams.get('destination')}`, expected_amount_out: '1000000', recommended_min_amount_in: '1000', fees: { total: '1' } })
   }

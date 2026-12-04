@@ -63,6 +63,8 @@ Open work is tracked in GitHub issues (https://github.com/daMarxrider/web3_chain
 
 Found on the way: the ranking depended on the order the sources answered in when only some quotes have a USD value (#58, fixed: the measure is chosen once per list, see `mostValueFirst` in `optimizer.ts`); LI.FI lists a bridge `cctpFast` that had no row in the terms review and no geo notice (#59, fixed: same terms and notice as `cctp`); Pocket no longer serves OP Sepolia, one of the two reviewed endpoints of that chain (#61, fixed: removed from the list); THORChain had trading halted on 4 Dec 2026, so its quote and deposit steps are skipped in the snapshot (the next `npm run test:live:record` while it trades fills them in).
 
+**Paused chains on THORChain and Maya** (4 Dec 2026, #67). Both networks list, per chain, whether it is halted or its trading paused (`inbound_addresses`). The providers read these flags for the source and the destination chain when quoting (cached for a minute): a paused chain gives no quote and a plain reason ("thorchain has paused BTC right now; no swap through it is offered until it resumes"), so such a route is never ranked, chosen, saved or picked as a stop-over, and the other sources still answer. The flags are asked again, uncached, right before the deposit is built, now for the destination chain too: a payout on a halted chain would wait until it resumes. The node's own "trading is halted" refusal is reported in the same plain words. LI.FI leaves out bridges that are down by itself; Circle publishes no such status for CCTP. Tests: `packages/core/test/thorlike-halts.test.ts`.
+
 Verified so far:
 
 - unit tests (`npm test`), live quotes, a live balance scan;
