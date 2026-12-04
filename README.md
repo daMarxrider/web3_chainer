@@ -302,10 +302,21 @@ Settings, the encrypted wallet file and the transfer journal are in `~/.config/c
 npm ci
 npm test            # unit tests, and the CLI run end to end against a fake network (nothing leaves the machine)
 npm run test:gui    # the GUI in headless Chromium against the same fake network (needs chromium)
+npm run test:live   # read-only requests to the real bridge services: are they there, is the format still right (needs a network)
 npm run typecheck
 npm run chainer -- quote 100 USDC arbitrum base
 ./scripts/test-install-linux.sh   # install script on clean Arch, Debian, Ubuntu, Fedora
 ```
+
+**Tests.** Three kinds run in `npm test`, all offline:
+
+- *Unit tests* (`packages/core/test/<module>.test.ts`): one worked example per behaviour of a module, with services faked at the network boundary.
+- *Integration tests* (`apps/cli/test`, and `apps/gui/test/browser` for `npm run test:gui`): the real command-line program and the real GUI, run end to end against a fake network (`testing/fakenet`).
+- *Invariant tests* (`invariants-*.test.ts`): rules that must hold for every input, checked against a few hundred generated cases each (`testing/prop.ts`; fixed seeds, so every run sees the same cases). For example: what a quote says will arrive plus the fee limit is exactly what is burned; a sweep never sends more than the wallet holds; a transaction is never broadcast twice, wherever a run is interrupted; a saved-route name never reaches another file.
+
+**Are the bridges still there?** `npm run test:live` sends the app's own requests to LI.FI, Circle, THORChain and Maya (quotes, fee tables, lists, status lookups; nothing is signed or sent to a chain) and fails when a request is no longer accepted or an answer lost a field the app reads. A service that has only paused trading shows as a skipped step. It also fails when LI.FI lists a bridge that the terms review in `docs/PLAN.md` has not covered. GitHub runs it once a day (`.github/workflows/live.yml`).
+
+The format of every request is written down once, in `testing/bridges/contracts.ts`. The live check holds the real services to it; `packages/core/test/bridge-contracts.test.ts` (part of `npm test`) holds every request the app can build to it, and replays the live check's steps against the answers recorded last (`testing/bridges/snapshot.json`). So a request that changed since the last live run fails offline. After fixing a provider for an API change: update the contract, then `npm run test:live:record` to record the new answers.
 
 **Versions.** One version (`MAJOR.MINOR.PATCH`) covers the whole app: the command line, the desktop app and every bundle. The root `package.json` holds it and `npm run version:check` (also part of `npm test`) fails when any other file disagrees. What a release bumps:
 
