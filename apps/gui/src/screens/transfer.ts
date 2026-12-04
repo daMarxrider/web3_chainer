@@ -44,18 +44,35 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
   const results = h('section', { class: 'results', 'aria-live': 'polite' })
   let held: { token: Token; balance: bigint }[] = []
 
-  const loadHeld = async () => {
+  /** The read of the source chain's balances that is under way or done; true once they are known. */
+  let heldRead: Promise<boolean> = Promise.resolve(false)
+  let heldReads = 0
+  const loadHeld = (): Promise<boolean> => (heldRead = readHeld(++heldReads))
+  const readHeld = async (mine: number): Promise<boolean> => {
     held = []
     fromPicker.setHeld([])
     heldNote.textContent = ''
     try {
-      held = await engine.balances(byKey(fromChain.value))
+      const found = await engine.balances(byKey(fromChain.value))
+      // The chain was changed while this read was under way: the newer read decides.
+      if (mine !== heldReads) return heldRead
+      held = found
       fromPicker.setHeld(held)
       heldNote.textContent = held.length ? `You hold ${held.slice(0, 4).map((x) => `${amount(x.balance, x.token)} ${x.token.symbol}`).join(', ')}${held.length > 4 ? ` and ${held.length - 4} more` : ''} on this chain.` : 'This wallet holds no tokens on this chain.'
       syncMax()
+      return true
     } catch (err) {
-      heldNote.textContent = `Could not read balances: ${(err as Error).message}`
+      if (mine === heldReads) heldNote.textContent = `Could not read balances: ${(err as Error).message}`
+      return mine === heldReads ? false : heldRead
     }
+  }
+  /**
+   * Waits until the balances on the source chain are known: a search started while they are still
+   * being read (or after the read failed) must not take the wallet for empty.
+   */
+  const knownHeld = async (): Promise<void> => {
+    if ((await heldRead) || (await loadHeld())) return
+    throw new Error(`${heldNote.textContent || 'Could not read balances'}. Nothing was searched; try again.`)
   }
   const heldToken = () => held.find((x) => x.token.symbol.toLowerCase() === fromSymbol.value.trim().toLowerCase())
   const syncMax = () => {
@@ -110,8 +127,10 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
     formError.textContent = ''
     Object.assign(form, { fromChain: fromChain.value, toChain: toChain.value, fromSymbol: fromSymbol.value, toSymbol: toSymbol.value, amount: amountInput.value, recipient: recipient.value })
     findBtn.disabled = true
-    replace(results, h('p', { class: 'empty busy' }, 'Asking every route source. This takes a few seconds.'))
+    replace(results, h('p', { class: 'empty busy' }, `Reading your balances on ${byKey(fromChain.value).name} first.`))
     try {
+      await knownHeld()
+      replace(results, h('p', { class: 'empty busy' }, 'Asking every route source. This takes a few seconds.'))
       const req = await readForm()
       const balance = held.find((x) => x.token.address.toLowerCase() === req.from.address.toLowerCase())?.balance ?? 0n
       const { routes, errors } = await engine.findRoutes(req.from, req.to, req.amount, req.toAddress)

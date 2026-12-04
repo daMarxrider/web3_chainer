@@ -135,6 +135,8 @@ export class Page {
   readonly errors: string[] = []
   private net: ReturnType<typeof fakeNetwork>
   private off?: () => void
+  /** Requests being held back (see `hold`). */
+  private gate?: { matches: (url: string) => boolean; waiting: (() => void)[] }
 
   private b: Browser
   readonly sessionId: string
@@ -157,6 +159,19 @@ export class Page {
 
   private send<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}) {
     return this.b.send<T>(method, params, this.sessionId)
+  }
+
+  /**
+   * Holds back the answer to every request whose address `matches` picks, as a slow service
+   * would, until the function this returns is called. For tests of what the page does meanwhile.
+   */
+  hold(matches: (url: string) => boolean): () => void {
+    const gate = { matches, waiting: [] as (() => void)[] }
+    this.gate = gate
+    return () => {
+      this.gate = undefined
+      for (const go of gate.waiting) go()
+    }
   }
 
   async init(): Promise<void> {
@@ -188,6 +203,8 @@ export class Page {
     const { url, method, postData } = p.request
     if (url.startsWith(this.b.origin) || url.startsWith('data:')) return void (await this.send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => undefined))
     if (method === 'OPTIONS') return void (await this.send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 204, responseHeaders: CORS }))
+    const gate = this.gate
+    if (gate?.matches(url)) await new Promise<void>((go) => gate.waiting.push(go))
     try {
       const res = await this.net(url, { method, body: postData })
       const body = Buffer.from(await res.arrayBuffer()).toString('base64')
@@ -303,10 +320,18 @@ export async function setUpApp(prefs: Record<string, unknown> = {}, settings?: R
   return storage
 }
 
-/** Types the password into the unlock window and waits for the main window. */
+/** The password field of the unlock window, and of no other window: the wallet set-up form has password fields too. */
+const UNLOCK_FIELD = '[aria-labelledby=u1] input[type=password]'
+
+/**
+ * Types the password into the unlock window and waits for the main window. It waits for the
+ * unlock window itself first: right after a wallet is made the set-up form is still on screen
+ * while the wallet is saved, and a password typed into that form would leave the unlock window
+ * that follows waiting for ever.
+ */
 export async function unlock(page: Page, password = PASSWORD, ms = 15_000): Promise<void> {
-  await page.waitFor('document.querySelector("input[type=password]")', ms)
-  await page.fill('input[type=password]', password)
-  await page.evaluate('document.querySelector("input[type=password]").form.requestSubmit()')
+  await page.waitFor(`document.querySelector(${JSON.stringify(UNLOCK_FIELD)})`, ms)
+  await page.fill(UNLOCK_FIELD, password)
+  await page.evaluate(`document.querySelector(${JSON.stringify(UNLOCK_FIELD)}).form.requestSubmit()`)
   await page.waitFor('document.querySelector(".window.main")', ms)
 }

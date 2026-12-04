@@ -117,6 +117,31 @@ describe('the GUI shell', { concurrency: 6, skip: browserMissing }, () => {
     await page.waitFor(`document.querySelector(".address-card code")?.textContent === ${JSON.stringify(ME)}`, 30_000)
   })
 
+  test('while a wallet is being saved the form cannot be sent a second time', async (t) => {
+    const page = await pageFor(t)
+    await walletStep(page)
+    await page.click('button', 'Import a seed phrase or key')
+    await page.fill('textarea[name=secret]', SEED)
+    await page.fill('input[name=password]', PASSWORD)
+    await page.fill('input[name=password2]', PASSWORD)
+    // Read in the same step as the submit: the save is under way and nothing else has run yet.
+    const locked = await page.evaluate('(() => { const form = document.querySelector("input[name=password]").form; form.requestSubmit(); return form.querySelector("button[type=submit]").disabled })()')
+    assert.equal(locked, true)
+    await unlock(page, PASSWORD, 60_000)
+  })
+
+  test('a refused import leaves the form ready for another try', async (t) => {
+    const page = await pageFor(t)
+    await walletStep(page)
+    await page.click('button', 'Import a seed phrase or key')
+    await page.fill('textarea[name=secret]', 'not a seed phrase')
+    await page.fill('input[name=password]', PASSWORD)
+    await page.fill('input[name=password2]', PASSWORD)
+    await submitWallet(page)
+    await page.waitFor('document.querySelector(".form-error").textContent !== ""', 30_000)
+    assert.equal(await page.evaluate('document.querySelector("button[type=submit]").disabled'), false)
+  })
+
   test('something that is neither a seed phrase nor a key is refused on import', async (t) => {
     const page = await pageFor(t)
     await walletStep(page)
