@@ -8,10 +8,10 @@ import { test } from 'node:test'
 import { hex } from '@scure/base'
 import { entropyToMnemonic, mnemonicToSeedSync } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
-import * as btc from '@scure/btc-signer'
 import { mnemonicToAccount } from 'viem/accounts'
 import { bodyText, jsonResponse, memoryStore, must, urlOf } from '../../../testing/kit.ts'
 import { forAll, type Gen } from '../../../testing/prop.ts'
+import { decodeTx, isMemo, totalOut, type TxOutput } from '../../../testing/utxo.ts'
 import { addAccount, addressCodec, bitcoinAdapter, BUILTIN_CHAINS, evmAdapter, outputScript, solanaAdapter, unlock, UTXO_COINS, utxoKey, walletAddresses, type Chain, type ChainAdapter, type Signer } from '../src/index.ts'
 
 const offline: typeof fetch = () => Promise.reject(new Error('no network in this test'))
@@ -152,23 +152,11 @@ function dogeNode(c: SpendCase) {
   return { broadcast, fetchFn }
 }
 
-/** The parts of a decoded raw transaction these rules look at. */
-interface RawTx {
-  inputs: { txid: Uint8Array; index: number }[]
-  outputs: { amount: bigint; script: Uint8Array }[]
-}
-interface Output {
-  amount: bigint
-  script: string
-}
-
-/** What a broadcast transaction spends and pays, read from its raw bytes. */
+/** What a broadcast transaction spends and pays, and the fee that leaves. */
 function readTx(c: SpendCase, raw: string) {
-  const tx = btc.RawTx.decode(hex.decode(raw)) as RawTx
-  const spent = tx.inputs.map((input) => `${hex.encode(input.txid)}:${String(input.index)}`)
-  const inputTotal = tx.inputs.reduce((sum, input) => sum + BigInt(c.coins[input.index]), 0n)
-  const outputs = tx.outputs.map((o): Output => ({ amount: o.amount, script: hex.encode(o.script) }))
-  return { spent, outputs, fee: inputTotal - outputs.reduce((sum, o) => sum + o.amount, 0n) }
+  const tx = decodeTx(raw)
+  const inputTotal = tx.spent.reduce((sum, id) => sum + BigInt(c.coins[Number(id.split(':')[1])]), 0n)
+  return { ...tx, fee: inputTotal - totalOut(tx) }
 }
 
 /** Sends the case through the real adapter; `tx` is what reached the network, if anything did. */
@@ -199,7 +187,7 @@ await test('Dogecoin: the first output pays the recipient exactly the amount ask
 })
 
 /** An output that is neither change to the wallet nor a data output without coins. */
-const paysAStranger = (o: Output) => o.script !== OWN_SCRIPT && !(o.amount === 0n && o.script.startsWith('6a'))
+const paysAStranger = (o: TxOutput) => o.script !== OWN_SCRIPT && !isMemo(o)
 
 await test('Dogecoin: every other output is change back to the wallet or a memo that carries no coins', async () => {
   await forAll(spendCase, async (c) => {
