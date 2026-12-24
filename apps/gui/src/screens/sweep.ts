@@ -123,7 +123,7 @@ export async function sweepScreen(sheet: HTMLElement): Promise<void> {
 
   plan.addEventListener('click', async () => {
     err.textContent = ''
-    const chosen = tokens.filter((x) => checks.get(x.token.address)?.checked).map((x) => x.token.symbol)
+    const chosen = tokens.filter((x) => checks.get(x.token.address)?.checked).map((x) => x.token)
     if (chosen.length === 0) {
       err.textContent = 'Tick at least one token'
       return
@@ -139,7 +139,7 @@ export async function sweepScreen(sheet: HTMLElement): Promise<void> {
       const tc = byKey(to.value)
       const typed = target.value.trim()
       const picked = typed ? await targetPicker.resolve(typed, `There is no token "${typed}" on ${tc.name}.`) : undefined
-      const { plan: p, toAddress } = await engine.planSweep(fc, tc, chosen, picked?.token.address, recipient.value.trim() || undefined)
+      const { plan: p, toAddress } = await engine.planSweep(fc, tc, chosen.map((x) => x.address), picked?.token.address, recipient.value.trim() || undefined)
       replace(
         result,
         h('h2', {}, 'Plan'),
@@ -148,7 +148,7 @@ export async function sweepScreen(sheet: HTMLElement): Promise<void> {
           : h('p', { class: 'empty' }, 'No token can be bridged.'),
         ...freezeNotes(p, tc).map((n) => h('p', { class: 'notice' }, icon('warn'), ` ${n}`)),
         skippedList(p),
-        p.items.length ? h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: () => void saveSweep() }, 'Save as route'), h('button', { class: 'btn primary', type: 'button', onClick: () => void reviewAndRunSweep(sheet, p, toAddress, fc, tc, () => void sweepScreen(sheet)) }, 'Review and send')) : null,
+        p.items.length ? h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: () => void saveSweep(chosen, picked?.token) }, 'Save as route'), h('button', { class: 'btn primary', type: 'button', onClick: () => void reviewAndRunSweep(sheet, p, toAddress, fc, tc, () => void sweepScreen(sheet)) }, 'Review and send')) : null,
       )
     } catch (e) {
       replace(result)
@@ -158,11 +158,11 @@ export async function sweepScreen(sheet: HTMLElement): Promise<void> {
     }
   })
 
-  const saveSweep = async () => {
+  const saveSweep = async (chosen: Token[], picked: Token | undefined) => {
     const name = await askText(sheet, 'Save route', 'Name', 'payday')
     if (!name) return
     try {
-      await engine.saveRoute({ kind: 'sweep', name, createdAt: new Date().toISOString(), wallet: engine.requireSession().walletName, fromChain: from.value, toChain: to.value, tokens: tokens.filter((x) => checks.get(x.token.address)?.checked).map((x) => x.token.symbol), target: target.value.trim() || undefined, recipient: recipient.value.trim() || undefined })
+      await engine.saveRoute({ kind: 'sweep', name, createdAt: new Date().toISOString(), wallet: engine.requireSession().walletName, fromChain: from.value, toChain: to.value, tokens: chosen.map((x) => x.symbol), tokenAddresses: chosen.map((x) => x.address), target: picked?.symbol, targetAddress: picked?.address, recipient: recipient.value.trim() || undefined })
       err.textContent = ''
       result.prepend(h('p', { class: 'banner ok' }, `Saved "${name}". Find it under Saved routes.`))
     } catch (e) {

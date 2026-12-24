@@ -8,6 +8,8 @@ export interface WorldChain {
   key: string
   id: number
   name: string
+  /** A Solana-like chain: its node answers balance questions, and every account there is empty. */
+  svm?: boolean
   coin: string
   /** USD price of the chain's coin. */
   price?: number

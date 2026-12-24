@@ -190,6 +190,8 @@ async function askFor(store: Store, name: string, own: string, timing: ClaimTimi
 
 /** Claims `name`, or returns undefined when another window or process has it. */
 export async function claim(store: Store, name: string, timing: ClaimTiming = TIMING): Promise<Claim | undefined> {
+  // Someone is clearly at it: no need to ask, which would leave another (empty) file behind.
+  if ((await others(store, name)).some((e) => e.state === 'held' && !isStale(e, timing.staleMs))) return undefined
   const own = `${folder(name)}${crypto.randomUUID()}.json`
   if (!(await askFor(store, name, own, timing))) {
     await store.set(own, '')

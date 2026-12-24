@@ -52,7 +52,11 @@ import {
   lifiProvider,
   estimateGasUsd,
   parseGasTopUp,
+  assertOwnStops,
+  isWanted,
   persistTransit,
+  pickHoldings,
+  savedToken,
   planGasTopUp,
   stopOverUsd,
   stopOvers,
@@ -309,6 +313,28 @@ async function resolveToken(spec: string): Promise<Token> {
   return lifiToken(fetchFn, await resolveChain(chainQuery), symbol)
 }
 
+const lookupOn = (chain: Chain) => ({ find: (x: string) => lifiToken(fetchFn, chain, x), all: () => lifiTokens(fetchFn, chain) })
+
+/** The chain and token of one side of a saved transfer. */
+async function resolveSaved(spec: string, address: string | undefined): Promise<{ chain: Chain; token: Token }> {
+  const [symbol = '', chainKey = ''] = spec.split('@')
+  const chain = await resolveChain(chainKey)
+  // On a test network standing in for the saved chain the address is another one, so the symbol counts there.
+  return { chain, token: await savedToken(symbol, chain.key === chainKey ? address : undefined, lookupOn(chain)) }
+}
+
+/** The tokens a sweep is saved for, each named by symbol or address. A symbol that several tokens share is refused. */
+async function tokensNamed(chain: Chain, names: string[]): Promise<Token[]> {
+  const all = (await lifiTokens(fetchFn, chain)).filter((t) => t.screening !== 'flagged')
+  return names.map((name) => {
+    const byAddress = all.find((t) => t.address.toLowerCase() === name.toLowerCase())
+    const found = byAddress ? [byAddress] : all.filter((t) => t.symbol.toLowerCase() === name.toLowerCase())
+    if (found.length > 1) throw new Error(`Several tokens on ${chain.name} are called ${name}; give the address of the one you mean: ${found.map((t) => t.address).join(', ')}`)
+    if (!found[0]) throw new Error(`There is no token "${name}" on ${chain.name}`)
+    return found[0]
+  })
+}
+
 async function hubTokens(): Promise<Token[]> {
   const found = await Promise.allSettled(HUBS.map(([chain, token]) => resolveToken(`${token}@${chain}`)))
   return found.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
@@ -492,8 +518,7 @@ async function search(plan: Plan): Promise<Route[]> {
   const account = findAccount(await loadKeystore(store), plan.wallet)
   // Stop-over funds wait in the wallet's own address on whichever chain the route passes through;
   // a wallet with no address there (a single private key) gets a transit wallet for that chain.
-  transitPool = new TransitPool((await loadKeystore(store)).accounts)
-  const pool = transitPool
+  const pool = new TransitPool((await loadKeystore(store)).accounts)
   const addressOn = (chainKey: string) => {
     const chain = chains.find((c) => c.key === chainKey)!
     return account.addresses[addressSlot(chain)] ?? pool.addressOn(chain)
@@ -506,16 +531,22 @@ async function search(plan: Plan): Promise<Route[]> {
     throw new Error(errors.length ? `No route found. ${errors.join('; ')}` : 'No route found, also not through other chains.')
   }
   for (const e of errors) console.error(`Note: ${e}`)
+  for (const r of routes) transitPools.set(r, pool)
   return routes
 }
 
-/** The transit wallets of the last route search; stored when a route that uses them is about to run. */
-let transitPool: TransitPool | undefined
+/** The transit wallets each found route passes through. Kept per route, so a later search (for a gas top-up) cannot lose them. */
+const transitPools = new WeakMap<Route, TransitPool>()
+
+/** Stores the transit wallets a route passes through (encrypted) and returns which wallet signs from which address. */
+async function saveTransit(route: Route): Promise<((address: string) => string | undefined) | undefined> {
+  const pool = transitPools.get(route)
+  return pool && persistTransit(store, pool, route, () => askPassword())
+}
 
 /** Turns the chosen route into a run. Transit wallets it passes through are stored (encrypted) first. */
 async function buildPipeline(route: Route, wallet: string, accepted: string[]): Promise<PipelineRecord> {
-  const walletOf = transitPool ? await persistTransit(store, transitPool, route, () => askPassword()) : undefined
-  return pipelineFromRoute(route, wallet, accepted, walletOf)
+  return pipelineFromRoute(route, wallet, accepted, await saveTransit(route))
 }
 
 const routeVia = (route: Route) => route.legs.map((q) => `${q.provider}/${q.tool}`).join(' > ')
@@ -624,14 +655,11 @@ async function stopOverTopUps(route: Route, sourceBalance: bigint, mainAmount: b
     if (spent + amount > sourceBalance) throw new Error(`The wallet cannot pay the gas for ${chain.name} (about ${usd.toFixed(2)} USD) on top of the transfer; send a smaller amount, or turn the gas top-up off`)
     spent += amount
     // The transfer to the stop-over address must be one leg, or it would need stop-overs of its own.
-    const keep = transitPool
     let candidates: Route[]
     try {
       candidates = await search({ request: { ...first, to: native, amount, toAddress: stop.address }, fromChain: chains.find((c) => c.key === first.from.chainKey)!, toChain: chain, wallet: await walletNameFor(first.fromAddress) })
     } catch (err) {
       throw new Error(`Cannot send gas ahead to ${chain.name}: ${(err as Error).message}. Turn the gas top-up off (--gas-topup off) or get some ${chain.nativeSymbol} there first.`)
-    } finally {
-      transitPool = keep
     }
     const direct = candidates.find((r) => r.legs.length === 1)
     if (!direct) throw new Error(`No direct route to send gas ahead to ${chain.name}; turn the gas top-up off or use a seed phrase wallet`)
@@ -653,6 +681,7 @@ function printStopOvers(stops: StopTopUp[]): void {
 
 /** Sends the stop-over gas before the main route starts; if one fails the main route is never started. */
 async function runStopOverTopUps(stops: StopTopUp[], wallet: string, accepted: string[]): Promise<void> {
+  await assertOwnStops(store, stops.map((s) => s.stop.address))
   for (const s of stops) {
     out()
     out(`Sending gas to ${s.stop.chainKey} first`)
@@ -686,6 +715,8 @@ async function sendCommand(args: string[]): Promise<void> {
   if (!opts.yes && !(await confirm(`Send ${fmt(request.amount, request.from)}${stops.length ? ', the gas for the stop-overs' : ''}${topUp ? ' and the gas top-up' : ''} over this route?`))) return out('Cancelled.')
   const accepted = await geoAcceptance({ legs: [...stops.flatMap((s) => s.route.legs), ...routes[0]!.legs] })
   if (!accepted) return out('Cancelled: the location confirmation was not given. Nothing was sent.')
+  // The stop-over wallets belong to the main route: they are stored before gas is sent to them.
+  await saveTransit(routes[0]!)
   await runStopOverTopUps(stops, plan.wallet, accepted)
   await execute(await buildPipeline(routes[0]!, plan.wallet, accepted))
   await runGasTopUp(topUp, plan.wallet)
@@ -701,14 +732,14 @@ async function sweepCommand(args: string[]): Promise<void> {
   const toAddress = opts.to ? resolveRecipient(settings, opts.to, toChain.key) : ownAddress(account, toChain)
   if (!adapterFor(toChain).validateAddress(toAddress)) throw new Error(`"${toAddress}" is not a valid address on ${toChain.name}`)
 
-  const wanted = opts.tokens ? opts.tokens.split(',').map((s) => s.trim().toLowerCase()) : undefined
+  const wanted = opts.tokens ? opts.tokens.split(',').map((s) => s.trim()) : undefined
   const { list, problem } = await loadTokenList(fetchFn, store)
   if (problem) out(`Note: ${problem}`)
   const index = new TokenIndex(list, problem)
   // Tokens LI.FI's screening flags (scam airdrops, mostly) are never swept.
-  const sourceTokens = (await lifiTokens(fetchFn, fromChain)).filter((t) => t.screening !== 'flagged' && (!wanted || wanted.includes(t.symbol.toLowerCase())))
+  const sourceTokens = (await lifiTokens(fetchFn, fromChain)).filter((t) => t.screening !== 'flagged' && isWanted(t, wanted))
   const balances = await adapterFor(fromChain).getBalances(fromAddress, sourceTokens)
-  const holdings = sourceTokens.map((token, i) => ({ token, balance: balances[i]! }))
+  const { holdings, skipped } = pickHoldings(sourceTokens.map((token, i) => ({ token, balance: balances[i]! })), wanted)
 
   // Where each token lands: one chosen token, or the same token on the destination.
   const order = { listed: 0, screened: 1, unknown: 2, flagged: 3 } as const
@@ -733,6 +764,7 @@ async function sweepCommand(args: string[]): Promise<void> {
   out(`Looking up routes for ${holdings.filter((h) => h.balance > 0n).length} token(s) on ${fromChain.name}...`)
   const holdingOf = (t: Token) => holdings.find((h) => h.token.address === t.address)?.balance ?? 0n
   const plan = await planSweep({ holdings, target, findRoute, isGasCoin: (t) => isNative(t) || t.symbol.toLowerCase() === fromChain.nativeSymbol.toLowerCase() })
+  plan.skipped.push(...skipped)
   if (opts.json) return printJson({ items: plan.items.map((i) => ({ from: i.from.symbol, to: i.to.symbol, amount: i.amount.toString(), via: routeVia(i.route), netUsd: routeNetUsd(i.route) })), skipped: plan.skipped.map((s) => ({ token: s.token.symbol, reason: s.reason })) })
   if (plan.items.length > 0) {
     table([
@@ -907,9 +939,11 @@ async function routeCommand(args: string[]): Promise<void> {
       kind: 'transfer',
       name,
       createdAt: new Date().toISOString(),
-      wallet: opts.wallet,
+      wallet: plan.wallet,
       from: `${plan.request.from.symbol}@${plan.fromChain.key}`,
       to: `${plan.request.to.symbol}@${plan.toChain.key}`,
+      fromAddress: plan.request.from.address,
+      toAddress: plan.request.to.address,
       amount: amountText === 'all' ? 'all' : plan.request.amount.toString(),
       recipient: opts.to,
       via: routeVia(best),
@@ -925,15 +959,21 @@ async function routeCommand(args: string[]): Promise<void> {
     const [fromChain, toChain] = rest
     if (!fromChain || !toChain) throw new Error('Use: chainer route save-sweep <name> <from-chain> <to-chain> [--tokens ...] [--target ...]')
     const chains = await allChains()
+    const [source, destination] = [findChain(chains, fromChain), findChain(chains, toChain)]
+    const names = opts.tokens?.split(',').map((t) => t.trim())
+    const tokens = names && (await tokensNamed(source, names))
+    const target = opts.target ? await savedToken(opts.target, undefined, lookupOn(destination)) : undefined
     const saved: SavedRoute = {
       kind: 'sweep',
       name,
       createdAt: new Date().toISOString(),
-      wallet: opts.wallet,
-      fromChain: findChain(chains, fromChain).key,
-      toChain: findChain(chains, toChain).key,
-      tokens: opts.tokens?.split(',').map((t) => t.trim()),
-      target: opts.target,
+      wallet: findAccount(await loadKeystore(store), opts.wallet).name,
+      fromChain: source.key,
+      toChain: destination.key,
+      tokens: tokens?.map((t) => t.symbol),
+      target: target?.symbol,
+      tokenAddresses: tokens?.map((t) => t.address),
+      targetAddress: target?.address,
       recipient: opts.to,
     }
     await saveRoute(store, saved)
@@ -942,16 +982,19 @@ async function routeCommand(args: string[]): Promise<void> {
 
   if (sub === 'run') {
     const saved = await loadRoute(store, name)
-    opts.wallet ??= saved.wallet
+    // Nobody checks an unattended run: it uses the wallet its route was saved for, whatever --wallet the daemon got.
+    opts.wallet = unattended ? (saved.wallet ?? opts.wallet) : (opts.wallet ?? saved.wallet)
     opts.to ??= saved.recipient
     if (saved.kind === 'sweep') {
-      opts.tokens ??= saved.tokens?.join(',')
-      opts.target ??= saved.target
+      const [source, destination] = await Promise.all([resolveChain(saved.fromChain), resolveChain(saved.toChain)])
+      // On a test network standing in for the saved chain the addresses are others, so the symbols count there.
+      const wanted = (source.key === saved.fromChain ? saved.tokenAddresses : undefined) ?? saved.tokens
+      opts.tokens ??= wanted?.join(',')
+      if (saved.target !== undefined) opts.target ??= (await savedToken(saved.target, destination.key === saved.toChain ? saved.targetAddress : undefined, lookupOn(destination))).address
       return sweepCommand([saved.fromChain, saved.toChain])
     }
     // Amounts are worked out now: "all" is whatever the wallet holds at this moment.
-    const [from, to] = await Promise.all([resolveToken(saved.from), resolveToken(saved.to)])
-    const [fromChain, toChain] = await Promise.all([resolveChain(saved.from.split('@')[1]!), resolveChain(saved.to.split('@')[1]!)])
+    const [{ chain: fromChain, token: from }, { chain: toChain, token: to }] = await Promise.all([resolveSaved(saved.from, saved.fromAddress), resolveSaved(saved.to, saved.toAddress)])
     const account = findAccount(await loadKeystore(store), opts.wallet)
     const fromAddress = ownAddress(account, fromChain)
     const toAddress = saved.recipient ? resolveRecipient(settings, saved.recipient, toChain.key) : ownAddress(account, toChain)
@@ -980,6 +1023,7 @@ async function routeCommand(args: string[]): Promise<void> {
     const accepted = await geoAcceptance({ legs: [...stops.flatMap((s) => s.route.legs), ...choice.route.legs] })
     if (!accepted) return out('Cancelled: the location confirmation was not given. Nothing was sent.')
     await unattended?.begin()
+    await saveTransit(choice.route)
     await runStopOverTopUps(stops, account.name, accepted)
     const record = await buildPipeline(choice.route, account.name, accepted)
     if (saved.amount === 'all') record.legs[0]!.amount = 'all'
@@ -1035,6 +1079,7 @@ async function execute(record: PipelineRecord): Promise<void> {
     const legSigner = leg.wallet ? others.get(leg.wallet)! : signer
     if (chain && chainAddress(legSigner, chain) !== (leg.fromAddress ?? record.fromAddress)) throw new Error('The wallet no longer matches the address this run was created for')
   }
+  await assertOwnStops(store, record.legs.slice(0, -1).map((l) => l.toAddress))
   const deps = await runDeps()
   process.once('SIGINT', () => {
     console.error(`\nStopped. A transaction already submitted continues on-chain; pick the run up again with "chainer resume ${record.id.slice(0, 8)}${opts.testnet ? ' --testnet' : ''}".`)

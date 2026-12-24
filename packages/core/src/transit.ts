@@ -70,6 +70,16 @@ export function transitAllowed(route: Route, pool: TransitPool, gasSentAhead = f
 }
 
 /**
+ * Refuses to go on when funds would wait at an address that no saved wallet has the key for. `stops`
+ * are the addresses a run passes through or sends gas to, not the recipient at its end.
+ */
+export async function assertOwnStops(store: Store, stops: string[]): Promise<void> {
+  const known = new Set((await loadKeystore(store)).accounts.flatMap((a) => Object.values(a.addresses)).map((a) => a.toLowerCase()))
+  const lost = stops.find((a) => !known.has(a.toLowerCase()))
+  if (lost !== undefined) throw new Error(`The route stops at ${lost}, an address no wallet saved here has the key for, so nothing was sent. Search the route again.`)
+}
+
+/**
  * Writes the fresh wallets a route uses to the keystore, then returns which wallet signs from
  * which address. Must finish before anything is sent.
  */
