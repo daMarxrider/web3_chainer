@@ -1,23 +1,22 @@
 import { encodeFunctionData, pad, type Address, type Hex } from 'viem'
+import { SOLANA_DEVNET_USDC } from '../chains/utxo-coins.ts'
 import { estimateGasUsd } from '../gastopup.ts'
 import { fetchJson } from '../http.ts'
 import type { Action, BridgeProvider, Chain, FetchFn, Quote, QuoteRequest, TransferStatus } from '../types.ts'
+import { FORWARD_HOOK, forwardHookWithSetup, SOLANA_DOMAIN, solanaBurnTransaction, solanaBurnUsd, solanaRecipient } from './cctp-solana.ts'
 
 /**
  * Circle CCTP v2, called directly: USDC is burned on the source chain and minted on the
  * destination by Circle's Forwarding Service, so the wallet never needs gas on the
  * destination chain and the app only ever signs one transaction. The Iris attestation API
- * is public and keyless. Terms: see "Third-party terms" in docs/PLAN.md (Circle CCTP).
+ * is public and keyless. Solana's side is in cctp-solana.ts. Terms: see "Third-party terms" in docs/PLAN.md (Circle CCTP).
  */
 const IRIS = { mainnet: 'https://iris-api.circle.com', testnet: 'https://iris-api-sandbox.circle.com' }
 
 const TOKEN_MESSENGER = { mainnet: '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d', testnet: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA' } as const
 
-/** Magic bytes "cctp-forward", version 0, no extra data: the Forwarding Service hook (Circle docs). */
-const FORWARD_HOOK: Hex = '0x636374702d666f72776172640000000000000000000000000000000000000000'
-
 interface CctpChain {
-  /** EVM chain id. */
+  /** The app's chain id: the EVM chain id, or for Solana the id in the chain list. */
   id: number
   /** Circle's domain number for the chain. */
   domain: number
@@ -42,6 +41,7 @@ export const CCTP_CHAINS: CctpChain[] = [
   { id: 999, domain: 19, usdc: '0xb88339CB7199b77E23DB6E890353E22632Ba630f', testnet: false },
   { id: 57073, domain: 21, usdc: '0x2D270e6886d130D724215A266106e6832161EAEd', testnet: false },
   { id: 98866, domain: 22, usdc: '0x222365EF19F7947e5484218551B56bb3965Aa7aF', testnet: false },
+  { id: 1151111081099710, domain: SOLANA_DOMAIN, usdc: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', testnet: false },
   { id: 11155111, domain: 0, usdc: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238', testnet: true },
   { id: 43113, domain: 1, usdc: '0x5425890298aed601595a70AB815c96711a31Bc65', testnet: true },
   { id: 11155420, domain: 2, usdc: '0x5fd84259d66Cd46123540766Be93DFE6D43130D7', testnet: true },
@@ -52,9 +52,12 @@ export const CCTP_CHAINS: CctpChain[] = [
   { id: 59141, domain: 11, usdc: '0xFEce4462D57bD51A6A552365A011b95f0E16d9B7', testnet: true },
   { id: 4801, domain: 14, usdc: '0x66145f38cBAC35Ca6F1Dfb4914dF98F1614aeA88', testnet: true },
   { id: 5042002, domain: 26, usdc: '0x3600000000000000000000000000000000000000', testnet: true },
+  { id: 1151111081099711, domain: SOLANA_DOMAIN, usdc: SOLANA_DEVNET_USDC, testnet: true },
 ]
 
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+const isSolana = (chain: CctpChain) => chain.domain === SOLANA_DOMAIN
+/** Whether an address is the chain's USDC. Letter case only means nothing on EVM chains. */
+const isUsdc = (chain: CctpChain, address: string) => (isSolana(chain) ? address === chain.usdc : address.toLowerCase() === chain.usdc.toLowerCase())
 
 const FAST = 1000
 const STANDARD = 2000
@@ -93,10 +96,65 @@ const burnAbi = [
 /** Protocol fee (basis points, may be fractional) of an amount, rounded up so maxFee always covers it. */
 const protocolFee = (amount: bigint, bps: number) => (amount * BigInt(Math.round(bps * 100)) + 999_999n) / 1_000_000n
 
+interface CctpRaw {
+  fromId: number
+  maxFee: string
+  threshold: number
+  /** The fee includes creating the recipient's USDC account on Solana. */
+  setup?: boolean
+}
+
+function evmBurn(quote: Quote, from: CctpChain, destinationDomain: number, mint: { recipient: Hex; hook: Hex }): Action {
+  const { request } = quote
+  const raw = quote.raw as CctpRaw
+  const messenger = (from.testnet ? TOKEN_MESSENGER.testnet : TOKEN_MESSENGER.mainnet) as Address
+  const data = encodeFunctionData({
+    abi: burnAbi,
+    functionName: 'depositForBurnWithHook',
+    args: [request.amount, destinationDomain, mint.recipient, from.usdc as Address, pad('0x', { size: 32 }), BigInt(raw.maxFee), raw.threshold, mint.hook],
+  })
+  return {
+    kind: 'evm-tx',
+    chainKey: request.from.chainKey,
+    to: messenger,
+    data,
+    value: 0n,
+    approval: { token: from.usdc, spender: messenger, amount: request.amount },
+  }
+}
+
 export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider {
   const find = (chainKey: string) => {
     const chain = chains.find((c) => c.key === chainKey)
-    return chain?.family === 'evm' ? CCTP_CHAINS.find((c) => c.id === chain.id) : undefined
+    return CCTP_CHAINS.find((c) => c.id === chain?.id && chain.family === (isSolana(c) ? 'solana' : 'evm'))
+  }
+  const chainOf = (chainKey: string) => {
+    const chain = chains.find((c) => c.key === chainKey)
+    if (!chain) throw new Error(`Chain "${chainKey}" is no longer listed`)
+    return chain
+  }
+  const recipientOnSolana = (request: QuoteRequest, to: CctpChain) => solanaRecipient(chainOf(request.to.chainKey), fetchFn, request.toAddress, to.usdc)
+
+  const sourceCostUsd = (chain: Chain) => (chain.family === 'solana' ? solanaBurnUsd(chain, fetchFn) : estimateGasUsd(chain, fetchFn, 300_000n))
+
+  /** Circle's fees for a transfer. A Solana wallet that never held USDC has no account for it; Circle makes one (`setup`) for a higher fee. */
+  const feesFor = async (request: QuoteRequest, from: CctpChain, to: CctpChain) => {
+    const setup = isSolana(to) && !(await recipientOnSolana(request, to)).exists
+    const url = `${from.testnet ? IRIS.testnet : IRIS.mainnet}/v2/burn/USDC/fees/${String(from.domain)}/${String(to.domain)}?forward=true${setup ? '&includeRecipientSetup=true' : ''}`
+    return { fees: await fetchJson<FeeEntry[]>(fetchFn, url), setup }
+  }
+
+  /** Where the USDC is minted and the hook that goes with it. On Solana the account is looked up again: it can change after the quote. */
+  const mintTarget = async (quote: Quote, to: CctpChain): Promise<{ recipient: Hex; hook: Hex }> => {
+    const { request } = quote
+    if (!isSolana(to)) {
+      if (!/^0x[0-9a-fA-F]{40}$/.test(request.toAddress)) throw new Error('The CCTP destination must be an EVM address')
+      return { recipient: pad(request.toAddress as Hex, { size: 32 }), hook: FORWARD_HOOK }
+    }
+    const { mintRecipient, exists } = await recipientOnSolana(request, to)
+    if (exists) return { recipient: mintRecipient, hook: FORWARD_HOOK }
+    if (!(quote.raw as CctpRaw).setup) throw new Error('The recipient has no USDC account on Solana any more, and the quoted fee does not cover making one; get a new quote')
+    return { recipient: mintRecipient, hook: forwardHookWithSetup(request.toAddress) }
   }
 
   return {
@@ -107,13 +165,12 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
       const from = find(request.from.chainKey)
       const to = find(request.to.chainKey)
       if (!from || !to || from.id === to.id || from.testnet !== to.testnet) return []
-      if (!same(request.from.address, from.usdc) || !same(request.to.address, to.usdc)) return []
+      if (!isUsdc(from, request.from.address) || !isUsdc(to, request.to.address)) return []
 
-      const host = from.testnet ? IRIS.testnet : IRIS.mainnet
       // Approval plus burn on the source chain: about 250 000 gas used, 300 000 assumed, at the node's current price.
       const sourceChain = chains.find((c) => c.key === request.from.chainKey)
-      const gasUsd = (sourceChain && (await estimateGasUsd(sourceChain, fetchFn, 300_000n))) || 0
-      const fees = await fetchJson<FeeEntry[]>(fetchFn, `${host}/v2/burn/USDC/fees/${from.domain}/${to.domain}?forward=true`)
+      const gasUsd = (sourceChain && (await sourceCostUsd(sourceChain))) || 0
+      const { fees, setup } = await feesFor(request, from, to)
 
       const quotes: Quote[] = []
       for (const fee of fees) {
@@ -137,7 +194,7 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
           costUsd: gasUsd,
           etaSeconds: fast ? 30 : 1200,
           viaSymbols: ['USDC'],
-          raw: { fromId: from.id, toId: to.id, maxFee: maxFee.toString(), threshold: fee.finalityThreshold },
+          raw: { fromId: from.id, toId: to.id, maxFee: maxFee.toString(), threshold: fee.finalityThreshold, setup },
           statusRef: { srcDomain: from.domain, testnet: from.testnet ? 1 : 0, expected: received.toString() },
         })
       }
@@ -146,35 +203,21 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
 
     async buildActions(quote: Quote): Promise<Action[]> {
       const { request } = quote
-      const raw = quote.raw as { fromId: number; maxFee: string; threshold: number }
+      const raw = quote.raw as CctpRaw
       const from = CCTP_CHAINS.find((c) => c.id === raw.fromId)!
       const to = find(request.to.chainKey)!
-      if (!/^0x[0-9a-fA-F]{40}$/.test(request.toAddress)) throw new Error('The CCTP destination must be an EVM address')
-      const messenger = (from.testnet ? TOKEN_MESSENGER.testnet : TOKEN_MESSENGER.mainnet) as Address
-      const data = encodeFunctionData({
-        abi: burnAbi,
-        functionName: 'depositForBurnWithHook',
-        args: [
-          request.amount,
-          to.domain,
-          pad(request.toAddress as Hex, { size: 32 }),
-          from.usdc as Address,
-          pad('0x', { size: 32 }),
-          BigInt(raw.maxFee),
-          raw.threshold,
-          FORWARD_HOOK,
-        ],
+      const target = await mintTarget(quote, to)
+      if (!isSolana(from)) return [evmBurn(quote, from, to.domain, target)]
+      const transaction = await solanaBurnTransaction(chainOf(request.from.chainKey), fetchFn, {
+        owner: request.fromAddress,
+        mint: from.usdc,
+        amount: request.amount,
+        destinationDomain: to.domain,
+        recipient: request.toAddress as Hex,
+        maxFee: BigInt(raw.maxFee),
+        finality: raw.threshold,
       })
-      return [
-        {
-          kind: 'evm-tx',
-          chainKey: request.from.chainKey,
-          to: messenger,
-          data,
-          value: 0n,
-          approval: { token: from.usdc, spender: messenger, amount: request.amount },
-        },
-      ]
+      return [{ kind: 'solana-tx', chainKey: request.from.chainKey, transaction }]
     },
 
     async getStatus(txId, ref): Promise<TransferStatus> {

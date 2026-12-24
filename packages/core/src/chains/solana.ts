@@ -37,7 +37,7 @@ interface RpcReply<T> {
 }
 
 /** Minimal JSON-RPC client that tries each endpoint in turn. */
-function rpcClient(urls: string[], fetchFn: FetchFn) {
+export function solanaRpc(urls: string[], fetchFn: FetchFn) {
   return async function call<T>(method: string, params: unknown[] = []): Promise<T> {
     let last: Error = new Error('No RPC endpoint')
     for (const url of urls) {
@@ -68,7 +68,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export function solanaAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string }): ChainAdapter {
   const urls = opts.rpcUrl ? [opts.rpcUrl] : chain.rpcUrls
   if (urls.length === 0) throw new Error(`No RPC endpoint known for ${chain.name}; set one with "chainer config rpc ${chain.key} <url>"`)
-  const rpc = rpcClient(urls, opts.fetch)
+  const rpc = solanaRpc(urls, opts.fetch)
 
   const keyPair = async (signer: Signer) => {
     if (!signer.seed) throw new Error('This wallet has no Solana key: it was made from a single EVM private key')
