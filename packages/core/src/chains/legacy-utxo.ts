@@ -1,7 +1,7 @@
 import { utxoKey } from '../derive.ts'
-import { beforeBroadcast } from '../errors.ts'
-import type { Action, Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
+import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
 import { addressCodec, bytesToHex, dataScript, outputScript, signLegacyTx, type LegacyInput, type LegacyOutput } from './legacy-tx.ts'
+import { signThenBroadcast } from './sending.ts'
 import type { UtxoCoin } from './utxo-coins.ts'
 
 interface Coin {
@@ -119,43 +119,7 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
   }
   const backend = backendFactory(call)
 
-  /** The signed transaction (hex), ready to broadcast. */
-  async function signed(action: Action, signer: Signer): Promise<string> {
-    if (action.kind === 'utxo-psbt') throw new Error(`${chain.name} cannot sign a PSBT from a route source; use a route that deposits to an address (THORChain, Maya)`)
-    if (action.kind !== 'utxo-send') throw new Error(`${chain.name} cannot run a "${action.kind}" action`)
-    if (!signer.seed) throw new Error(`This wallet has no ${chain.name} key: it was made from a single EVM private key`)
-    const key = utxoKey(signer.seed, chain.key)
-    const own = outputScript(codec.decode(key.address))
-    const memo = action.memo ? new TextEncoder().encode(action.memo) : undefined
-    if (memo && memo.length > 80) throw new Error('A memo longer than 80 bytes does not fit in a standard transaction')
-
-    const recipient = outputScript(codec.decode(action.to))
-    const coins = (await backend.coins(key.address)).sort((a, b) => (b.value > a.value ? 1 : b.value < a.value ? -1 : 0))
-    const rate = Math.max(coin.minFeeRate, (await backend.feeRate?.()) ?? 0)
-    const feeFor = (inputs: number) => BigInt(Math.ceil(txSize(inputs, memo?.length ?? 0) * rate))
-
-    const chosen: Coin[] = []
-    let have = 0n
-    for (const c of coins) {
-      chosen.push(c)
-      have += c.value
-      if (have >= action.amount + feeFor(chosen.length)) break
-    }
-    const fee = feeFor(chosen.length)
-    // With no usable coin at all, the need is stated with the fee of the one input a send takes at least.
-    if (have < action.amount + fee) throw new Error(`Not enough ${chain.nativeSymbol}: need ${action.amount + feeFor(Math.max(1, chosen.length))} including the fee, the wallet holds ${have} (confirmed)`)
-    if (fee > (action.amount * 5n) / 100n + coin.maxFeeFloor) throw new Error(`The network fee of ${fee} is too high for this amount right now`)
-
-    const inputs: LegacyInput[] = chosen.map((c) => ({ txid: c.txid, vout: c.vout, value: c.value, script: own }))
-    const outputs: LegacyOutput[] = [{ script: recipient, amount: action.amount }]
-    if (memo) outputs.push({ script: dataScript(memo), amount: 0n })
-    const change = have - action.amount - fee
-    if (change >= coin.dust) outputs.push({ script: own, amount: change })
-    const raw = signLegacyTx({ inputs, outputs, privateKey: key.privateKey, publicKey: key.publicKey, forkId })
-    return bytesToHex(raw)
-  }
-
-  return {
+  return signThenBroadcast((raw) => backend.broadcast(raw), {
     chain,
     validateAddress(address) {
       try {
@@ -173,8 +137,40 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
 
     async prepare() {},
 
-    // Only the broadcast itself can leave open whether the transaction went out.
-    send: async (action, signer) => backend.broadcast(await beforeBroadcast(() => signed(action, signer))),
+    async sign(action, signer: Signer) {
+      if (action.kind === 'utxo-psbt') throw new Error(`${chain.name} cannot sign a PSBT from a route source; use a route that deposits to an address (THORChain, Maya)`)
+      if (action.kind !== 'utxo-send') throw new Error(`${chain.name} cannot run a "${action.kind}" action`)
+      if (!signer.seed) throw new Error(`This wallet has no ${chain.name} key: it was made from a single EVM private key`)
+      const key = utxoKey(signer.seed, chain.key)
+      const own = outputScript(codec.decode(key.address))
+      const memo = action.memo ? new TextEncoder().encode(action.memo) : undefined
+      if (memo && memo.length > 80) throw new Error('A memo longer than 80 bytes does not fit in a standard transaction')
+
+      const recipient = outputScript(codec.decode(action.to))
+      const coins = (await backend.coins(key.address)).sort((a, b) => (b.value > a.value ? 1 : b.value < a.value ? -1 : 0))
+      const rate = Math.max(coin.minFeeRate, (await backend.feeRate?.()) ?? 0)
+      const feeFor = (inputs: number) => BigInt(Math.ceil(txSize(inputs, memo?.length ?? 0) * rate))
+
+      const chosen: Coin[] = []
+      let have = 0n
+      for (const c of coins) {
+        chosen.push(c)
+        have += c.value
+        if (have >= action.amount + feeFor(chosen.length)) break
+      }
+      const fee = feeFor(chosen.length)
+      // With no usable coin at all, the need is stated with the fee of the one input a send takes at least.
+      if (have < action.amount + fee) throw new Error(`Not enough ${chain.nativeSymbol}: need ${action.amount + feeFor(Math.max(1, chosen.length))} including the fee, the wallet holds ${have} (confirmed)`)
+      if (fee > (action.amount * 5n) / 100n + coin.maxFeeFloor) throw new Error(`The network fee of ${fee} is too high for this amount right now`)
+
+      const inputs: LegacyInput[] = chosen.map((c) => ({ txid: c.txid, vout: c.vout, value: c.value, script: own }))
+      const outputs: LegacyOutput[] = [{ script: recipient, amount: action.amount }]
+      if (memo) outputs.push({ script: dataScript(memo), amount: 0n })
+      const change = have - action.amount - fee
+      if (change >= coin.dust) outputs.push({ script: own, amount: change })
+      const raw = signLegacyTx({ inputs, outputs, privateKey: key.privateKey, publicKey: key.publicKey, forkId })
+      return bytesToHex(raw)
+    },
 
     async waitForConfirmation(txId) {
       for (let i = 0; i < 6 * 60 * 2; i++) {
@@ -183,5 +179,5 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
       }
       throw new Error(`Transaction ${txId} is still unconfirmed after 6 hours. Check an explorer; it may have been dropped.`)
     },
-  }
+  })
 }
