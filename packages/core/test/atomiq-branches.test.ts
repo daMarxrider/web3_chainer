@@ -203,9 +203,9 @@ test('a swap address about to expire is not paid into, and nothing is sent', asy
 })
 
 test('a swap whose Bitcoin was already sent is not paid into again', async (t) => {
-  const { p } = await provider(t)
-  const c = context({ btcTx: 'earlier' })
-  await p.run!(quoteFor(swap({ state: FromBTC.CLAIM_COMMITED, successful: true }), 'frombtc'), c.ctx)
+  const { p } = await provider(t, { stored: swap({ state: FromBTC.CLAIM_COMMITED, successful: true }) })
+  const c = context({ swapId: 'swap-1', dir: 'frombtc', btcTx: 'earlier' })
+  await p.resume!(c.ctx)
   assert.equal(c.sent.length, 0)
 })
 
