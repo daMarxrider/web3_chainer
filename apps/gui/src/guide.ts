@@ -22,12 +22,12 @@ const STEPS: Step[] = [
   {
     title: 'Transfer',
     text: 'Send a token to another chain, or pick the same chain on both sides to swap one token for another. Routes are ranked by what arrives after gas and fees, and nothing is sent before you confirm.',
-    targets: ['.sheetlist [data-id="transfer"]'],
+    targets: ['.sheetlist [data-id="transfer"]', '.sheetlist [data-id="move"]'],
   },
   {
     title: 'More than one transfer',
-    text: 'Bridge wallet moves many tokens at once, into one token if you like. Pipelines chain transfers; Saved routes and Schedules keep a route and run it later. On a phone these are under More.',
-    targets: ['.sheetlist [data-id="sweep"]', '.sheetlist .more-tab'],
+    text: 'Bridge wallet moves many tokens at once, into one token if you like. Pipelines chain transfers; Saved routes and Schedules keep a route and run it later. On a phone these are under Move.',
+    targets: ['.sheetlist [data-id="sweep"]', '.sheetlist [data-id="move"]'],
   },
   {
     title: 'Real or test networks',

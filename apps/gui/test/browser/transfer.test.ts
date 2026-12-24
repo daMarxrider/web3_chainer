@@ -231,12 +231,12 @@ describe('the Transfer screen', { concurrency: 6, skip: browserMissing }, () => 
     await page.waitFor('document.querySelector("#f-amount")')
   })
 
-  test('a transfer whose transaction reverts stops and says to resume from History', async (t) => {
+  test('a transfer whose transaction reverts stops and says to resume from Activity', async (t) => {
     const page = await transferScreen(t, standardWorld({ receipt: 'reverted' }))
     await toReview(page)
     await page.click('dialog[open] button', 'Send now')
     await page.waitFor('document.querySelector(".job-result .banner.err")', 30_000)
-    assert.deepEqual([await page.text('.job-result'), await page.text('.statusbar .job-text')], ['Stopped at leg 1. Resume it from History once the cause is fixed.', '1 of 1 stopped'])
+    assert.deepEqual([await page.text('.job-result'), await page.text('.statusbar .job-text')], ['Stopped at leg 1. Resume it from Activity once the cause is fixed.', '1 of 1 stopped'])
   })
 
   test('a restricted route needs the location confirmation before Send now works', async (t) => {

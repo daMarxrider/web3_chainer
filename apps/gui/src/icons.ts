@@ -17,7 +17,6 @@ export const icons = {
   warn: wrap('<path d="M8 2.5l6 10.5H2z"/><path d="M8 7v2.6M8 11.4v.1"/>'),
   check: wrap('<path d="M3 8.5l3.2 3L13 4.5"/>'),
   cross: wrap('<path d="M4 4l8 8M12 4l-8 8"/>'),
-  more: wrap('<circle cx="3.5" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12.5" cy="8" r="1"/>'),
   info: wrap('<circle cx="8" cy="8" r="5.5"/><path d="M8 7.2v3.8M8 5v.1"/>'),
   help: wrap('<circle cx="8" cy="8" r="5.5"/><path d="M6.3 6.4a1.75 1.75 0 113 1.2c-.6.6-1.3.8-1.3 1.7M8 11.2v.1"/>'),
   arrow: wrap('<path d="M3 8h10M9.5 4.5L13 8l-3.5 3.5"/>'),
