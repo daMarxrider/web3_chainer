@@ -12,6 +12,9 @@ import {
 } from 'viem'
 import type { Chain, ChainAdapter, FetchFn } from '../types.ts'
 
+/** Gas units assumed for a bridge deposit or a swap paid in the chain's own coin. */
+const SEND_GAS_UNITS = 300_000n
+
 export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string }): ChainAdapter {
   const urls = opts.rpcUrl ? [opts.rpcUrl] : chain.rpcUrls
   if (urls.length === 0) throw new Error(`No RPC endpoint known for ${chain.name}; set one with "chainer config rpc ${chain.key} <url>"`)
@@ -76,6 +79,10 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
       if (action.kind !== 'evm-tx') throw new Error(`An EVM chain cannot run a "${action.kind}" action`)
       const wallet = createWalletClient({ account: signer.evm, chain: viemChain, transport })
       return wallet.sendTransaction({ to: action.to as Address, data: action.data as Hex, value: action.value, gas: action.gasLimit })
+    },
+
+    async sendCost() {
+      return (await client.getGasPrice()) * SEND_GAS_UNITS
     },
 
     async waitForConfirmation(txId) {

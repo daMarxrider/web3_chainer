@@ -180,6 +180,11 @@ export interface ChainAdapter {
   prepare(action: Action, signer: Signer, onEvent: (message: string) => void): Promise<void>
   /** Signs and broadcasts; returns the transaction id. */
   send(action: Action, signer: Signer): Promise<string>
+  /**
+   * What one bridge or swap transaction from `address` costs at the current fee, in smallest units of the
+   * chain's own coin, estimated on the high side. Throws when the fee cannot be read.
+   */
+  sendCost(address: string): Promise<bigint>
   /** Resolves true once confirmed, false if the transaction reverted. */
   waitForConfirmation(txId: string): Promise<boolean>
 }

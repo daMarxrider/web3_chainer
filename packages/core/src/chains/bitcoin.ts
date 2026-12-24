@@ -16,6 +16,11 @@ interface Utxo {
 const MAX_FEE_SHARE = 0.05
 const MAX_FEE_FLOOR = 5_000n
 
+/** Longest memo that fits in a standard transaction, in bytes. */
+const MAX_MEMO = 80
+/** Fee of a SegWit transaction with a recipient, change and (if any) a memo. */
+const sendFee = (inputs: number, memoBytes: number, rate: number) => BigInt(Math.ceil((11 + 68 * inputs + 31 + 31 + (memoBytes ? memoBytes + 11 : 0)) * rate))
+
 export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string; blockcypher?: boolean }): ChainAdapter {
   const coin: UtxoCoin | undefined = UTXO_COINS[chain.key]
   if (!coin) throw new Error(`${chain.name} is not a supported Bitcoin-family chain`)
@@ -126,13 +131,12 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
 
       if (action.kind !== 'utxo-send') throw new Error(`${chain.name} cannot run a "${action.kind}" action`)
       const memo = action.memo ? new TextEncoder().encode(action.memo) : undefined
-      if (memo && memo.length > 80) throw new Error('A memo longer than 80 bytes does not fit in a standard transaction')
+      if (memo && memo.length > MAX_MEMO) throw new Error('A memo longer than 80 bytes does not fit in a standard transaction')
 
       const utxos = await getJson<Utxo[]>(`/address/${key.address}/utxo`)
       const rate = await feeRate()
       const sorted = [...utxos].sort((a, b) => b.value - a.value)
-      const outputsSize = 31 + 31 + (memo ? memo.length + 11 : 0)
-      const feeFor = (inputs: number) => BigInt(Math.ceil((11 + 68 * inputs + outputsSize) * rate))
+      const feeFor = (inputs: number) => sendFee(inputs, memo?.length ?? 0, rate)
 
       const chosen: Utxo[] = []
       let have = 0n
@@ -155,6 +159,12 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
       tx.sign(key.privateKey)
       tx.finalize()
       return broadcast(tx.hex)
+    },
+
+    /** A send that spends every coin of the address and carries the longest memo. */
+    async sendCost(address) {
+      const [utxos, rate] = await Promise.all([getJson<Utxo[]>(`/address/${address}/utxo`), feeRate()])
+      return sendFee(Math.max(1, utxos.length), MAX_MEMO, rate)
     },
 
     async waitForConfirmation(txId) {

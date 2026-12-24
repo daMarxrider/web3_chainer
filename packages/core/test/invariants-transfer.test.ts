@@ -52,6 +52,7 @@ function transferWorld(c: TransferCase) {
       counts.sends++
       return c.failAt === 'send' ? fail('connection reset') : Promise.resolve('0xtx')
     },
+    sendCost: () => Promise.resolve(1n),
     waitForConfirmation: () => Promise.resolve(c.confirmed),
   }
   const deps = { store: memoryStore(), provider, adapter, onEvent: () => undefined, pollMs: 0, id: 'transfer' }
@@ -179,6 +180,7 @@ function pipelineWorld(c: PipelineCase, breakAt: 'prepare' | 'send') {
         balances[i + 1] += amount
         return Promise.resolve(`0xtx${String(i)}`)
       },
+      sendCost: () => Promise.resolve(1n),
       waitForConfirmation: () => Promise.resolve(true),
     }
   }

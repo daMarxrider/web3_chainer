@@ -173,6 +173,7 @@ function chainWorld(balances: Record<string, bigint>) {
     getBalances: async (_a, tokens) => tokens.map((t) => balances[t.address] ?? 0n),
     prepare: async () => {},
     send: async () => `0xtx${++sends}`,
+    sendCost: () => Promise.resolve(1n),
     waitForConfirmation: async () => true,
   }
   return { adapter, sends: () => sends }

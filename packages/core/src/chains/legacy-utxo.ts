@@ -22,6 +22,9 @@ interface Backend {
   confirmed(txid: string): Promise<boolean>
 }
 
+/** Longest memo that fits in a standard transaction, in bytes. */
+const MAX_MEMO = 80
+
 type Call = (path: string, init?: RequestInit) => Promise<Response>
 
 async function json<T>(call: Call, path: string, init?: RequestInit): Promise<T> {
@@ -119,6 +122,7 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
     throw last
   }
   const backend = backendFactory(call)
+  const feeRate = async () => Math.max(coin.minFeeRate, (await backend.feeRate?.()) ?? 0)
 
   return {
     chain,
@@ -136,6 +140,12 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
       return tokens.map(() => balance)
     },
 
+    /** A send that spends every coin of the address and carries the longest memo. */
+    async sendCost(address) {
+      const [coins, rate] = await Promise.all([backend.coins(address), feeRate()])
+      return BigInt(Math.ceil(txSize(Math.max(1, coins.length), MAX_MEMO) * rate))
+    },
+
     async prepare() {},
 
     async send(action, signer: Signer) {
@@ -145,11 +155,11 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
       const key = utxoKey(signer.seed, chain.key)
       const own = outputScript(codec.decode(key.address))
       const memo = action.memo ? new TextEncoder().encode(action.memo) : undefined
-      if (memo && memo.length > 80) throw new Error('A memo longer than 80 bytes does not fit in a standard transaction')
+      if (memo && memo.length > MAX_MEMO) throw new Error('A memo longer than 80 bytes does not fit in a standard transaction')
 
       const recipient = outputScript(codec.decode(action.to))
       const coins = (await backend.coins(key.address)).sort((a, b) => (b.value > a.value ? 1 : b.value < a.value ? -1 : 0))
-      const rate = Math.max(coin.minFeeRate, (await backend.feeRate?.()) ?? 0)
+      const rate = await feeRate()
       const feeFor = (inputs: number) => BigInt(Math.ceil(txSize(inputs, memo?.length ?? 0) * rate))
 
       const chosen: Coin[] = []
