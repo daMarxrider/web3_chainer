@@ -25,9 +25,10 @@ import {
   type Instruction,
 } from '@solana/kit'
 import { solanaSecretKey } from '../derive.ts'
-import { beforeBroadcast, NotSentError } from '../errors.ts'
+import { NotSentError } from '../errors.ts'
 import { isNative } from '../tokens.ts'
-import type { Action, Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
+import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
+import { signThenBroadcast } from './sending.ts'
 
 /** Token-2022 (token extensions) program; classic SPL tokens use TOKEN_PROGRAM_ADDRESS. */
 const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' as Address
@@ -84,49 +85,7 @@ export function solanaAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: str
   const broadcast = async (wire: string): Promise<string> =>
     rpc<string>('sendTransaction', [wire, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }])
 
-  /** The signed transaction (base64), ready to broadcast. */
-  async function signed(action: Action, signer: Signer): Promise<string> {
-    const payer = await keyPair(signer)
-    if (action.kind === 'solana-tx') {
-      const bytes = getBase64Encoder().encode(action.transaction)
-      const tx = getTransactionDecoder().decode(bytes)
-      if (!(payer.address in tx.signatures)) throw new Error('The route asks for a signature from an address that is not this wallet; refusing to sign')
-      return getBase64EncodedWireTransaction(await partiallySignTransaction([payer.keyPair], tx))
-    }
-    if (action.kind !== 'solana-transfer') throw new Error(`Solana cannot run a "${action.kind}" action`)
-
-    const destination = address(action.to)
-    const instructions: Instruction[] = []
-    if (!action.mint) {
-      instructions.push(getTransferSolInstruction({ source: payer, destination, amount: lamports(action.amount) }))
-    } else {
-      const mint = address(action.mint)
-      const mintInfo = await rpc<{ value: { owner: string; data: { parsed: { info: { decimals: number } } } } | null }>('getAccountInfo', [action.mint, { encoding: 'jsonParsed' }])
-      if (!mintInfo.value) throw new Error(`Token ${action.mint} does not exist on ${chain.name}`)
-      const tokenProgram = mintInfo.value.owner as Address
-      const [source] = await findAssociatedTokenPda({ owner: payer.address, mint, tokenProgram })
-      const [target] = await findAssociatedTokenPda({ owner: destination, mint, tokenProgram })
-      instructions.push(
-        getCreateAssociatedTokenIdempotentInstruction({ payer, ata: target, owner: destination, mint, tokenProgram }),
-        getTransferCheckedInstruction(
-          { source, mint, destination: target, authority: payer, amount: action.amount, decimals: mintInfo.value.data.parsed.info.decimals },
-          { programAddress: tokenProgram },
-        ),
-      )
-    }
-    if (action.memo) instructions.push(getAddMemoInstruction({ memo: action.memo }))
-
-    const { value: blockhash } = await rpc<{ value: Parameters<typeof setTransactionMessageLifetimeUsingBlockhash>[0] }>('getLatestBlockhash', [{ commitment: 'confirmed' }])
-    const message = pipe(
-      createTransactionMessage({ version: 0 }),
-      (m) => setTransactionMessageFeePayerSigner(payer, m),
-      (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
-      (m) => appendTransactionMessageInstructions(instructions, m),
-    )
-    return getBase64EncodedWireTransaction(await signTransactionMessageWithSigners(message))
-  }
-
-  return {
+  return signThenBroadcast(broadcast, {
     chain,
     validateAddress: (a) => isAddress(a),
 
@@ -142,8 +101,48 @@ export function solanaAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: str
 
     async prepare() {},
 
-    // Only the broadcast itself can leave open whether the transaction went out.
-    send: async (action, signer) => broadcast(await beforeBroadcast(() => signed(action, signer))),
+    async sign(action, signer) {
+      const payer = await keyPair(signer)
+      if (action.kind === 'solana-tx') {
+        const bytes = getBase64Encoder().encode(action.transaction)
+        const tx = getTransactionDecoder().decode(bytes)
+        if (!(payer.address in tx.signatures)) throw new Error('The route asks for a signature from an address that is not this wallet; refusing to sign')
+        const signed = await partiallySignTransaction([payer.keyPair], tx)
+        return getBase64EncodedWireTransaction(signed)
+      }
+      if (action.kind !== 'solana-transfer') throw new Error(`Solana cannot run a "${action.kind}" action`)
+
+      const destination = address(action.to)
+      const instructions: Instruction[] = []
+      if (!action.mint) {
+        instructions.push(getTransferSolInstruction({ source: payer, destination, amount: lamports(action.amount) }))
+      } else {
+        const mint = address(action.mint)
+        const mintInfo = await rpc<{ value: { owner: string; data: { parsed: { info: { decimals: number } } } } | null }>('getAccountInfo', [action.mint, { encoding: 'jsonParsed' }])
+        if (!mintInfo.value) throw new Error(`Token ${action.mint} does not exist on ${chain.name}`)
+        const tokenProgram = mintInfo.value.owner as Address
+        const [source] = await findAssociatedTokenPda({ owner: payer.address, mint, tokenProgram })
+        const [target] = await findAssociatedTokenPda({ owner: destination, mint, tokenProgram })
+        instructions.push(
+          getCreateAssociatedTokenIdempotentInstruction({ payer, ata: target, owner: destination, mint, tokenProgram }),
+          getTransferCheckedInstruction(
+            { source, mint, destination: target, authority: payer, amount: action.amount, decimals: mintInfo.value.data.parsed.info.decimals },
+            { programAddress: tokenProgram },
+          ),
+        )
+      }
+      if (action.memo) instructions.push(getAddMemoInstruction({ memo: action.memo }))
+
+      const { value: blockhash } = await rpc<{ value: Parameters<typeof setTransactionMessageLifetimeUsingBlockhash>[0] }>('getLatestBlockhash', [{ commitment: 'confirmed' }])
+      const message = pipe(
+        createTransactionMessage({ version: 0 }),
+        (m) => setTransactionMessageFeePayerSigner(payer, m),
+        (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
+        (m) => appendTransactionMessageInstructions(instructions, m),
+      )
+      const signed = await signTransactionMessageWithSigners(message)
+      return getBase64EncodedWireTransaction(signed)
+    },
 
     async waitForConfirmation(txId) {
       // A transaction that never lands stops being valid after about 90 seconds; wait a bit longer than that.
@@ -156,7 +155,7 @@ export function solanaAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: str
       }
       throw new Error(`Transaction ${txId} was not seen on ${chain.name} after waiting; it may not have been accepted. Check an explorer before sending again.`)
     },
-  }
+  })
 
   async function tokenBalances(owner: string, programId: string): Promise<Map<string, bigint>> {
     const { value } = await rpc<{ value: { account: { data: { parsed: { info: { mint: string; tokenAmount: { amount: string } } } } } }[] }>('getTokenAccountsByOwner', [
