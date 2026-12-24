@@ -62,7 +62,8 @@ describe('remaining GUI paths', { concurrency: 6, skip: browserMissing }, () => 
     await page.waitFor('document.querySelector("#sheet table.data button")')
     const arrive = page.hold((url) => url.includes('/v1/status'))
     await page.click('#sheet table.data button', 'Resume')
-    await page.waitForLog((log) => log.some((l) => l.kind === 'broadcast'))
+    // Held here: no further step writes over the message.
+    await page.waitFor('document.querySelector(".statusbar .job-text").textContent.includes("waiting for the funds to arrive")', 30_000)
     await page.click('.mode-strip')
     assert.deepEqual([await page.text('.job-text'), await page.text('.mode-strip')], ['A transfer is still running. Switch networks once it has finished.', 'Real networks'])
     await page.click('.sheetlist button', 'Transfer')
