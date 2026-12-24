@@ -184,6 +184,20 @@ export function pipelineFromRoute(route: Route, wallet: string, geoAccepted: str
   )
 }
 
+/**
+ * Holds a fresh quote to the worst case the user confirmed. The price nearly always moves a little between
+ * the two, so a fresh worst case just below the confirmed one is no reason to stop: the confirmed one is
+ * asked of the transaction instead. Only when not even the expected amount reaches it, the leg stops.
+ */
+function holdMinimum(quote: Quote, planned: PipelineLeg['planned']): Quote {
+  if (!planned) return quote
+  const amountIn = BigInt(planned.amountIn)
+  // The confirmed rate applied to the amount now sent, rounded up.
+  const least = (BigInt(planned.minOut) * quote.request.amount + amountIn - 1n) / amountIn
+  if (quote.toAmount < least) throw new Error('The rate for this leg fell below the minimum of the planned route; nothing was sent')
+  return { ...quote, confirmedMin: least, toAmountMin: quote.toAmountMin < least ? least : quote.toAmountMin }
+}
+
 export interface PipelineDeps {
   store: Store
   providers: BridgeProvider[]
@@ -199,20 +213,6 @@ export interface PipelineDeps {
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const failNoSigner = (wallet: string): never => {
   throw new Error(`This leg is signed by the wallet "${wallet}", which is not available to this run`)
-}
-
-/**
- * Holds a fresh quote to the worst case the user confirmed. The price nearly always moves a little between
- * the two, so a fresh worst case just below the confirmed one is no reason to stop: the confirmed one is
- * asked of the transaction instead. Only when not even the expected amount reaches it, the leg stops.
- */
-function holdMinimum(quote: Quote, planned: PipelineLeg['planned']): Quote {
-  if (!planned) return quote
-  const amountIn = BigInt(planned.amountIn)
-  // The confirmed rate applied to the amount now sent, rounded up.
-  const least = (BigInt(planned.minOut) * quote.request.amount + amountIn - 1n) / amountIn
-  if (quote.toAmount < least) throw new Error('The rate for this leg fell below the minimum of the planned route; nothing was sent')
-  return { ...quote, confirmedMin: least, toAmountMin: quote.toAmountMin < least ? least : quote.toAmountMin }
 }
 
 async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Promise<void> {
