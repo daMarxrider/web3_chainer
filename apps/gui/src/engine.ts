@@ -1,7 +1,7 @@
 import {
   loadTokenList,
   TokenIndex,
-  BUILTIN_CHAINS,
+  appChains,
   bitcoinAdapter,
   cctpProvider,
   directSwapProviders,
@@ -9,7 +9,6 @@ import {
   evmAdapter,
   findChain,
   findPipelineRoutes,
-  lifiChains,
   lifiProvider,
   lifiToken,
   lifiTokens,
@@ -174,7 +173,7 @@ class Engine {
   }
 
   chains(): Promise<Chain[]> {
-    return (this.chainList ??= lifiChains(withTimeout).then((found) => [...found, ...BUILTIN_CHAINS.filter((t) => !found.some((c) => c.key === t.key))]))
+    return (this.chainList ??= appChains(withTimeout, this.settings.rpc))
   }
 
   /** Finds a chain by key, id or name; in test mode a main network becomes its test network. */
@@ -330,8 +329,8 @@ class Engine {
     const toChain = chains.find((c) => c.key === last.to.chainKey)!
     const destNative = await lifiToken(withTimeout, toChain, toChain.nativeSymbol)
     const [have] = await this.adapterFor(toChain).getBalances(last.toAddress, [destNative])
-    const estimatedGasUsd = setting.mode === 'multiplier' ? await estimateGasUsd(toChain, withTimeout) : undefined
-    const { topUp, why } = planGasTopUp(setting, { source: first.from, destination: last.to, destNative, destNativeBalance: have!, mainAmount, sourceBalance, estimatedGasUsd })
+    const estimatedGas = setting.mode === 'multiplier' ? await estimateGasUsd(toChain, withTimeout) : undefined
+    const { topUp, why } = planGasTopUp(setting, { source: first.from, destination: last.to, destNative, destNativeBalance: have!, mainAmount, sourceBalance, estimatedGas })
     if (!topUp) return { note: why }
     const keep = this.pool
     try {

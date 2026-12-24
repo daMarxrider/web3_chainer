@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { decodeFunctionData, parseAbi } from 'viem'
 import { cctpProvider, type Chain, type QuoteRequest, type Token } from '../src/index.ts'
+import { PRICED_GAS, withGasNode } from '../../../testing/kit.ts'
 
-const chain = (key: string, id: number, testnet = false): Chain => ({ family: 'evm', key, id, name: key, nativeSymbol: 'ETH', rpcUrls: [], testnet })
+const chain = (key: string, id: number, testnet = false): Chain => ({ family: 'evm', key, id, name: key, nativeSymbol: 'ETH', ...PRICED_GAS, testnet })
 const chains = [chain('bas', 8453), chain('arb', 42161), chain('eth', 1), chain('bast', 84532, true)]
 const usdc = (chainKey: string, address: string): Token => ({ chainKey, address, symbol: 'USDC', decimals: 6 })
 const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
@@ -27,7 +28,7 @@ function fakeIris(messages: unknown = { messages: [] }) {
 
 test('quotes a fast and a standard transfer, fees taken out of the amount', async () => {
   const iris = fakeIris()
-  const quotes = await cctpProvider(iris.fetchFn, chains).getQuotes(request(10_000_000n), 'cheapest')
+  const quotes = await cctpProvider(withGasNode(iris.fetchFn), chains).getQuotes(request(10_000_000n), 'cheapest')
   assert.equal(iris.calls[0], 'https://iris-api.circle.com/v2/burn/USDC/fees/6/3?forward=true')
   assert.deepEqual(quotes.map((q) => q.tool), ['cctp-fast', 'cctp-standard'])
   // 10 USDC burned: forward fee 0.057543 + 1.3 bps of 10 USDC (0.0013)
@@ -38,7 +39,7 @@ test('quotes a fast and a standard transfer, fees taken out of the amount', asyn
 })
 
 test('offers nothing for other tokens, same chain, mixed testnet and mainnet, or amounts below the fee', async () => {
-  const provider = cctpProvider(fakeIris().fetchFn, chains)
+  const provider = cctpProvider(withGasNode(fakeIris().fetchFn), chains)
   const weth = usdc('bas', '0x4200000000000000000000000000000000000006')
   assert.deepEqual(await provider.getQuotes(request(10_000_000n, weth), 'cheapest'), [])
   assert.deepEqual(await provider.getQuotes(request(10_000_000n, usdc('bas', BASE_USDC), usdc('bas', BASE_USDC)), 'cheapest'), [])
@@ -47,7 +48,7 @@ test('offers nothing for other tokens, same chain, mixed testnet and mainnet, or
 })
 
 test('builds one approval-guarded burn with the forwarding hook', async () => {
-  const provider = cctpProvider(fakeIris().fetchFn, chains)
+  const provider = cctpProvider(withGasNode(fakeIris().fetchFn), chains)
   const [fast] = await provider.getQuotes(request(10_000_000n), 'cheapest')
   const [action] = await provider.buildActions(fast!)
   assert.equal(action!.kind, 'evm-tx')

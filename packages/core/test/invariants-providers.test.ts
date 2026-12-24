@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { decodeFunctionData, hexToString, parseAbi, type Hex } from 'viem'
-import { jsonResponse, must, urlOf, ZERO_ADDRESS } from '../../../testing/kit.ts'
+import { jsonResponse, must, PRICED_GAS, urlOf, withGasNode, ZERO_ADDRESS } from '../../../testing/kit.ts'
 import { forAll, type Gen } from '../../../testing/prop.ts'
 import { cctpProvider, lifiAction, normalizeLifiStep, THORCHAIN, thorProvider, type Action, type Chain, type EvmTxAction, type LifiStep, type Quote, type QuoteRequest, type Token } from '../src/index.ts'
 
@@ -22,7 +22,7 @@ function evmTx(action: Action | undefined): EvmTxAction {
 // ---- Circle CCTP -------------------------------------------------------------
 
 const BURN = parseAbi(['function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)'])
-const CCTP_CHAINS = [evm('bas', 8453), evm('arb', 42161)]
+const CCTP_CHAINS = [evm('bas', 8453), evm('arb', 42161)].map((c) => ({ ...c, ...PRICED_GAS }))
 const BASE_USDC: Token = { chainKey: 'bas', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', symbol: 'USDC', decimals: 6 }
 const ARB_USDC: Token = { chainKey: 'arb', address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', symbol: 'USDC', decimals: 6 }
 
@@ -43,7 +43,7 @@ function cctpWith(c: FeeCase) {
     { finalityThreshold: 1000, minimumFee: c.feeHundredths / 100, forwardFee: c.forwardFee },
     { finalityThreshold: 2000, minimumFee: 0, forwardFee: c.forwardFee },
   ]
-  return cctpProvider(() => Promise.resolve(jsonResponse(fees)), CCTP_CHAINS)
+  return cctpProvider(withGasNode(() => Promise.resolve(jsonResponse(fees))), CCTP_CHAINS)
 }
 const cctpRequest = (amount: bigint): QuoteRequest => ({ from: BASE_USDC, to: ARB_USDC, amount, fromAddress: ME, toAddress: FRIEND, slippage: 0.005 })
 

@@ -9,7 +9,7 @@ import {
   TokenIndex,
   addressSlot,
   bitcoinAdapter,
-  BUILTIN_CHAINS,
+  appChains,
   chainAddress,
   evmAdapter,
   findAccount,
@@ -22,7 +22,6 @@ import {
   geoKeys,
   geoNotices,
   geoStatement,
-  lifiChains,
   addAddress,
   afterRun,
   dueState,
@@ -275,7 +274,7 @@ const HUBS: [chain: string, token: string][] = [
 ]
 
 let chainList: Promise<Chain[]> | undefined
-const allChains = () => (chainList ??= lifiChains(fetchFn).then((found) => [...found, ...BUILTIN_CHAINS.filter((t) => !found.some((c) => c.key === t.key))]))
+const allChains = () => (chainList ??= appChains(fetchFn, settings.rpc))
 const adapterFor = (chain: Chain): ChainAdapter => {
   const o = { fetch: fetchFn, rpcUrl: settings.rpc[chain.key], blockcypher: settings.blockcypher }
   return chain.family === 'solana' ? solanaAdapter(chain, o) : chain.family === 'bitcoin' ? bitcoinAdapter(chain, o) : evmAdapter(chain, o)
@@ -558,8 +557,8 @@ async function gasTopUpRoute(plan: Plan, sourceBalance: bigint, override?: strin
   const destNative = await lifiToken(fetchFn, toChain, toChain.nativeSymbol)
   const [have] = await adapterFor(toChain).getBalances(request.toAddress, [destNative])
   // Twice (by default) what one onward transaction costs at the destination's current gas price.
-  const estimatedGasUsd = setting.mode === 'multiplier' ? await estimateGasUsd(toChain, fetchFn) : undefined
-  const { topUp, why } = planGasTopUp(setting, { source: request.from, destination: request.to, destNative, destNativeBalance: have!, mainAmount: request.amount, sourceBalance, estimatedGasUsd })
+  const estimatedGas = setting.mode === 'multiplier' ? await estimateGasUsd(toChain, fetchFn) : undefined
+  const { topUp, why } = planGasTopUp(setting, { source: request.from, destination: request.to, destNative, destNativeBalance: have!, mainAmount: request.amount, sourceBalance, estimatedGas })
   if (!topUp) {
     if (why) out(`No gas top-up: ${why}.`)
     return undefined
