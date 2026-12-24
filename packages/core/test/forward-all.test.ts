@@ -27,6 +27,7 @@ async function forward(balances: bigint[], first: Partial<PipelineLeg> = {}, sec
     validateAddress: () => true,
     getBalances: () => Promise.resolve([must(balances[Math.min(reads++, balances.length - 1)], 'a balance')]),
     prepare: () => Promise.resolve(),
+    sendCost: () => Promise.resolve(1n),
     send: (action) => {
       if (action.kind === 'evm-tx') sent.push(action.value)
       return Promise.resolve('0xtx')
