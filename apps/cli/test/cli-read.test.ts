@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { chainer, FRIEND, home, lastError, ME, standardWorld, TOKENS, ZERO } from './run.ts'
 
-describe('reading commands', { concurrency: true }, () => {
+describe('reading commands', { concurrency: 4 }, () => {
   // ---- chains ----
 
   test('chains lists the main networks and the built-in coins, not test networks', async (t) => {
