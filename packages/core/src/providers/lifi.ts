@@ -34,7 +34,7 @@ interface LifiCost {
 /** One step of a LI.FI route: a single transaction on the source chain. */
 export interface LifiStep {
   tool: string
-  action: { fromToken: LifiToken; toToken: LifiToken; fromChainId: number; toChainId: number }
+  action: { fromToken: LifiToken; toToken: LifiToken; fromChainId: number; toChainId: number; slippage?: number }
   estimate: {
     approvalAddress: string
     toAmount: string
@@ -44,7 +44,7 @@ export interface LifiStep {
     feeCosts?: LifiCost[]
     gasCosts?: LifiCost[]
   }
-  includedSteps?: { action: { fromToken: LifiToken; toToken: LifiToken } }[]
+  includedSteps?: { action: { fromToken: LifiToken; toToken: LifiToken; slippage?: number } }[]
   transactionRequest?: { to?: string; data: string; value?: string; gasLimit?: string; svmTransactionVersion?: string }
 }
 
@@ -168,6 +168,52 @@ export function lifiAction(step: LifiStep, request: QuoteRequest, family: ChainF
   }
 }
 
+/** How often a step is asked for again with less slippage before giving up. */
+const TIGHTEN_TRIES = 3
+/** Below this share of the quoted slippage the transaction would most likely revert or be refunded, so it is not sent. */
+const LEAST_SLIPPAGE_SHARE = 0.1
+
+/** The same step with another slippage; LI.FI builds from the one in the included steps. */
+const withSlippage = (step: LifiStep, slippage: number): LifiStep => ({
+  ...step,
+  action: { ...step.action, slippage },
+  includedSteps: step.includedSteps?.map((s) => ({ ...s, action: { ...s.action, slippage } })),
+})
+
+/** The slippage at which a step's worst case would lie just above `least`. */
+function slippageFor({ estimate }: LifiStep, current: number, least: bigint): number {
+  const expected = Number(estimate.toAmount)
+  const allowed = expected - Number(least)
+  const used = expected - Number(estimate.toAmountMin)
+  // A tenth is kept back, as the price can move again before the next answer.
+  return Math.floor(((current * allowed) / used) * 0.9 * 1e6) / 1e6
+}
+
+/** The least a transaction may promise: what the user confirmed, or for a leg nobody saw a quote of, the quote less the slippage. */
+function leastOf(quote: Quote): bigint {
+  if (quote.confirmedMin !== undefined) return quote.confirmedMin
+  const slipped = (quote.toAmount * BigInt(Math.round((1 - quote.request.slippage) * 1e6))) / 1_000_000n
+  return slipped < quote.toAmountMin ? slipped : quote.toAmountMin
+}
+
+/**
+ * Has LI.FI fill in the transaction. LI.FI prices the step anew for it, so its worst case can be lower than
+ * the one confirmed; then less slippage is asked for until the transaction itself holds the confirmed one.
+ */
+async function buildStep(build: (step: LifiStep) => Promise<LifiStep>, quote: Quote): Promise<LifiStep> {
+  const quoted = quote.request.slippage
+  const least = leastOf(quote)
+  let slippage = quoted
+  let step = await build(quote.raw as LifiStep)
+  for (let i = 0; i < TIGHTEN_TRIES && BigInt(step.estimate.toAmountMin) < least; i++) {
+    slippage = slippageFor(step, slippage, least)
+    if (slippage < quoted * LEAST_SLIPPAGE_SHARE) break
+    step = await build(withSlippage(quote.raw as LifiStep, slippage))
+  }
+  if (BigInt(step.estimate.toAmountMin) < least) throw new Error('The rate moved below the minimum since the quote; nothing was sent')
+  return step
+}
+
 interface LifiStatus {
   status: 'NOT_FOUND' | 'INVALID' | 'PENDING' | 'DONE' | 'FAILED'
   substatus?: string
@@ -249,7 +295,7 @@ export function lifiProvider(fetchFn: FetchFn, chains: Chain[], settings: Pick<S
     },
 
     async buildActions(quote) {
-      const step = await fetchJson<LifiStep>(fetchFn, `${API}/advanced/stepTransaction`, postJson(quote.raw))
+      const step = await buildStep((s) => fetchJson<LifiStep>(fetchFn, `${API}/advanced/stepTransaction`, postJson(s)), quote)
       const family = chains.find((c) => c.key === quote.request.from.chainKey)?.family ?? 'evm'
       return [lifiAction(step, quote.request, family)]
     },
