@@ -57,6 +57,7 @@ import {
   planSweep,
   sdkStatus,
   cctpProvider,
+  raydiumProvider,
   DIRECT_SWAPS,
   directSwapProviders,
   atomiqProvider,
@@ -320,7 +321,7 @@ async function runDeps() {
   }
   // Atomiq needs its optional SDK packages; without them it is left out.
   const atomiq = await atomiqProvider(fetchFn, chains, { dir: dataDir(), testnet: !!opts.testnet })
-  const providers = [lifiProvider(fetchFn, chains, settings), cctpProvider(fetchFn, chains), ...directSwapProviders(fetchFn, chains, settings), thorchainProvider(fetchFn, chains), mayaProvider(fetchFn, chains), ...(atomiq ? [atomiq] : [])].filter((p) => !settings.disabledProviders.includes(p.name))
+  const providers = [lifiProvider(fetchFn, chains, settings), cctpProvider(fetchFn, chains), ...directSwapProviders(fetchFn, chains, settings), thorchainProvider(fetchFn, chains), mayaProvider(fetchFn, chains), raydiumProvider(fetchFn, chains, settings), ...(atomiq ? [atomiq] : [])].filter((p) => !settings.disabledProviders.includes(p.name))
   return { providers, adapterFor: (key: string) => adapterFor(byKey(key)), chainName: (key: string) => byKey(key).name }
 }
 
@@ -427,7 +428,7 @@ async function geoAcceptance(route: Route): Promise<string[] | undefined> {
 
 async function providersCommand(): Promise<void> {
   const sdks = await sdkStatus()
-  const builtIn = ['lifi', 'cctp', ...DIRECT_SWAPS.map((x) => x.name), 'thorchain', 'maya']
+  const builtIn = ['lifi', 'cctp', ...DIRECT_SWAPS.map((x) => x.name), 'thorchain', 'maya', 'raydium']
   if (opts.json) return printJson({ builtIn, optional: sdks })
   out(`Built in: ${builtIn.join(', ')}`)
   for (const s of sdks) {

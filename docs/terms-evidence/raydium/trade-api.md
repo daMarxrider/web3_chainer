@@ -1,0 +1,146 @@
+---
+agent:
+  instructions: Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown.
+  endpoint: https://docs.raydium.io/.well-known/search?q={query}
+  method: GET
+  documentation: https://developers.cloudflare.com/ai-search/how-to/search-for-agents/
+---
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.raydium.io/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+> ## Agent Instructions
+> Use https://docs.raydium.io/user-flows/index.md to select the appropriate Raydium workflow.
+> Use https://docs.raydium.io/skill.md for Raydium capabilities, integration guidance and constraints.
+> Verify current SDK versions, program addresses, pool configurations and applicable fees before building transactions.
+
+# Trade API
+
+> Get a swap quote and pass the complete response to the Trade API to build unsigned transactions. Follow the TypeScript SDK demos for fixed input and fixed output swaps.
+
+> [!NOTE]
+>
+> The **Trade API** quotes a swap and builds unsigned transactions in two requests. Your wallet or application reviews and signs the transactions. You can use it without bundling the Raydium TypeScript SDK.
+
+## When to use the Trade API vs the SDK
+
+| You want to… | Use |
+| - | - |
+| Integrate swaps into a backend that cannot bundle npm packages | **Trade API** |
+| Render a swap Blink in a social post | **Trade API** |
+| Build a browser app where shaving kilobytes matters | **Trade API** |
+| Embed routing logic inside another Solana program (CPI) | Neither — use [`sdk-api/rust-cpi`](https://docs.raydium.io/sdk-api/rust-cpi) |
+| Build a full DEX-like client with custom route preview, chart overlays, priority-fee heuristics | **TS SDK** |
+| Need deterministic offline quoting without a network round trip | **TS SDK** (with local pool state) |
+
+Both clients can use CPMM, CLMM and AMM v4 pools. The selected route depends on your inputs and current pool state.
+
+## The three endpoints
+
+For endpoint parameters and schemas, see the [Transaction API reference](https://docs.raydium.io/api-reference/route-api-v2/overview.md) and its [OpenAPI specification](https://docs.raydium.io/api-reference/openapi/route-api-v2.yaml).
+
+### 1. `GET /compute/swap-base-in`
+
+Use a base-in quote when you know how much you want to spend. Review the expected output and minimum amount you will accept.
+
+### 2. `GET /compute/swap-base-out`
+
+Use a base-out quote when you know how much you want to receive. Review the required input and maximum amount you will spend.
+
+### 3. `POST /transaction/swap-base-in` and `/transaction/swap-base-out`
+
+Match the build endpoint to the quote direction. Pass the **entire successful compute response** as `swapResponse`. Passing only the nested `data` field drops the response ID and status.
+
+## TypeScript swap demos
+
+The [Raydium SDK demo repository](https://github.com/raydium-io/raydium-sdk-V2-demo) shows both quote directions. Choose [fixed input](https://github.com/raydium-io/raydium-sdk-V2-demo/blob/cfb8482b7f7d70610ecefb5410a2984d9e5d43e8/src/api/swap.ts#L69-L96) to specify how much you spend or [fixed output](https://github.com/raydium-io/raydium-sdk-V2-demo/blob/cfb8482b7f7d70610ecefb5410a2984d9e5d43e8/src/api/swapBaseOut.ts#L67-L96) to specify how much you receive.
+
+Both demos assign the Axios response body (`response.data`) to `swapResponse` and pass it unchanged to the build request.
+
+> [!WARNING]
+>
+> The full scripts include signing and submission. If you only want to inspect the unsigned transactions, stop after deserialization.
+
+1. Check the quote's mints, amounts, fees and slippage limit. Request a fresh quote if it expires.
+2. Review the signer, instructions and expected balance changes for each transaction. Setup steps such as wrapping SOL can require multiple transactions.
+3. After wallet approval, sign and send the transactions in order. Confirm each one before continuing. [Check the final balance changes](https://docs.raydium.io/user-flows/swap.md#verification).
+
+## Routing and pool selection
+
+The Trade API can route swaps across CPMM, CLMM and AMM v4 pools. Inspect the route in your quote before building.
+
+* **Multi-hop supported.** A SOL→USDC swap can route through wSOL→JUP→USDC if that's cheaper.
+* **Same-program multi-pool splitting not supported.** A single quote goes through exactly one path; if you want to split size across pools, do it client-side (two quotes, two txs).
+* **Stable vs concentrated.** The router preferentially uses CLMM when in-range liquidity is adequate, falling back to CPMM for long-tail pairs.
+* **AMM v4 inclusion.** AMM v4 pools are included in routing but only chosen when they offer better pricing than CPMM/CLMM alternatives.
+
+To force routing through a specific pool, use the SDK instead — Trade API does not expose a pool-pin parameter.
+
+## Referrer parameter
+
+Append `&referrer=<wallet_pubkey>` to the compute endpoint to take a 1% referral cut on the swap. See [`user-flows/referrals-and-blinks`](https://docs.raydium.io/user-flows/referrals-and-blinks) for semantics. When present:
+
+* `referrerAmount` in the quote response is the absolute amount (in input mint) that will be routed to the referrer.
+* The final transaction contains an extra SPL token transfer to the referrer's ATA.
+
+## Priority fees
+
+`computeUnitPriceMicroLamports` in the build request sets the priority fee for the returned transaction. Rule of thumb:
+
+* `50_000` (0.05 lamports/CU × 200k CU ≈ 0.00001 SOL): minimal, fine for non-congested moments.
+* `200_000`: moderate congestion.
+* `1_000_000`: heavy congestion.
+
+For adaptive tuning, call `getRecentPrioritizationFees` on your RPC first and pass the median. See [`integration-guides/priority-fee-tuning`](https://docs.raydium.io/integration-guides/priority-fee-tuning).
+
+## Transaction versions
+
+* `"V0"` returns a versioned (`MessageV0`) transaction with a lookup table for common accounts. Smaller, faster. **Recommended.**
+* `"LEGACY"` returns a legacy transaction. Larger; only use if your wallet/infra doesn't handle V0.
+
+## Error shapes
+
+The API returns HTTP 200 with `success: false` for logical errors, HTTP 4xx/5xx for transport / infra errors.
+
+Common logical errors:
+
+* `"No route found"` — no path between the two mints at this size. Reduce `amount` or reconsider pair.
+* `"Insufficient liquidity"` — a route exists but would blow past `slippageBps`. Widen slippage.
+* `"Quote expired"` — request a fresh quote and rebuild the transaction.
+* `"Unsupported mint"` — mint is not in Raydium's universe (unlisted, or on a deprecated program).
+
+## Rate limits
+
+* **Quote endpoints:** 120 req/min per IP.
+* **Build endpoints:** 60 req/min per IP (higher cost on the server).
+* Exceeding limits returns HTTP 429 with `Retry-After` header.
+
+For higher throughput contact Raydium developer relations; aggregator-tier keys are available.
+
+## Architectural pattern for integrators
+
+```
+┌─────────────┐   quote   ┌───────────────┐   build   ┌───────────────┐   sign/send   ┌──────────┐
+│ Your front  │──────────►│ Trade API     │──────────►│ Trade API     │──────────────►│ Solana   │
+│   end       │◄──────────│ /compute/...  │◄──────────│ /transaction/ │               │   RPC    │
+└─────────────┘           └───────────────┘           └───────────────┘               └──────────┘
+                              (stateless)                 (stateless)
+```
+
+Everything is stateless — the only thing you need to thread between the quote call and the build call is the quote response body itself.
+
+## Where to go next
+
+* [`sdk-api/typescript-sdk`](https://docs.raydium.io/sdk-api/typescript-sdk) — richer programmatic interface with the same underlying programs.
+* [`sdk-api/rest-api`](https://docs.raydium.io/sdk-api/rest-api) — read-side endpoints (pool info, mint info) to complement Trade API's write side.
+* [`user-flows/swap`](https://docs.raydium.io/user-flows/swap) — end-to-end UI swap flow.
+* [`integration-guides/aggregator`](https://docs.raydium.io/integration-guides/aggregator) — pattern for aggregators that route across many DEXes.
+
+Sources:
+
+* `transaction-v1.raydium.io` live endpoints.
+* Raydium UI network-tab inspection (same surface consumed).
+
+
+This documentation is built and hosted on [Mintlify](https://mintlify.com), a developer documentation platform.

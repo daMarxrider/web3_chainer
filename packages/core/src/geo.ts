@@ -84,6 +84,15 @@ export const GEO_RESTRICTIONS: Record<string, GeoRestriction> = {
     note: 'The terms bar restricted persons and anyone located, resident or incorporated in the United States, also forbid VPNs, and say no exceptions are made. Persons on sanctions lists are barred everywhere.',
     terms: 'Atomiq Labs International Inc. Terms of Service, last modified 17 Apr 2025',
   },
+  raydium: {
+    name: 'Raydium',
+    regions: [
+      'United States', 'Belarus', 'Central African Republic', 'Cuba', 'Democratic Republic of the Congo', 'Iran', 'Libya', 'North Korea', 'Somalia', 'South Sudan', 'Sudan', 'Syria', 'Yemen', 'Zimbabwe',
+      'Crimea, Donetsk and Luhansk regions of Ukraine',
+    ],
+    note: 'Applies to residents and citizens of these places as well, and to people on sanctions lists everywhere.',
+    terms: 'Raydium disclaimer, undated, read 24 Dec 2026',
+  },
   sparkdex: {
     name: 'SparkDEX',
     regions: [
@@ -106,7 +115,7 @@ export interface GeoNotice extends GeoRestriction {
 }
 
 /** Providers that call one service directly are keyed by provider name; LI.FI quotes by their bridge key. */
-const DIRECT = new Set(['cctp', 'atomiq', 'sparkdex'])
+const DIRECT = new Set(['cctp', 'atomiq', 'sparkdex', 'raydium'])
 const geoKey = (q: Pick<Quote, 'provider' | 'tool'>): string => (DIRECT.has(q.provider) ? q.provider : q.tool)
 
 export const isGeoRestricted = (q: Pick<Quote, 'provider' | 'tool'>): boolean => (q.provider === 'lifi' || DIRECT.has(q.provider)) && geoKey(q) in GEO_RESTRICTIONS
