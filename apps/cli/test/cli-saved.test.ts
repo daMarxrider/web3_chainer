@@ -400,7 +400,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     await scheduleAt(dir, '2020-01-01T00:00:00Z')
     const r = await chainer(dir, standardWorld(), ['daemon', '--once'])
     const list = await chainer(dir, standardWorld(), ['schedule', 'list'])
-    assert.deepEqual([r.out.includes('Running "nightly"'), r.out.includes(`Done. Received 99.9 USDC at ${ME}`), /\sdone\s/.test(list.out)], [true, true, true])
+    assert.deepEqual([r.out.includes('Running "nightly"'), r.out.includes(`Done. Received 99.9 USDC at ${ME}`), /\sdone\s.*\sok\s*$/m.test(list.out)], [true, true, true])
   })
 
   test('the daemon leaves a schedule that is not due yet', async (t) => {
@@ -433,7 +433,19 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     await saveNightly(dir, standardWorld({ routes: [{ from: 'USDC@arb', to: 'USDC@bas', tool: 'across', rate: 0.999 }] }))
     await chainer(dir, standardWorld(), ['schedule', 'add', 'nightly', '--at', '2020-01-01T00:00:00Z'], { input: 'no\n' })
     const r = await chainer(dir, standardWorld({ routes: [{ from: 'USDC@arb', to: 'USDC@bas', tool: 'across', rate: 0.999 }] }), ['daemon', '--once'])
+    const list = await chainer(dir, standardWorld(), ['schedule', 'list'])
     assert.deepEqual([r.out.includes('Cancelled: the location confirmation was not given. Nothing was sent.'), r.broadcasts], [true, []])
+    assert.match(list.out, /nightly\s+done\s.*skipped: a restricted service was not confirmed when this schedule was created/)
+  })
+
+  test('a scheduled sweep that finds nothing to send does not say "ok"', async (t) => {
+    const dir = await home(t)
+    await chainer(dir, standardWorld(), ['route', 'save-sweep', 'tidy', 'arbitrum', 'base'])
+    await chainer(dir, standardWorld(), ['schedule', 'add', 'tidy', '--at', '2020-01-01T00:00:00Z'], { input: 'yes\n' })
+    const r = await chainer(dir, standardWorld({ balances: {} }), ['daemon', '--once'])
+    const list = await chainer(dir, standardWorld(), ['schedule', 'list'])
+    assert.deepEqual([r.out.includes('Nothing to send.'), r.broadcasts], [true, []])
+    assert.match(list.out, /tidy\s+done\s.*nothing to send/)
   })
 
   const deposits = (r: Run) => r.broadcasts.filter((b) => b.data === '0xdeadbeef').length

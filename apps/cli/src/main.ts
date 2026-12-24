@@ -438,11 +438,19 @@ async function geoForm(notices: GeoNotice[], intro: string): Promise<boolean> {
   return /^yes$/i.test(await ask('Type "yes" to confirm, anything else cancels: '))
 }
 
+/** An unattended run. `began` is set right before the first transaction; `sentNothing` says why it never came to that, when it was not an error. */
+interface Unattended {
+  geoAccepted: string[]
+  feesBelowUsd?: number
+  begin: () => Promise<void>
+  began: boolean
+  sentNothing?: string
+}
 /**
  * Set while the daemon runs a schedule: nobody is there to answer, so only the location
  * confirmations given when the schedule was created count, and an optional fee limit applies.
  */
-let unattended: { geoAccepted: string[]; feesBelowUsd?: number; begin: () => Promise<void> } | undefined
+let unattended: Unattended | undefined
 /** Why the last saved-route run did not send anything, when the reason was the fee limit. */
 let waitingForFees = false
 
@@ -450,7 +458,12 @@ let waitingForFees = false
 async function geoAcceptance(route: Route): Promise<string[] | undefined> {
   const notices = geoNotices(route.legs)
   const keys = geoKeys(route.legs)
-  if (unattended) return keys.every((k) => unattended!.geoAccepted.includes(k)) ? keys : undefined
+  if (unattended) {
+    const { geoAccepted } = unattended
+    if (keys.every((k) => geoAccepted.includes(k))) return keys
+    unattended.sentNothing = 'skipped: a restricted service was not confirmed when this schedule was created'
+    return undefined
+  }
   return (await geoForm(notices, 'This route uses:')) ? keys : undefined
 }
 
@@ -777,7 +790,11 @@ async function sweepCommand(args: string[]): Promise<void> {
     out('Skipped:')
     for (const s of plan.skipped) out(`  ${s.token.symbol}: ${s.reason}`)
   }
-  if (plan.items.length === 0) return out('Nothing to send.')
+  if (plan.items.length === 0) {
+    if (unattended) unattended.sentNothing = ['nothing to send', ...plan.skipped.map((x) => `skipped ${x.token.symbol}: ${x.reason}`)].join('; ')
+    out('Nothing to send.')
+    return
+  }
   if (unattended?.feesBelowUsd !== undefined) {
     const total = plan.items.reduce((sum, i) => sum + routeCostUsd(i.route), 0)
     if (total > unattended.feesBelowUsd) {
@@ -856,7 +873,16 @@ async function scheduleCommand(args: string[]): Promise<void> {
 async function runSchedule(s: Schedule, mode: 'run' | 'check', begin: () => Promise<void>): Promise<Schedule> {
   const now = new Date()
   const own = { wallet: opts.wallet, to: opts.to, tokens: opts.tokens, target: opts.target, yes: opts.yes }
-  unattended = { geoAccepted: s.geoAccepted, feesBelowUsd: s.trigger.kind === 'when' ? s.trigger.feesBelowUsd : undefined, begin }
+  const run: Unattended = {
+    geoAccepted: s.geoAccepted,
+    feesBelowUsd: s.trigger.kind === 'when' ? s.trigger.feesBelowUsd : undefined,
+    began: false,
+    begin: async () => {
+      await begin()
+      run.began = true
+    },
+  }
+  unattended = run
   waitingForFees = false
   opts.yes = true
   let result = 'ok'
@@ -864,6 +890,8 @@ async function runSchedule(s: Schedule, mode: 'run' | 'check', begin: () => Prom
     out(`[${stamp()}] ${mode === 'check' ? 'Checking' : 'Running'} "${s.route}"`)
     await routeCommand(['run', s.route])
     if (process.exitCode) result = 'a transfer stopped; see "chainer status"'
+    // Only a run that got as far as sending can be "ok".
+    else if (!run.began) result = run.sentNothing ?? 'nothing was sent'
   } catch (err) {
     if (err instanceof CalledOffError) {
       out(`[${stamp()}] "${s.route}" did not run: ${err.message}`)
