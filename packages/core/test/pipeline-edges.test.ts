@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   defaultSettings,
   findPipelineRoutes,
+  getTransfer,
   newPipeline,
   rankRoutes,
   routeNetUsd,
@@ -296,6 +297,17 @@ test('a leg pinned to a route that is still offered uses it', async () => {
   const w = chainWorld({ [A.address]: 1_000_000n })
   const result = await runPipeline(oneLeg({ pin: 'fake/AAA>ZZZ' }), deps([linksProvider({ 'AAA>ZZZ': 1 }).p], w.adapter))
   assert.equal(result.legs[0]!.via, 'fake/AAA>ZZZ')
+})
+
+await test('when the wait for a confirmation gives up, the transfer stays submitted and a resume follows it without sending again', async () => {
+  const w = chainWorld({ [A.address]: 1_000_000n })
+  const gaveUp = { ...w.adapter, waitForConfirmation: () => Promise.reject(new Error('its confirmation could not be checked')) }
+  const d = deps([linksProvider({ 'AAA>ZZZ': 1 }).p], gaveUp)
+  const stopped = await runPipeline(oneLeg(), d)
+  const transfer = await getTransfer(d.store, stopped.legs[0]?.transferId ?? '')
+  assert.deepEqual([stopped.state, stopped.legs[0]?.error, transfer?.state, w.sends()], ['failed', 'its confirmation could not be checked', 'submitted', 1])
+  const resumed = await runPipeline(stopped, { ...d, adapterFor: () => w.adapter })
+  assert.deepEqual([resumed.state, w.sends()], ['done', 1])
 })
 
 test('a leg whose transaction reverts stops with the reason from the chain', async () => {
