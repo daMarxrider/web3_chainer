@@ -298,6 +298,41 @@ The Transfer screen with ranked routes in each theme (sample data, not real quot
 
 Settings, the encrypted wallet file and the transfer journal are in `~/.config/chainer` on Linux and macOS and `%APPDATA%\chainer` on Windows. Back up your seed phrase separately; the wallet file is useless without its password.
 
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph Apps
+    CLI[apps/cli<br>Node.js]
+    GUI[apps/gui<br>Vite UI in Tauri: desktop, Android, browser]
+  end
+  CLI & GUI --> CORE
+  subgraph CORE[packages/core]
+    PIPE[pipeline.ts<br>multi-hop routes] --> OPT[optimizer.ts<br>rank, non-custodial only]
+    PIPE --> TR[transfer.ts<br>execute, track, journal]
+  end
+  OPT --> PROV[providers/<br>LI.FI, CCTP, THORChain/Maya, Atomiq]
+  TR --> CH[chains/<br>EVM, Solana, Bitcoin, UTXO coins]
+  TR --> ST[(Store<br>files, Tauri, localStorage)]
+```
+
+All logic lives in `packages/core`; the apps only collect input and show results. The core talks to the outside world
+through three small interfaces in `packages/core/src/types.ts`:
+
+- **`BridgeProvider`** returns quotes and builds the transactions for one. Adding a route source means adding one provider;
+  the optimizer drops every provider that is not non-custodial, so the permissionless rule is enforced in one place.
+- **`ChainAdapter`** validates addresses, reads balances and signs and sends transactions for one chain family.
+- **`Store`** is a key/value store. The CLI writes files (`apps/cli/src/env.ts`), the desktop app does the same from Rust
+  (`apps/gui/src-tauri/src/store.rs`, same layout, so both share one wallet) and the browser build uses `localStorage`.
+  File writes go to a temporary file and are renamed into place, so a crash never leaves a half-written wallet or journal.
+
+**The journal.** Every step of a transfer is recorded under `journal/` in the store before it is acted on. A run that is
+interrupted (crash, closed laptop) resumes from the journal and never broadcasts a transaction twice; an invariant test
+checks that for interruptions at every step.
+
+**No build step for the core.** The TypeScript runs directly on Node.js 24; only the GUI is bundled (Vite) and packaged
+(Tauri). Tests run the real CLI and GUI against a fake network (`testing/fakenet`), so `npm test` never leaves the machine.
+
 ## Development
 
 ```sh
