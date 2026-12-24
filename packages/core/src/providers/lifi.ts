@@ -1,4 +1,4 @@
-import { BUILTIN_CHAINS, builtinNativeToken, UTXO_COINS } from '../chains/utxo-coins.ts'
+import { BUILTIN_CHAINS, builtinTokens, UTXO_COINS } from '../chains/utxo-coins.ts'
 import { fetchJson } from '../http.ts'
 import { defaultRpcUrls } from '../rpc.ts'
 import type { Settings } from '../settings.ts'
@@ -62,6 +62,9 @@ const FAMILY: Partial<Record<LifiChain['chainType'], ChainFamily>> = { EVM: 'evm
 /** Keys of the Bitcoin-family chains LI.FI listed on the last call to lifiChains. */
 const lifiKnows = new Set<string>()
 
+/** The tokens of a chain LI.FI does not list (Litecoin, Dogecoin, Dash, Bitcoin Cash, Solana Devnet); empty when LI.FI has to be asked. */
+const ownTokens = (chain: Chain) => (chain.family === 'evm' || lifiKnows.has(chain.key) ? [] : builtinTokens(chain.key))
+
 /** The chains LI.FI can route that this app has an adapter for (EVM, Solana, Bitcoin), mainnets and testnets. */
 export async function lifiChains(fetchFn: FetchFn): Promise<Chain[]> {
   const { chains } = await fetchJson<{ chains: LifiChain[] }>(fetchFn, `${API}/chains?chainTypes=EVM,SVM,UTXO`)
@@ -97,20 +100,21 @@ export async function appChains(fetchFn: FetchFn, ownRpc: Record<string, string>
 
 /** Looks a token up by symbol or contract address. */
 export async function lifiToken(fetchFn: FetchFn, chain: Chain, symbolOrAddress: string): Promise<Token> {
-  // Chains LI.FI does not list (Litecoin, Dogecoin, Dash, Bitcoin Cash) only have their own coin.
-  const own = chain.family === 'bitcoin' ? builtinNativeToken(chain.key) : undefined
-  if (own && !lifiKnows.has(chain.key)) {
-    if (own.symbol.toLowerCase() !== symbolOrAddress.toLowerCase()) throw new Error(`${chain.name} only has its own coin (${own.symbol}) here`)
-    return own
+  const own = ownTokens(chain)
+  if (own.length > 0) {
+    const found = own.find((t) => t.symbol.toLowerCase() === symbolOrAddress.toLowerCase() || t.address === symbolOrAddress)
+    const names = own.map((t) => t.symbol).join(' and ')
+    if (!found) throw new Error(`${chain.name} only has ${own.length === 1 ? `its own coin (${names})` : names} here`)
+    return found
   }
   const t = await fetchJson<LifiToken>(fetchFn, `${API}/token?chain=${chain.id}&token=${encodeURIComponent(symbolOrAddress)}`)
   return toToken(t, chain.key)
 }
 
-/** Every token LI.FI can route on a chain. */
+/** Every token LI.FI can route on a chain, or the app's own list for a chain it does not know. */
 export async function lifiTokens(fetchFn: FetchFn, chain: Chain): Promise<Token[]> {
-  const own = chain.family === 'bitcoin' ? builtinNativeToken(chain.key) : undefined
-  if (own && !lifiKnows.has(chain.key)) return [own]
+  const own = ownTokens(chain)
+  if (own.length > 0) return own
   const { tokens } = await fetchJson<{ tokens: Record<string, LifiToken[]> }>(fetchFn, `${API}/tokens?chains=${chain.id}`)
   return (tokens[chain.id] ?? []).map((t) => toToken(t, chain.key))
 }
