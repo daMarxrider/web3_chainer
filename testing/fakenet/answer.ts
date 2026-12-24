@@ -33,7 +33,7 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
   function lifi(url: URL, body: unknown): Response | undefined {
     const p = url.pathname
     if (p === '/v1/chains') {
-      return json({ chains: world.chains.map((c) => ({ chainType: 'EVM', key: c.key, id: c.id, name: c.name, mainnet: c.mainnet ?? true, multicallAddress: MULTICALL, nativeToken: lifiToken(native(c.key)), metamask: { rpcUrls: [`https://rpc-${c.key}.fake`] } })) })
+      return json({ chains: world.chains.map((c) => ({ chainType: c.svm ? 'SVM' : 'EVM', key: c.key, id: c.id, name: c.name, mainnet: c.mainnet ?? true, multicallAddress: MULTICALL, nativeToken: lifiToken(native(c.key)), metamask: { rpcUrls: [`https://rpc-${c.key}.fake`] } })) })
     }
     if (p === '/v1/token') {
       const c = chainById(url.searchParams.get('chain')!)
@@ -133,6 +133,8 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
     const url = new URL(href)
     const body = init?.body ? JSON.parse(init.body) : undefined
     const rpcHost = /^rpc-(.+)\.fake$/.exec(url.host)
+    // Solana's node, as far as an empty wallet needs it.
+    if (rpcHost && chainByKey(rpcHost[1]!)?.svm) return json({ jsonrpc: '2.0', id: 1, result: { value: JSON.stringify(body).includes('getBalance') ? 0 : [] } })
     if (rpcHost) {
       const one = (r: { id: number; method: string; params?: unknown[] }) => {
         log({ kind: 'request', url: url.href, method: r.method })

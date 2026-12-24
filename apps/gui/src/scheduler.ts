@@ -1,4 +1,4 @@
-import { CalledOffError, type PipelineRecord, afterRun, dueState, feesAcceptable, geoKeys, newSchedule, routeCostUsd, type Route, type Schedule, type Trigger } from '@chainer/core'
+import { CalledOffError, type PipelineRecord, afterRun, dueState, feesAcceptable, geoKeys, newSchedule, routeCostUsd, type Route, type Schedule, type SweepPlan, type Trigger } from '@chainer/core'
 import { engine } from './engine.ts'
 import { setJob } from './status.ts'
 
@@ -35,12 +35,25 @@ async function tick(): Promise<void> {
       if (dueState(s, new Date()) === 'wait') continue
       // Locked, or switched to test networks, while an earlier one ran.
       if (!mayRun()) return
-      if (await engine.carryOut(s.id, runOne)) document.dispatchEvent(new Event('chainer:schedules'))
+      const waits = await waitsForWallet(s)
+      // Said once; the schedule stays due until its wallet is open.
+      if (waits !== undefined && waits === s.lastResult) continue
+      if (await engine.carryOut(s.id, waits === undefined ? runOne : (x) => Promise.resolve({ ...x, lastResult: waits }))) document.dispatchEvent(new Event('chainer:schedules'))
     }
   } finally {
     busy = false
   }
 }
+
+/** What to note on a schedule whose saved route belongs to another wallet than the open one. */
+async function waitsForWallet(s: Schedule): Promise<string | undefined> {
+  const saved = (await engine.savedRoutes()).find((r) => r.name.toLowerCase() === s.route.toLowerCase())
+  const other = saved && (await engine.otherWallet(saved))
+  return other && `waiting: ${other}`
+}
+
+/** What a sweep left out, so a token that was meant to go is not dropped in silence. */
+const skippedText = (plan: SweepPlan) => plan.skipped.map((x) => `; skipped ${x.token.symbol}: ${x.reason}`).join('')
 
 /** A run that ends stopped is a failure of the schedule, with the reason the leg gave. */
 function failIfStopped(record: PipelineRecord): PipelineRecord {
@@ -57,14 +70,15 @@ async function runOne(s: Schedule, mode: 'run' | 'check', begin: () => Promise<v
     const saved = await engine.loadRoute(s.route)
     say(mode === 'check' ? 'checking fees' : 'quoting')
     const routes: Route[] = []
+    let skipped = ''
     let start: () => Promise<unknown>
     if (saved.kind === 'transfer') {
       const prep = await engine.prepareSaved(saved)
       routes.push(prep.route)
       start = async () => failIfStopped(await engine.runAuto(prep.route, s.geoAccepted, (_r, i, m) => say(`leg ${i + 1}: ${m}`), { wholeBalance: prep.wholeBalance }))
     } else {
-      const [fc, tc] = await Promise.all([engine.resolveChain(saved.fromChain), engine.resolveChain(saved.toChain)])
-      const { plan } = await engine.planSweep(fc, tc, saved.tokens, saved.target, saved.recipient)
+      const { plan } = await engine.prepareSavedSweep(saved)
+      skipped = skippedText(plan)
       routes.push(...plan.items.map((i) => i.route))
       start = async () => {
         const stopped: string[] = []
@@ -78,7 +92,7 @@ async function runOne(s: Schedule, mode: 'run' | 'check', begin: () => Promise<v
         if (stopped.length) throw new Error(stopped.join('; '))
       }
     }
-    if (routes.length === 0) return afterRun(s, now, 'nothing to send')
+    if (routes.length === 0) return afterRun(s, now, `nothing to send${skipped}`)
 
     if (s.trigger.kind === 'when') {
       const total = routes.reduce((sum, r) => sum + routeCostUsd(r), 0)
@@ -96,7 +110,7 @@ async function runOne(s: Schedule, mode: 'run' | 'check', begin: () => Promise<v
     await begin()
     await start()
     setJob('done', `Schedule "${s.route}" finished`)
-    return afterRun(s, now, 'ok')
+    return afterRun(s, now, `ok${skipped}`)
   } catch (err) {
     if (err instanceof CalledOffError) {
       setJob('idle', `Schedule "${s.route}": ${err.message}`)

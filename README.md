@@ -125,6 +125,8 @@ chainer route remove weekly
 
 A saved route keeps what you meant (wallet, tokens, chains, recipient, amount rule) and, for a transfer, the path that was best when you saved it, for example `lifi/stargateV2`. It does not keep prices: they are quoted again when it runs, and `all` means whatever the wallet holds then. If the saved path is no longer offered the run stops and says so, unless you saved it with `--fallback`, which uses the best route at that moment. `--min` sets the least you accept at worst case; a result below it always stops the run. Save routes without `--testnet`.
 
+A saved route remembers its wallet and the addresses of its tokens. It never runs from another wallet by itself: in the app it waits until its wallet is open. Routes saved by an earlier version know their tokens by symbol only; if several tokens on the chain share that symbol nothing is sent, and the route has to be saved again.
+
 ### Gas top-up
 
 A recipient with no gas coin on the destination chain cannot move what arrives. By default, when a `send`, a saved-route run or a plan delivers a token to an address that holds none of the destination chain's own coin, the same source token is also sent into that coin, after the main transfer. The extra transfer is shown and confirmed together with the main one.
@@ -182,7 +184,7 @@ A label is tied to a chain, so the same name can hold a different address on eac
 ```sh
 chainer sweep arbitrum base --dry-run              # plan only: what would go, what is skipped and why
 chainer sweep arbitrum base                        # run it, one transfer per token
-chainer sweep arbitrum base --tokens USDC,DAI      # only some tokens
+chainer sweep arbitrum base --tokens USDC,DAI      # only some tokens, by symbol or address
 chainer sweep arbitrum base --target USDC          # receive everything as one token
 ```
 

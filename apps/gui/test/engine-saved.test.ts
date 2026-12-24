@@ -1,0 +1,118 @@
+// Saved routes, schedules and sweeps in the GUI send from the right wallet, the right token, and never to a lost key.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { must } from '../../../testing/kit.ts'
+import { standardWorld, TOKENS } from '../../../testing/fakenet/worlds.ts'
+import type { World } from '../../../testing/fakenet/world.ts'
+import { addKey, deposits, engine, freshApp, ME, net, PASSWORD, quiet, rent, scheduler, scheduleRent, until } from './engine-kit.ts'
+
+const KEY = 'ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
+const KEY_ADDRESS = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266'
+const chain = (key: string) => engine.resolveChain(key)
+
+/** The app with a second wallet, "savings", which holds enough for the saved route and is the open one. */
+async function savingsOpen(): Promise<void> {
+  await freshApp()
+  net.world.balances = { ...net.world.balances, [KEY_ADDRESS]: { [`arb:${TOKENS.usdcArb.address}`]: '900000000' } }
+  await addKey('savings', KEY)
+  await engine.unlock('savings', PASSWORD)
+}
+
+await test('a saved route does not run from another wallet than it was saved for', async () => {
+  await savingsOpen()
+  await assert.rejects(engine.prepareSaved(rent()), /"rent" cannot run now: it was saved for wallet "main" and "savings" is open\. Nothing was sent/)
+  const sweep = { kind: 'sweep' as const, name: 'tidy', createdAt: '2026-01-01', wallet: 'main', fromChain: 'arb', toChain: 'bas' }
+  await assert.rejects(engine.prepareSavedSweep(sweep), /saved for wallet "main"/)
+})
+
+await test('a route saved without a wallet belongs to the first one', async () => {
+  await savingsOpen()
+  const { wallet: _, ...unnamed } = rent()
+  await assert.rejects(engine.prepareSaved(unnamed), /saved for wallet "main"/)
+  await engine.unlock('main', PASSWORD)
+  assert.equal((await engine.prepareSaved(unnamed)).toAddress, ME)
+})
+
+await test('a schedule waits for its wallet, says so, and runs once that wallet is open', async () => {
+  await savingsOpen()
+  await scheduleRent()
+  const result = async () => (await engine.schedules())[0]?.lastResult
+  scheduler.startScheduler()
+  await until('the note', async () => (await result()) !== undefined)
+  assert.equal(await result(), 'waiting: it was saved for wallet "main" and "savings" is open')
+  assert.equal(deposits().length, 0)
+  await engine.unlock('main', PASSWORD)
+  await until('the scheduler to rest', () => !engine.busy)
+  scheduler.startScheduler()
+  await until('the run', async () => (await result()) === 'ok')
+  assert.deepEqual([deposits().length, (await engine.history())[0]?.wallet], [1, 'main'])
+})
+
+/** A second token called USDC on Arbitrum, which the wallet holds too. */
+const OTHER = { chain: 'arb', symbol: 'USDC', address: `0x${'9'.repeat(40)}`, decimals: 6, price: 1, name: 'Bridged USDC' }
+function twoUsdc(): World {
+  const world = standardWorld()
+  world.tokens = [...world.tokens, OTHER]
+  world.balances = { [ME]: { ...world.balances?.[ME], [`arb:${OTHER.address}`]: '700000000' } }
+  world.routes = [...(world.routes ?? []), { from: `${OTHER.address}@arb`, to: 'USDC@bas', tool: 'stargate', rate: 0.999 }]
+  return world
+}
+
+await test('sweeping one of two tokens with the same symbol leaves the other one', async () => {
+  await freshApp(twoUsdc())
+  const { plan } = await engine.planSweep(await chain('arb'), await chain('bas'), [TOKENS.usdcArb.address], undefined)
+  assert.deepEqual(plan.items.map((i) => i.from.address), [TOKENS.usdcArb.address])
+})
+
+await test('a saved sweep moves the tokens it was saved for, by address', async () => {
+  await freshApp(twoUsdc())
+  const saved = { kind: 'sweep' as const, name: 'tidy', createdAt: '2026-01-01', wallet: 'main', fromChain: 'arb', toChain: 'bas', tokens: ['USDC'] }
+  const by = await engine.prepareSavedSweep({ ...saved, tokenAddresses: [OTHER.address] })
+  assert.deepEqual(by.plan.items.map((i) => i.from.address), [OTHER.address])
+  const old = await engine.prepareSavedSweep(saved)
+  assert.deepEqual([old.plan.items.length, old.plan.skipped.length], [0, 2])
+})
+
+await test('a saved route sends the token it was saved for, and an old one that is unclear sends nothing', async () => {
+  await freshApp(twoUsdc())
+  const prep = await engine.prepareSaved(rent({ fromAddress: OTHER.address, toAddress: TOKENS.usdcBas.address }))
+  assert.equal(prep.route.legs[0]?.request.from.address, OTHER.address)
+  await assert.rejects(engine.prepareSaved(rent()), /saved with the symbol USDC only/)
+})
+
+/** AAA and BBB go from Arbitrum to Base only through USDC on Solana, where a key wallet has no address. */
+function throughSolana(): World {
+  const world = standardWorld()
+  const token = (at: string, symbol: string, digit: string) => ({ chain: at, symbol, address: `0x${digit.repeat(40)}`, decimals: 6, price: 1 })
+  world.chains = [...world.chains, { key: 'sol', id: 990020, name: 'Solana', coin: 'SOL', price: 150, svm: true }]
+  world.tokens = [...world.tokens, token('sol', 'USDC', '6'), token('arb', 'AAA', 'a'), token('arb', 'BBB', 'b'), token('bas', 'AAA', 'c'), token('bas', 'BBB', 'd')]
+  world.balances = { [KEY_ADDRESS]: { [`arb:0x${'a'.repeat(40)}`]: '200000000', [`arb:0x${'b'.repeat(40)}`]: '100000000' } }
+  world.routes = ['AAA', 'BBB'].flatMap((s) => [
+    { from: `${s}@arb`, to: 'USDC@sol', tool: 'x', rate: 0.99 },
+    { from: 'USDC@sol', to: `${s}@bas`, tool: 'x', rate: 0.99 },
+    { from: `${s}@arb`, to: 'SOL@sol', tool: 'x', rate: 1 / 150 },
+  ])
+  return world
+}
+
+await test('gas sent ahead goes to a wallet whose key is saved, also after another search', async () => {
+  await freshApp(throughSolana())
+  // The list of chains is read once per session, so this app has to learn about Solana first.
+  Object.assign(engine, { chainList: undefined })
+  await addKey('keyonly', KEY)
+  await engine.unlock('keyonly', PASSWORD)
+  engine.settings = { ...engine.settings, gasTopUp: { ...engine.settings.gasTopUp, mode: 'multiplier' } }
+  const find = async (symbol: string) => {
+    const [from, to] = [await engine.token(await chain('arb'), symbol), await engine.token(await chain('bas'), symbol)]
+    return must((await engine.findRoutes(from, to, 100_000_000n, KEY_ADDRESS)).routes[0], 'a route')
+  }
+  const route = await find('AAA')
+  const gas = await engine.planGas(route, 100_000_000n, 200_000_000n, { recipientTopUp: false })
+  // While the confirmation is open, a schedule comes due and searches routes of its own.
+  await find('BBB')
+  await engine.runWithGas(route, [], quiet, gas).catch(quiet)
+  const known = new Set((await engine.accounts()).flatMap((a) => Object.values(a.addresses)))
+  const reached = (await engine.history()).map((r) => r.legs[0]?.toAddress ?? '')
+  assert.ok(reached.length > 0 && deposits().length > 0)
+  assert.deepEqual(reached.filter((a) => !known.has(a)), [])
+})

@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { decodeFunctionData, erc20Abi } from 'viem'
-import { chainer, DIAMOND, FRIEND, home, lastError, ME, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
+import { chainer, DIAMOND, FRIEND, home, KEY, KEY_ADDRESS, lastError, ME, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
 const approvedAmount = (data: `0x${string}`) => (decodeFunctionData({ abi: erc20Abi, data }).args as readonly [string, bigint])[1]
@@ -475,5 +475,61 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: true }, () 
     })
     assert.equal(first.code, 130)
     assert.match(lastError((await second!).err) ?? '', /^Error: This transfer is already running, here or in another window, so nothing was sent\./)
+  })
+
+  // ---- the right token, the right wallet, a saved key ----
+
+  /** A second token called USDC on Arbitrum, which the wallet holds too. */
+  const other = { chain: 'arb', symbol: 'USDC', address: `0x${'9'.repeat(40)}`, decimals: 6, price: 1, name: 'Bridged USDC' }
+  const twoUsdc = () => {
+    const w = standardWorld()
+    return { ...w, tokens: [...w.tokens, other], balances: { [ME]: { ...w.balances?.[ME], [`arb:${other.address}`]: '7000000' } }, routes: [...(w.routes ?? []), { from: `${other.address}@arb`, to: 'USDC@bas', tool: 'stargate', rate: 0.999 }] }
+  }
+
+  test('a route saved for a token given by its address sends that token, not another with its symbol', async (t) => {
+    const dir = await home(t)
+    await chainer(dir, twoUsdc(), ['route', 'save', 'old', '5', other.address, 'arb', 'USDC', 'bas'])
+    const r = await chainer(dir, twoUsdc(), ['route', 'run', 'old', '--yes', '--gas-topup', 'off'])
+    assert.deepEqual([r.code, r.broadcasts[0]?.to?.toLowerCase()], [0, other.address])
+  })
+
+  test('a sweep named by a symbol that two held tokens share moves neither; by address it moves that one', async (t) => {
+    const dir = await home(t)
+    const unclear = await chainer(dir, twoUsdc(), ['sweep', 'arb', 'bas', '--tokens', 'USDC', '--yes'])
+    const clear = await chainer(dir, twoUsdc(), ['sweep', 'arb', 'bas', '--tokens', other.address, '--yes', '--gas-topup', 'off'])
+    assert.match(unclear.out, /USDC: several tokens here are called USDC/)
+    assert.deepEqual([unclear.broadcasts.length, clear.broadcasts[0]?.to?.toLowerCase()], [0, other.address])
+  })
+
+  test('saving a sweep of a symbol that two tokens share asks for the address', async (t) => {
+    const r = await chainer(await home(t), twoUsdc(), ['route', 'save-sweep', 'tidy', 'arb', 'bas', '--tokens', 'USDC'])
+    assert.match(lastError(r.err) ?? '', /^Error: Several tokens on Arbitrum are called USDC; give the address of the one you mean: /)
+  })
+
+  test('the daemon sends from the wallet a route was saved for, whatever --wallet it was started with', async (t) => {
+    const dir = await home(t, { more: [{ name: 'savings', secret: KEY }] })
+    await saveNightly(dir)
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    const r = await chainer(dir, standardWorld(), [...once, '--wallet', 'savings'])
+    assert.deepEqual([r.code, deposits(r), new Set(r.broadcasts.map((b) => b.from))], [0, 1, new Set([ME])])
+  })
+
+  test('gas sent ahead reaches a stop-over wallet whose key is saved, also when a top-up is searched afterwards', async (t) => {
+    const dir = await home(t, { secret: KEY })
+    const w = standardWorld()
+    const token = (chain: string, symbol: string, digit: string) => ({ chain, symbol, address: `0x${digit.repeat(40)}`, decimals: 6, price: 1 })
+    const x = { tool: 'x', rate: 0.99 }
+    const world: World = {
+      ...w,
+      chains: [...w.chains, { key: 'sol', id: 990020, name: 'Solana', coin: 'SOL', price: 150, svm: true }],
+      tokens: [...w.tokens, token('sol', 'USDC', '6'), token('arb', 'AAA', 'a'), token('bas', 'AAA', 'c')],
+      routes: [{ ...x, from: 'AAA@arb', to: 'USDC@sol' }, { ...x, from: 'USDC@sol', to: 'AAA@bas' }, { ...x, from: 'AAA@arb', to: 'SOL@sol', rate: 1 / 150 }, { ...x, from: 'AAA@arb', to: 'ETH@bas', rate: 1 / 3000 }],
+      balances: { [KEY_ADDRESS]: { [`arb:0x${'a'.repeat(40)}`]: '200000000' } },
+    }
+    const r = await chainer(dir, world, ['send', '100', 'AAA', 'arb', 'bas', '--to', FRIEND, '--yes'])
+    const runs = JSON.parse((await chainer(dir, world, ['status', '--json'])).out) as { legs: { to: { symbol: string }; toAddress: string }[] }[]
+    const gas = runs.find((run) => run.legs[0]?.to.symbol === 'SOL')?.legs[0]?.toAddress ?? 'no gas was sent'
+    assert.ok(deposits(r) > 0)
+    assert.ok((await chainer(dir, world, ['wallet', 'list'])).out.includes(gas), gas)
   })
 })

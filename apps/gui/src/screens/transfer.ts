@@ -180,7 +180,7 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
       const name = await askText(sheet, 'Save route', 'Name', 'weekly-usdc')
       if (!name) return
       try {
-        await engine.saveRoute({ kind: 'transfer', name, createdAt: new Date().toISOString(), wallet: engine.requireSession().walletName, from: `${req.from.symbol}@${req.fromChain.key}`, to: `${req.to.symbol}@${req.toChain.key}`, amount: req.wholeBalance ? 'all' : req.amount.toString(), recipient: recipient.value.trim() || undefined, via: routeVia(routes[chosen]!), fallback: false })
+        await engine.saveRoute({ kind: 'transfer', name, createdAt: new Date().toISOString(), wallet: engine.requireSession().walletName, from: `${req.from.symbol}@${req.fromChain.key}`, to: `${req.to.symbol}@${req.toChain.key}`, fromAddress: req.from.address, toAddress: req.to.address, amount: req.wholeBalance ? 'all' : req.amount.toString(), recipient: recipient.value.trim() || undefined, via: routeVia(routes[chosen]!), fallback: false })
         results.prepend(h('p', { class: 'banner ok' }, `Saved "${name}". Find it under Saved routes.`))
       } catch (e) {
         formError.textContent = (e as Error).message
