@@ -99,8 +99,13 @@ export interface Quote {
   tool: string
   request: QuoteRequest
   toAmount: bigint
-  /** Worst case after slippage. */
+  /**
+   * Worst case after slippage. `buildActions` reads it when called, not from the quote's `raw`: a run may have
+   * raised it to `confirmedMin`.
+   */
   toAmountMin: bigint
+  /** The worst case the user confirmed, set by the run. A transaction that does not promise at least this is not sent. */
+  confirmedMin?: bigint
   toAmountUsd?: number
   /** Gas and fees paid on top of the amount sent (fees already deducted from toAmount are not repeated). */
   costUsd: number
