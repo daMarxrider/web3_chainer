@@ -2,6 +2,7 @@ import { hex } from '@scure/base'
 import * as btc from '@scure/btc-signer'
 import { utxoKey } from '../derive.ts'
 import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
+import { waitUntilConfirmed } from './confirmation.ts'
 import { legacyUtxoAdapter } from './legacy-utxo.ts'
 import { UTXO_COINS, type UtxoCoin } from './utxo-coins.ts'
 
@@ -14,7 +15,6 @@ interface Utxo {
 /** Fee cap for a prepared transaction, so a broken fee estimate cannot burn the amount. */
 const MAX_FEE_SHARE = 0.05
 const MAX_FEE_FLOOR = 5_000n
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string; blockcypher?: boolean }): ChainAdapter {
   const coin: UtxoCoin | undefined = UTXO_COINS[chain.key]
@@ -158,13 +158,7 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
     },
 
     async waitForConfirmation(txId) {
-      // Blocks take ten minutes on average; a few hours is still normal when fees spike.
-      for (let i = 0; i < 6 * 60 * 2; i++) {
-        const res = await api(`/tx/${txId}/status`)
-        if (res.ok && ((await res.json()) as { confirmed: boolean }).confirmed) return true
-        await sleep(30_000)
-      }
-      throw new Error(`Transaction ${txId} is still unconfirmed after 6 hours. Check an explorer; it may have been dropped.`)
+      return waitUntilConfirmed(txId, async () => (await getJson<{ confirmed: boolean }>(`/tx/${txId}/status`)).confirmed)
     },
   }
 }

@@ -1,5 +1,6 @@
 import { utxoKey } from '../derive.ts'
 import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
+import { waitUntilConfirmed } from './confirmation.ts'
 import { addressCodec, bytesToHex, dataScript, outputScript, signLegacyTx, type LegacyInput, type LegacyOutput } from './legacy-tx.ts'
 import type { UtxoCoin } from './utxo-coins.ts'
 
@@ -17,6 +18,7 @@ interface Backend {
   /** Suggested fee in smallest units per byte, when the source gives one. */
   feeRate?(): Promise<number | undefined>
   broadcast(hex: string): Promise<string>
+  /** Throws when the source gives no usable answer, so that "not yet" always comes from the source itself. */
   confirmed(txid: string): Promise<boolean>
 }
 
@@ -50,8 +52,7 @@ const blockcypher = (call: Call): Backend => ({
     return (JSON.parse(body) as { tx: { hash: string } }).tx.hash
   },
   async confirmed(txid) {
-    const res = await call(`/txs/${txid}?limit=1`)
-    return res.ok && ((await res.json()) as { confirmations?: number }).confirmations! > 0
+    return ((await json<{ confirmations?: number }>(call, `/txs/${txid}?limit=1`)).confirmations ?? 0) > 0
   },
 })
 
@@ -80,14 +81,12 @@ const bchRest = (call: Call): Backend => ({
     return answer
   },
   async confirmed(txid) {
-    const res = await call(`/transaction/details/${txid}`)
-    return res.ok && ((await res.json()) as { confirmations?: number }).confirmations! > 0
+    return ((await json<{ confirmations?: number }>(call, `/transaction/details/${txid}`)).confirmations ?? 0) > 0
   },
 })
 
 const BACKENDS = { blockcypher, 'bch-rest': bchRest } as const
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** Size of a transaction with plain inputs: 148 bytes each, 34 per standard output, 10 for the rest, and the memo output. */
 const txSize = (inputs: number, memoBytes: number) => 10 + 148 * inputs + 34 + 34 + (memoBytes ? 11 + memoBytes : 0)
 
@@ -98,12 +97,15 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
   const codec = addressCodec(coin)
   const forkId = Boolean(coin.cashAddrPrefix)
 
-  const call: Call = async (path, init) => {
+  const requireAllowed = () => {
     if (coin.backend === 'blockcypher' && !opts.rpcUrl && !opts.blockcypher) {
       throw new Error(
         `${chain.name} is read through BlockCypher, whose documentation asks for an API token on broadcasts. It is off until you allow it: chainer config set blockcypher on (or use your own endpoint: chainer config rpc ${chain.key} <url>)`,
       )
     }
+  }
+  const call: Call = async (path, init) => {
+    requireAllowed()
     let last: Error = new Error('No endpoint')
     for (const base of urls) {
       try {
@@ -172,11 +174,9 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
     },
 
     async waitForConfirmation(txId) {
-      for (let i = 0; i < 6 * 60 * 2; i++) {
-        if (await backend.confirmed(txId).catch(() => false)) return true
-        await sleep(30_000)
-      }
-      throw new Error(`Transaction ${txId} is still unconfirmed after 6 hours. Check an explorer; it may have been dropped.`)
+      // A setting that is off does not fix itself, so it is reported at once instead of after the retries.
+      requireAllowed()
+      return waitUntilConfirmed(txId, () => backend.confirmed(txId))
     },
   }
 }
