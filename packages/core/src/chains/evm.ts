@@ -14,16 +14,6 @@ import {
 } from 'viem'
 import type { Chain, ChainAdapter, FetchFn } from '../types.ts'
 
-/**
- * The balance of a token whose read failed. Only a token contract that itself refuses "balanceOf" counts as
- * holding nothing (it cannot be moved either). When the node failed, the balance is unknown, and that is an error.
- */
-function zeroIfRefused(error: Error, chain: Chain): bigint {
-  // viem gives the error of the whole batch ("aggregate3") to every token in it.
-  if (error instanceof ContractFunctionExecutionError && error.functionName === 'balanceOf') return 0n
-  throw new Error(`The token balances on ${chain.name} could not be read: ${error instanceof BaseError ? error.shortMessage : error.message}`, { cause: error })
-}
-
 export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string }): ChainAdapter {
   const urls = opts.rpcUrl ? [opts.rpcUrl] : chain.rpcUrls
   if (urls.length === 0) throw new Error(`No RPC endpoint known for ${chain.name}; set one with "chainer config rpc ${chain.key} <url>"`)
@@ -95,4 +85,14 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
       return receipt.status === 'success'
     },
   }
+}
+
+/**
+ * The balance of a token whose read failed. Only a token contract that itself refuses "balanceOf" counts as
+ * holding nothing (it cannot be moved either). When the node failed, the balance is unknown, and that is an error.
+ */
+function zeroIfRefused(error: Error, chain: Chain): bigint {
+  // viem gives the error of the whole batch ("aggregate3") to every token in it.
+  if (error instanceof ContractFunctionExecutionError && error.functionName === 'balanceOf') return 0n
+  throw new Error(`The token balances on ${chain.name} could not be read: ${error instanceof BaseError ? error.shortMessage : error.message}`, { cause: error })
 }
