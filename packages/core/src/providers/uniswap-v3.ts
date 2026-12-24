@@ -1,28 +1,16 @@
-import { concatHex, decodeFunctionResult, encodeFunctionData, numberToHex, parseAbi, zeroAddress, type Address, type Hex, type PublicClient } from 'viem'
+import { decodeAbiParameters, parseAbiParameters, zeroAddress, type Hex, type PublicClient } from 'viem'
 import { evmReader, readMany } from '../chains/evm-read.ts'
-import { estimateGasUsd } from '../gastopup.ts'
-import { isAvoided, type Settings } from '../settings.ts'
+import { isAvoided } from '../settings.ts'
 import { isNative } from '../tokens.ts'
 import type { Action, BridgeProvider, Chain, FetchFn, Quote } from '../types.ts'
-import { findEvmChain, minimumOut, outputUsd, requireRecipient, sameAddress, SWAP_VALID_SECONDS, swapStatus, swapStatusRef, traded, type CoinHandling, type DexToken } from './dex.ts'
+import { APPROVAL_GAS, BASE_GAS, findEvmChain, gasCostUsd, minimumOut, outputUsd, requireRecipient, sameAddress, swapStatus, swapStatusRef, traded, type DexSettings, type DexToken } from './dex.ts'
+import { canQuote, encodePath, identityReads, poolCall, quoteCall, readQuote, swapCall, type Pool, type V3Chain } from './v3-contracts.ts'
 
 /**
- * Uniswap v3, called directly: the price comes from the QuoterV2 contract through the chain's own
- * RPC endpoint and the swap goes to SwapRouter02. No API, key or account. Terms: see
- * "Third-party terms" in docs/PLAN.md.
+ * Uniswap v3 and exchanges built like it, called directly: the price comes from the exchange's quoter
+ * contract through the chain's own RPC endpoint and the swap goes to its router. No API, key or
+ * account. Terms: see "Third-party terms" in docs/PLAN.md.
  */
-export interface V3Chain extends CoinHandling {
-  /** EVM chain id. */
-  id: number
-  factory: string
-  quoter: string
-  router: string
-  /** Fee tiers in hundredths of a basis point. */
-  fees: number[]
-  /** Tokens worth going through besides the wrapped coin. */
-  via: DexToken[]
-}
-
 export interface V3Exchange {
   /** Provider name, also the name to switch it off by. */
   name: string
@@ -30,32 +18,12 @@ export interface V3Exchange {
   chains: V3Chain[]
 }
 
-const factoryAbi = parseAbi(['function getPool(address, address, uint24) view returns (address)'])
-const peripheryAbi = parseAbi(['function factory() view returns (address)', 'function WETH9() view returns (address)'])
-const poolAbi = parseAbi(['function liquidity() view returns (uint128)'])
-const quoterAbi = parseAbi(['function quoteExactInput(bytes path, uint256 amountIn) returns (uint256 amountOut, uint160[] sqrtPriceX96AfterList, uint32[] initializedTicksCrossedList, uint256 gasEstimate)'])
-const routerAbi = parseAbi([
-  'struct ExactInputParams { bytes path; address recipient; uint256 amountIn; uint256 amountOutMinimum; }',
-  'function exactInput(ExactInputParams params) payable returns (uint256)',
-  'function unwrapWETH9(uint256 amountMinimum, address recipient) payable',
-  'function multicall(uint256 deadline, bytes[] data) payable returns (bytes[])',
-])
-
-/** The router reads this recipient as itself: it keeps the wrapped coin so it can unwrap it. */
-const ROUTER_ITSELF: Address = '0x0000000000000000000000000000000000000002'
-/** On top of the pools' own gas: the transaction, the router and, for a token, its approval. */
-const BASE_GAS = 80_000n
-const APPROVAL_GAS = 55_000n
 /** Pools tried per pair of tokens, deepest first. */
 const POOLS_PER_PAIR = 2
 
 interface Pair {
   from: string
   to: string
-}
-interface Pool extends Pair {
-  fee: number
-  liquidity: bigint
 }
 interface Path {
   hops: Pool[]
@@ -68,45 +36,44 @@ interface Priced extends Path {
 interface RawQuote {
   path: Hex
   router: string
+  style: Pick<V3Chain, 'deadlineInSwap' | 'wrappedName'>
   /** The token to approve; absent when the chain's coin is sent along and wrapped by the router. */
   pays?: string
   /** The router unwraps the coin for the recipient. */
   unwrap: boolean
 }
 
-const encodePath = (hops: Pool[]): Hex => concatHex([hops[0].from as Hex, ...hops.flatMap((h) => [numberToHex(h.fee, { size: 3 }), h.to as Hex])])
+const asAddress = (data: Hex) => decodeAbiParameters(parseAbiParameters('address'), data)[0]
+const asNumber = (data: Hex) => decodeAbiParameters(parseAbiParameters('uint256'), data)[0]
+/** `liquidity()` */
+const LIQUIDITY = '0x1a686502'
 
 /**
  * Makes sure the router and the quoter are the contracts they should be. A call to an address
  * without a contract succeeds and keeps the coins sent with it, so a wrong address would lose them.
  */
 async function checkContracts(client: PublicClient, chain: Chain, dex: V3Chain): Promise<void> {
-  const reads = [dex.router, dex.quoter].flatMap((to) => [
-    { to, functionName: 'factory', expected: dex.factory } as const,
-    ...(dex.wrapped ? [{ to, functionName: 'WETH9', expected: dex.wrapped.address } as const] : []),
-  ])
-  const answers = await readMany(client, chain, reads.map((r) => ({ to: r.to, data: encodeFunctionData({ abi: peripheryAbi, functionName: r.functionName }) })))
+  const reads = identityReads(dex)
+  const answers = await readMany(client, chain, reads)
   reads.forEach((r, i) => {
     const data = answers[i]
-    if (!data || !sameAddress(decodeFunctionResult({ abi: peripheryAbi, functionName: r.functionName, data }), r.expected)) {
-      throw new Error(`the exchange contract ${r.to} on ${chain.name} is not the expected one, so it is not used`)
-    }
+    if (!data || !sameAddress(asAddress(data), r.expected)) throw new Error(`the exchange contract ${r.to} on ${chain.name} is not the expected one, so it is not used`)
   })
 }
 
 /** The pools of each pair that hold liquidity, deepest first. */
 async function poolsOf(client: PublicClient, chain: Chain, dex: V3Chain, pairs: Pair[]): Promise<Pool[][]> {
   const wanted = pairs.flatMap((pair, index) => dex.fees.map((fee) => ({ ...pair, index, fee })))
-  const found = await readMany(client, chain, wanted.map((w) => ({ to: dex.factory, data: encodeFunctionData({ abi: factoryAbi, functionName: 'getPool', args: [w.from as Address, w.to as Address, w.fee] }) })))
+  const found = await readMany(client, chain, wanted.map((w) => poolCall(dex, w.from, w.to, w.fee)))
   const existing = wanted.flatMap((w, i) => {
     const data = found[i]
-    const address = data && decodeFunctionResult({ abi: factoryAbi, functionName: 'getPool', data })
+    const address = data && asAddress(data)
     return address && address !== zeroAddress ? [{ ...w, address }] : []
   })
-  const depth = await readMany(client, chain, existing.map((p) => ({ to: p.address, data: encodeFunctionData({ abi: poolAbi, functionName: 'liquidity' }) })))
-  const pools = existing.map(({ from, to, fee, index }, i) => {
+  const depth = await readMany(client, chain, existing.map((p) => ({ to: p.address, data: LIQUIDITY })))
+  const pools = existing.map((p, i) => {
     const data = depth[i]
-    return { from, to, fee, index, liquidity: data ? decodeFunctionResult({ abi: poolAbi, functionName: 'liquidity', data }) : 0n }
+    return { ...p, liquidity: data ? asNumber(data) : 0n }
   })
   return pairs.map((_, index) =>
     pools
@@ -121,51 +88,28 @@ async function pathsBetween(client: PublicClient, chain: Chain, dex: V3Chain, en
   const { from, to, middles } = ends
   const [direct, ...legs] = await poolsOf(client, chain, dex, [{ from, to }, ...middles.flatMap((m) => [{ from, to: m.address }, { from: m.address, to }])])
   const through = middles.flatMap((via, i) => legs[2 * i].flatMap((first) => legs[2 * i + 1].map((second) => ({ hops: [first, second], via }))))
-  return [...direct.map((pool) => ({ hops: [pool] })), ...through]
+  return [...direct.map((pool) => ({ hops: [pool] })), ...through].filter((p) => canQuote(dex, p.hops))
 }
 
 /** Asks the quoter for every path and keeps the one that delivers most. */
 async function bestPath(client: PublicClient, chain: Chain, dex: V3Chain, ask: { paths: Path[]; amount: bigint }): Promise<Priced | undefined> {
-  const answers = await readMany(client, chain, ask.paths.map((p) => ({ to: dex.quoter, data: encodeFunctionData({ abi: quoterAbi, functionName: 'quoteExactInput', args: [encodePath(p.hops), ask.amount] }) })))
+  const answers = await readMany(client, chain, ask.paths.map((p) => quoteCall(dex, p.hops, ask.amount)))
   let best: Priced | undefined
   ask.paths.forEach((path, i) => {
     const data = answers[i]
     if (!data) return // This path cannot take the amount.
-    const [amountOut, , , gas] = decodeFunctionResult({ abi: quoterAbi, functionName: 'quoteExactInput', data })
-    if (amountOut > (best?.amountOut ?? 0n)) best = { ...path, amountOut, gas }
+    const quote = readQuote(dex, path.hops, data)
+    if (quote.amountOut > (best?.amountOut ?? 0n)) best = { ...path, ...quote }
   })
   return best
 }
 
-function swapCall(quote: Quote): Hex {
-  const { request } = quote
-  const { path, unwrap } = quote.raw as RawQuote
-  const recipient = requireRecipient(request.toAddress)
-  const swap = encodeFunctionData({
-    abi: routerAbi,
-    functionName: 'exactInput',
-    args: [{ path, recipient: unwrap ? ROUTER_ITSELF : recipient, amountIn: request.amount, amountOutMinimum: quote.toAmountMin }],
-  })
-  const calls = unwrap ? [swap, encodeFunctionData({ abi: routerAbi, functionName: 'unwrapWETH9', args: [quote.toAmountMin, recipient] })] : [swap]
-  const deadline = BigInt(Math.floor(Date.now() / 1000) + SWAP_VALID_SECONDS)
-  return encodeFunctionData({ abi: routerAbi, functionName: 'multicall', args: [deadline, calls] })
-}
-
-type DexSettings = Pick<Settings, 'rpc' | 'avoidTokens'>
-
-async function gasCostUsd(chain: Chain, fetchFn: FetchFn, units: bigint): Promise<number> {
-  const { usd, why } = await estimateGasUsd(chain, fetchFn, units)
-  if (usd !== undefined) return usd
-  // Test coins are worth nothing; on a real chain an unknown cost must not look like a free swap.
-  if (chain.testnet) return 0
-  throw new Error(`the gas cost on ${chain.name} is unknown, so the swap cannot be compared: ${why}`)
-}
-
 function swapActions(quote: Quote): Action[] {
   const { request } = quote
-  const { router, pays } = quote.raw as RawQuote
+  const { router, pays, path, style, unwrap } = quote.raw as RawQuote
+  const data = swapCall(style, { path, unwrap, amountIn: request.amount, minimum: quote.toAmountMin, recipient: requireRecipient(request.toAddress) })
   const approval = pays ? { token: pays, spender: router, amount: request.amount } : undefined
-  return [{ kind: 'evm-tx', chainKey: request.from.chainKey, to: router, data: swapCall(quote), value: pays ? 0n : request.amount, approval }]
+  return [{ kind: 'evm-tx', chainKey: request.from.chainKey, to: router, data, value: pays ? 0n : request.amount, approval }]
 }
 
 export function v3Provider(exchange: V3Exchange, fetchFn: FetchFn, chains: Chain[], settings: DexSettings): BridgeProvider {
@@ -199,7 +143,7 @@ export function v3Provider(exchange: V3Exchange, fetchFn: FetchFn, chains: Chain
           costUsd: await gasCostUsd(chain, fetchFn, best.gas + BASE_GAS + (pays ? APPROVAL_GAS : 0n)),
           etaSeconds: 30,
           viaSymbols: best.via ? [best.via.symbol] : [],
-          raw: { path: encodePath(best.hops), router: dex.router, pays, unwrap } satisfies RawQuote,
+          raw: { path: encodePath(best.hops), router: dex.router, style: { deadlineInSwap: dex.deadlineInSwap, wrappedName: dex.wrappedName }, pays, unwrap } satisfies RawQuote,
           statusRef: swapStatusRef(request, unwrap ? '' : to, dex.router),
         },
       ]

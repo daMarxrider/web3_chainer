@@ -84,6 +84,16 @@ export const GEO_RESTRICTIONS: Record<string, GeoRestriction> = {
     note: 'The terms bar restricted persons and anyone located, resident or incorporated in the United States, also forbid VPNs, and say no exceptions are made. Persons on sanctions lists are barred everywhere.',
     terms: 'Atomiq Labs International Inc. Terms of Service, last modified 17 Apr 2025',
   },
+  sparkdex: {
+    name: 'SparkDEX',
+    regions: [
+      'United States', 'United Kingdom', 'Hong Kong', 'Russia', 'Belarus', 'Ukraine', 'Iran', 'North Korea', 'Cuba', 'Syria', 'Venezuela', 'Afghanistan', 'American Samoa', 'Anguilla',
+      'Antigua and Barbuda', 'Bosnia and Herzegovina', 'Central African Republic', 'DR Congo', 'Ethiopia', 'Fiji', 'Guam', 'Iraq', 'Kosovo', 'Lebanon', 'Libya', 'Mali', 'Montenegro', 'Myanmar',
+      'Nicaragua', 'North Macedonia', 'Palau', 'Panama', 'Samoa', 'Serbia', 'Somalia', 'South Sudan', 'Sudan', 'US Virgin Islands', 'Vanuatu', 'Yemen',
+    ],
+    note: 'Also places under US, UK or EU sanctions, and places where the sale of crypto is restricted. The terms name the exchange itself, not only its website.',
+    terms: 'SparkDEX terms, undated, read 24 Dec 2026',
+  },
   paxos: { name: 'Paxos Labs Transit', regions: ['Cuba', 'Iran', 'North Korea', 'Syria', 'Russia', 'Crimea', 'jurisdictions that restrict crypto'], note: 'The terms also forbid VPNs.', terms: 'Paxos Labs Terms of Use, 2025' },
 }
 
@@ -96,7 +106,7 @@ export interface GeoNotice extends GeoRestriction {
 }
 
 /** Providers that call one service directly are keyed by provider name; LI.FI quotes by their bridge key. */
-const DIRECT = new Set(['cctp', 'atomiq'])
+const DIRECT = new Set(['cctp', 'atomiq', 'sparkdex'])
 const geoKey = (q: Pick<Quote, 'provider' | 'tool'>): string => (DIRECT.has(q.provider) ? q.provider : q.tool)
 
 export const isGeoRestricted = (q: Pick<Quote, 'provider' | 'tool'>): boolean => (q.provider === 'lifi' || DIRECT.has(q.provider)) && geoKey(q) in GEO_RESTRICTIONS

@@ -1,6 +1,8 @@
 import { erc20Abi, parseAbi, parseEventLogs, TransactionReceiptNotFoundError, zeroAddress, type Address, type Hex, type PublicClient, type TransactionReceipt } from 'viem'
+import { estimateGasUsd } from '../gastopup.ts'
+import type { Settings } from '../settings.ts'
 import { isNative } from '../tokens.ts'
-import type { Chain, Quote, QuoteRequest, Token, TransferStatus } from '../types.ts'
+import type { Chain, FetchFn, Quote, QuoteRequest, Token, TransferStatus } from '../types.ts'
 
 /** What the exchanges that are called directly (no API, no key) have in common. */
 
@@ -66,6 +68,20 @@ function receivedIn(receipt: TransactionReceipt, ref: Quote['statusRef']): bigin
         .filter((l) => sameAddress(l.args.src, String(ref.router)))
         .map((l) => l.args.wad)
   return amounts.length === 0 ? undefined : amounts.reduce((sum, n) => sum + n, 0n)
+}
+
+export type DexSettings = Pick<Settings, 'rpc' | 'avoidTokens'>
+
+/** On top of the pools' own gas: the transaction, the router and, for a token, its approval. */
+export const BASE_GAS = 80_000n
+export const APPROVAL_GAS = 55_000n
+
+export async function gasCostUsd(chain: Chain, fetchFn: FetchFn, units: bigint): Promise<number> {
+  const { usd, why } = await estimateGasUsd(chain, fetchFn, units)
+  if (usd !== undefined) return usd
+  // Test coins are worth nothing; on a real chain an unknown cost must not look like a free swap.
+  if (chain.testnet) return 0
+  throw new Error(`the gas cost on ${chain.name} is unknown, so the swap cannot be compared: ${why}`)
 }
 
 /** A swap is one transaction: mined means finished. */
