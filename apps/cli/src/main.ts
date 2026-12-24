@@ -797,6 +797,7 @@ async function sweepCommand(args: string[]): Promise<void> {
     out()
     out(`[${n + 1}/${plan.items.length}] ${item.from.symbol}`)
     try {
+      checkLimit(item.amount, item.from)
       const stops = await stopOverTopUps(item.route, holdingOf(item.from), item.amount)
       printStopOvers(stops)
       await runStopOverTopUps(stops, account.name, accepted)
@@ -1085,7 +1086,7 @@ async function execute(record: PipelineRecord): Promise<void> {
     void releaseClaims().finally(() => process.exit(130))
   })
   if (!opts.json) out(`Run ${record.id.slice(0, 8)}`)
-  const result = await runPipeline(record, { store: runStore, settings, signer, signerFor: (name) => others.get(name)!, providers: deps.providers, adapterFor: deps.adapterFor, onEvent: liveView() })
+  const result = await runPipeline(record, { store: runStore, settings: opts.testnet ? { ...settings, maxUsdPerTransfer: null } : settings, signer, signerFor: (name) => others.get(name)!, providers: deps.providers, adapterFor: deps.adapterFor, onEvent: liveView() })
   if (opts.json) printJson(result)
   else if (result.state === 'done') {
     const last = result.legs.at(-1)!

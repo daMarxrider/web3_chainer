@@ -10,15 +10,17 @@ import { deposits, engine, freshApp, items, ME, net, quiet, rent, scheduler, sch
 const scheduleNow = async () => must((await engine.schedules())[0], 'the schedule')
 /** Holds back the bridge's word that the money arrived until the returned function is called. */
 function holdArrival(): () => void {
-  let arrive = () => undefined as void
-  const arrived = new Promise<void>((done) => {
-    arrive = done
+  let open: (value: undefined) => void = quiet
+  const arrived = new Promise<undefined>((done) => {
+    open = done
   })
   net.special = async (url) => {
     if (url.pathname === '/v1/status') await arrived
     return undefined
   }
-  return arrive
+  return () => {
+    open(undefined)
+  }
 }
 /** Forgets everything this window knew it was doing, as if it had been killed and its claims had expired. */
 const forgetClaims = () => {

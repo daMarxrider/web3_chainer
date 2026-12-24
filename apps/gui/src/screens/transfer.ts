@@ -1,11 +1,12 @@
-import { freezeNote, geoKeys, geoNotices, geoStatement, parseUnits, resolveRecipient, routeEta, routeNetUsd, type Chain, type PipelineRecord, type Route, type Token } from '@chainer/core'
-import { amount, duration, h, replace, shortAddress, showDialog, usd } from '../dom.ts'
+import { freezeNote, geoKeys, geoNotices, parseUnits, resolveRecipient, routeEta, routeNetUsd, type Chain, type Route, type Token } from '@chainer/core'
+import { amount, duration, h, replace, shortAddress, usd } from '../dom.ts'
 import { engine, type GasPlan } from '../engine.ts'
 import { help, type HelpText } from '../help.ts'
 import { icon } from '../icons.ts'
 import { tokenPicker, trustNote } from '../tokenpicker.ts'
 import { askText, confirmRun } from './confirm.ts'
 import { showJob } from './job.ts'
+import { resumeRun } from './resume.ts'
 
 interface Form {
   fromChain?: string
@@ -271,7 +272,6 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
   const unfinishedBox = h('section', { class: 'unfinished' })
   void engine.unfinished().then((runs) => {
     if (runs.length === 0) return
-    const notices = (r: PipelineRecord) => (engine.testMode ? [] : geoNotices((r.geoAccepted ?? []).map((tool) => ({ provider: 'lifi', tool }))))
     replace(
       unfinishedBox,
       h('h2', {}, 'Unfinished transfers'),
@@ -281,28 +281,11 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
         const last = r.legs.at(-1)!
         const done = r.legs.filter((l) => l.state === 'done').length
         const resume = h('button', { class: 'btn small', type: 'button' }, 'Resume')
-        resume.addEventListener('click', () => {
-          const n = notices(r)
-          const go = () => void showJob(sheet, 'Resuming transfer', byName, (onEvent) => engine.resume(r, onEvent), () => void transferScreen(sheet))
-          if (n.length === 0) return go()
-          askLocation(n, go)
-        })
+        resume.addEventListener('click', () => resumeRun(sheet, r, byName, () => void transferScreen(sheet)))
         return h('li', {}, h('span', {}, `${first.amount === 'all' ? 'All' : amount(first.amount, first.from)} ${first.from.symbol} on ${byName(first.from.chainKey)} to ${last.to.symbol} on ${byName(last.to.chainKey)}`, h('span', { class: 'via' }, ` ${done} of ${r.legs.length} legs done, started ${new Date(r.createdAt).toLocaleString()}`)), resume)
       })),
     )
   })
-
-  // Your location may have changed since the run started, so the restricted-region question is asked again.
-  const askLocation = (n: ReturnType<typeof geoNotices>, go: () => void) => {
-    const ok = h('input', { type: 'checkbox', id: 'geo-again' })
-    const yes = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'Resume')
-    ok.addEventListener('change', () => (yes.disabled = !ok.checked))
-    const dlg = h('dialog', { class: 'window dialog', 'aria-labelledby': 'dlg2' }, h('header', { class: 'titlebar' }, h('span', { class: 'title', id: 'dlg2' }, 'Confirm your location')), h('div', { class: 'dialog-body' }, h('div', { class: 'geo' }, h('h3', {}, icon('warn'), ' Restricted services'), h('ul', {}, n.map((x) => h('li', {}, h('strong', {}, x.name), ` is ${x.onlyIn ? 'only available in' : 'not available in'}: ${x.regions.join(', ')}.`))), h('label', { class: 'check', for: 'geo-again' }, ok, h('span', {}, geoStatement(n)))), h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: () => dlg.close() }, 'Cancel'), yes)))
-    dlg.addEventListener('close', () => dlg.remove())
-    yes.addEventListener('click', () => (dlg.close(), go()))
-    sheet.append(dlg)
-    showDialog(dlg)
-  }
 
   replace(
     sheet,

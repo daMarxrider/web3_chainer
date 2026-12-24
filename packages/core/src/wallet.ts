@@ -99,13 +99,18 @@ export function normalizeSecret(input: string): string {
   return s.toLowerCase()
 }
 
+/** Refuses a password that addAccount would refuse, for asking before a seed phrase is shown. */
+export function checkNewPassword(password: string): void {
+  if (password.length < 8) throw new Error('Password must be at least 8 characters')
+}
+
 /** Encrypts a seed phrase or private key under the keystore password and saves it. */
 export async function addAccount(store: Store, name: string, secretInput: string, password: string, transit?: AccountRecord['transit']): Promise<AccountRecord> {
   const keystore = await loadKeystore(store)
   if (keystore.accounts.some((a) => a.name === name)) throw new Error(`A wallet named "${name}" already exists`)
   // One password for the whole keystore: check it against an existing account.
   if (keystore.accounts.length > 0) await decrypt(keystore, keystore.accounts[0]!, password)
-  if (password.length < 8) throw new Error('Password must be at least 8 characters')
+  checkNewPassword(password)
 
   const secret = normalizeSecret(secretInput)
   const { type, signer } = signerFromSecret(secret)

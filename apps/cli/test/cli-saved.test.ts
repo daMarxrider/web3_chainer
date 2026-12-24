@@ -477,6 +477,14 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: true }, () 
     assert.match(lastError((await second!).err) ?? '', /^Error: This transfer is already running, here or in another window, so nothing was sent\./)
   })
 
+  test('the limit per transfer holds for a sweep too', async (t) => {
+    const dir = await home(t)
+    await chainer(dir, standardWorld(), ['config', 'set', 'maxUsdPerTransfer', '10'])
+    const r = await chainer(dir, standardWorld(), ['sweep', 'arb', 'bas', '--tokens', 'USDC', '--yes'])
+    assert.match(r.out, /USDC stopped: This transfer is worth about \$1000\.00, above your limit of \$10\.00/)
+    assert.deepEqual([r.code, r.broadcasts], [1, []])
+  })
+
   // ---- the right token, the right wallet, a saved key ----
 
   /** A second token called USDC on Arbitrum, which the wallet holds too. */

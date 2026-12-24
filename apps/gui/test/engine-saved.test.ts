@@ -27,7 +27,7 @@ await test('a saved route does not run from another wallet than it was saved for
 
 await test('a route saved without a wallet belongs to the first one', async () => {
   await savingsOpen()
-  const { wallet: _, ...unnamed } = rent()
+  const unnamed = rent({ wallet: undefined })
   await assert.rejects(engine.prepareSaved(unnamed), /saved for wallet "main"/)
   await engine.unlock('main', PASSWORD)
   assert.equal((await engine.prepareSaved(unnamed)).toAddress, ME)
@@ -115,4 +115,16 @@ await test('gas sent ahead goes to a wallet whose key is saved, also after anoth
   const reached = (await engine.history()).map((r) => r.legs[0]?.toAddress ?? '')
   assert.ok(reached.length > 0 && deposits().length > 0)
   assert.deepEqual(reached.filter((a) => !known.has(a)), [])
+})
+
+await test('the limit per transfer holds for saved routes, sweeps and plans', async () => {
+  await freshApp()
+  engine.settings = { ...engine.settings, maxUsdPerTransfer: 10 }
+  const { route } = await engine.prepareSaved(rent())
+  const problem = /worth about \$100\.00, above your limit of \$10\.00; nothing was sent/
+  await assert.rejects(engine.runAuto(route, [], quiet), problem)
+  const { from, to } = must(route.legs[0], 'a leg').request
+  const plan = await engine.runPlan([{ from, to, amount: '100000000', fromAddress: ME, toAddress: ME }], [], quiet)
+  assert.match(plan.legs[0]?.error ?? '', problem)
+  assert.equal(deposits().length, 0)
 })
