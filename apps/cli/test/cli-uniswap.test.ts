@@ -1,12 +1,12 @@
 // The real chainer command against a fake network: swaps that go straight to Uniswap, without LI.FI.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DIRECT_SWAPS } from '@chainer/core'
+import { DIRECT_V3 } from '@chainer/core'
 import { must } from '../../../testing/kit.ts'
 import { chainer, home, standardWorld, TOKENS } from './run.ts'
 
 const ARBITRUM = 42161
-const uniswap = must(DIRECT_SWAPS[0].chains.find((c) => c.id === ARBITRUM), 'Uniswap on Arbitrum')
+const uniswap = must(DIRECT_V3[0].chains.find((c) => c.id === ARBITRUM), 'Uniswap on Arbitrum')
 const wrapped = must(uniswap.wrapped, 'its wrapped coin').address
 
 /** Arbitrum under its real id with one USDC pool that pays `ethPerUsdc`; LI.FI answers every route search with an error. */

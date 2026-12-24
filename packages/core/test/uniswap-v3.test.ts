@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, erc20Abi, getAddress, parseAbi, type Address, type Hex } from 'viem'
-import { DIRECT_SWAPS, v3Provider, type Chain, type EvmTxAction, type Quote, type Token } from '../src/index.ts'
+import { DIRECT_V2, DIRECT_V3, geoNotices, v3Provider, type Chain, type EvmTxAction, type Quote, type Token } from '../src/index.ts'
 import { dexNode, hopsOf, type FakeNode, type FakePool } from '../../../testing/dexnode.ts'
 import { must, ZERO_ADDRESS } from '../../../testing/kit.ts'
 
@@ -142,11 +142,46 @@ await test('where the coin is itself a token it is approved and swapped like one
 })
 
 await test('the address table is complete: checksummed addresses, one entry per chain', () => {
-  for (const { chains: listed } of DIRECT_SWAPS) {
+  const exchanges = [...DIRECT_V3, ...DIRECT_V2]
+  assert.equal(new Set(exchanges.map((x) => x.name)).size, exchanges.length)
+  for (const { chains: listed } of exchanges) {
     assert.equal(new Set(listed.map((c) => c.id)).size, listed.length)
-    const addresses = listed.flatMap((c) => [c.factory, c.quoter, c.router, ...(c.wrapped ? [c.wrapped.address] : []), ...(c.coinIsToken ? [c.coinIsToken] : []), ...c.via.map((v) => v.address)])
+    const addresses = JSON.stringify(listed).match(/0x[0-9a-fA-F]{40}/g) ?? []
     assert.deepEqual(addresses.filter((a) => getAddress(a) !== a), [])
   }
+})
+
+await test('SparkDEX asks for the location, as its terms name the exchange itself; Uniswap does not', () => {
+  const quoted = (provider: string) => ({ provider, tool: must(DIRECT_V3.find((x) => x.name === provider), provider).tool })
+  assert.deepEqual(geoNotices([quoted('sparkdex'), quoted('uniswap')]).map((n) => n.name), ['SparkDEX'])
+})
+
+// ---- exchanges built like Uniswap, with contracts that differ a little ----
+
+const oldRouterAbi = parseAbi([
+  'struct ExactInputParams { bytes path; address recipient; uint256 deadline; uint256 amountIn; uint256 amountOutMinimum; }',
+  'function exactInput(ExactInputParams params) payable returns (uint256)',
+  'function unwrapWMNT(uint256 amountMinimum, address recipient) payable',
+  'function multicall(bytes[] data) payable returns (bytes[])',
+])
+
+await test('a router that takes the deadline with the swap gets it there, keeps the coin under the zero address and unwraps by its own name', async () => {
+  const variant = { ...EXCHANGE, chains: [{ ...EXCHANGE.chains[0], deadlineInSwap: true, wrappedName: 'WMNT' as const }] }
+  const p = v3Provider(variant, node([pool(WBTC, WETH, 30)]).fetchFn, [chain], { rpc: {}, avoidTokens: [] })
+  const q = await one(p.getQuotes({ from: wbtc, to: ETH, amount: UNIT, fromAddress: ME, toAddress: YOU, slippage: 0.01 }, 'cheapest'))
+  const [{ data }] = (await p.buildActions(q)) as EvmTxAction[]
+  const [inner] = decodeFunctionData({ abi: oldRouterAbi, data: data as Hex }).args as unknown as [Hex[]]
+  const [swap, unwrap] = inner.map((d) => decodeFunctionData({ abi: oldRouterAbi, data: d }))
+  const params = swap.args[0] as { recipient: string; deadline: bigint; amountOutMinimum: bigint }
+  assert.deepEqual([params.recipient, params.amountOutMinimum, params.deadline > BigInt(Math.floor(Date.now() / 1000))], [ZERO_ADDRESS, q.toAmountMin, true])
+  assert.deepEqual([unwrap.functionName, unwrap.args], ['unwrapWMNT', [q.toAmountMin, YOU]])
+})
+
+await test('Aero is asked pool by pool, by tick spacing, and offers direct pools only', async () => {
+  const aero = { ...EXCHANGE, chains: [{ ...EXCHANGE.chains[0], fees: [100], quoterKind: 'aero' as const, deadlineInSwap: true }] }
+  const quotes = (pools: FakePool[]) => v3Provider(aero, node(pools).fetchFn, [chain], { rpc: {}, avoidTokens: [] }).getQuotes({ from: wbtc, to: weth, amount: UNIT, fromAddress: ME, toAddress: YOU, slippage: 0.01 }, 'cheapest')
+  assert.deepEqual(pathOf(await one(quotes([pool(WBTC, WETH, 30, { fee: 100 })]))), [`${WBTC}/100/${WETH}`])
+  assert.deepEqual(await quotes([pool(WBTC, USDC, 60_000, { fee: 100 }), pool(WETH, USDC, 2000, { fee: 100 })]), [])
 })
 
 // ---- status ----

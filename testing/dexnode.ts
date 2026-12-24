@@ -27,6 +27,12 @@ const abi = parseAbi([
   'function factory() view returns (address)',
   'function WETH9() view returns (address)',
   'function getPool(address, address, uint24) view returns (address)',
+  'function getPool(address, address, int24) view returns (address)',
+  'function quoteExactInputSingleV3(address pool, address tokenIn, uint256 amountIn, uint160 limit) returns (uint256, uint160, uint32)',
+  'function WMNT() view returns (address)',
+  'function WETH() view returns (address)',
+  'function WAVAX() view returns (address)',
+  'function getAmountsOut(uint256 amountIn, address[] path) view returns (uint256[])',
   'function liquidity() view returns (uint128)',
   'function quoteExactInput(bytes path, uint256 amountIn) returns (uint256, uint160[], uint32[], uint256)',
 ])
@@ -46,27 +52,50 @@ export function dexReader(node: FakeNode): { read: (target: string, data: Hex) =
   const quoted: string[] = []
   const find = (from: string, to: string, fee: number) => node.pools.findIndex((p) => p.fee === fee && ((same(p.a, from) && same(p.b, to)) || (same(p.a, to) && same(p.b, from))))
 
-  function quote(path: Hex, amount: bigint): Hex | undefined {
-    quoted.push(path)
-    let out = Number(amount)
-    for (const hop of hopsOf(path)) {
-      const pool = node.pools[find(hop.from, hop.to, hop.fee)] as FakePool | undefined
-      if (!pool) return undefined
-      out *= (same(pool.a, hop.from) ? pool.rate : 1 / pool.rate) * (1 - hop.fee / 1e6)
-    }
-    return encodeFunctionResult({ abi, functionName: 'quoteExactInput', result: [BigInt(Math.floor(out)), [], [], 100_000n] })
+  function through(pool: FakePool | undefined, from: string, amount: number): number | undefined {
+    return pool && amount * (same(pool.a, from) ? pool.rate : 1 / pool.rate) * (1 - pool.fee / 1e6)
   }
 
-  function read(target: string, data: Hex): Hex | undefined {
+  function quote(path: Hex, amount: bigint): Hex | undefined {
+    quoted.push(path)
+    let out: number | undefined = Number(amount)
+    for (const hop of hopsOf(path)) out = out === undefined ? undefined : through(node.pools[find(hop.from, hop.to, hop.fee)], hop.from, out)
+    return out === undefined ? undefined : encodeFunctionResult({ abi, functionName: 'quoteExactInput', result: [BigInt(Math.floor(out)), [], [], 100_000n] })
+  }
+
+  /** Uniswap v2: one pool per pair, listed with the fee 3000. */
+  function amountsOut(amount: bigint, path: readonly string[]): Hex | undefined {
+    const amounts = [amount]
+    for (let i = 1; i < path.length; i++) {
+      const out = through(node.pools[find(path[i - 1], path[i], 3000)], path[i - 1], Number(amounts[i - 1]))
+      if (out === undefined) return undefined
+      amounts.push(BigInt(Math.floor(out)))
+    }
+    return encodeFunctionResult({ abi, functionName: 'getAmountsOut', result: amounts })
+  }
+
+  const poolAt = (address: string) => node.pools[Number.parseInt(address.replace(/^0xa+/i, ''), 10) - 1]
+
+  function readPool(data: Hex): Hex | undefined {
     const call = decodeFunctionData({ abi, data })
-    if (call.functionName === 'liquidity') return encodeAbiParameters([{ type: 'uint128' }], [BigInt(node.pools[Number.parseInt(target.replace(/^0xa+/i, ''), 10) - 1].liquidity)])
     if (call.functionName === 'getPool') {
       const index = find(...call.args)
       return encodeAbiParameters([{ type: 'address' }], [index < 0 ? ZERO_ADDRESS : poolAddress(index)])
     }
-    if (call.functionName === 'quoteExactInput') return same(target, node.quoter) ? quote(...call.args) : undefined
+    if (call.functionName === 'quoteExactInput') return quote(...call.args)
+    if (call.functionName === 'getAmountsOut') return amountsOut(...call.args)
+    if (call.functionName !== 'quoteExactInputSingleV3') return undefined
+    const [address, tokenIn, amount] = call.args
+    return encodeAbiParameters([{ type: 'uint256' }, { type: 'uint160' }, { type: 'uint32' }], [BigInt(Math.floor(through(poolAt(address), tokenIn, Number(amount)) ?? 0)), 0n, 0])
+  }
+
+  function read(target: string, data: Hex): Hex | undefined {
+    const { functionName } = decodeFunctionData({ abi, data })
+    if (functionName === 'liquidity') return encodeAbiParameters([{ type: 'uint128' }], [BigInt(poolAt(target).liquidity)])
+    if (functionName === 'getPool') return readPool(data)
     if (!same(target, node.router) && !same(target, node.quoter)) return undefined
-    return encodeAbiParameters([{ type: 'address' }], [(call.functionName === 'factory' ? node.factory : node.wrapped) as Address])
+    if (/quote|getAmountsOut/.test(functionName)) return readPool(data)
+    return encodeAbiParameters([{ type: 'address' }], [(functionName === 'factory' ? node.factory : node.wrapped) as Address])
   }
 
   return { read, quoted }
