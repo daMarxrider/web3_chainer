@@ -1,3 +1,4 @@
+import { formatUnits } from 'viem'
 import { geoAllowed } from './geo.ts'
 import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
@@ -133,6 +134,8 @@ export interface PipelineLeg {
   transferId?: string
   via?: string
   received?: string
+  /** `received` is what the leg was expected to deliver, as the bridge did not report the amount. */
+  receivedIsEstimate?: boolean
   error?: string
 }
 
@@ -196,6 +199,38 @@ export interface PipelineDeps {
   pollMs?: number
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** How often the balance is read again while it does not yet show what just arrived. */
+const ARRIVAL_READS = 12
+
+/**
+ * How much of what the leg before delivered may be missing from the balance: a thousandth, for tokens whose
+ * balance is rounded. A tenth when the balance can rightly be lower: the delivered amount is only an
+ * estimate, or an earlier try of this leg came back less its fees or used gas in the same coin.
+ */
+const missingShare = (previous: PipelineLeg, leg: PipelineLeg) => (previous.receivedIsEstimate || leg.transferId ? 10n : 1000n)
+
+/**
+ * What a later leg forwards: all that the leg before delivered. A node can still show the balance from before
+ * the arrival; sending only that would leave the rest behind on a run that says "done". So the balance is
+ * read again for a while, and then the leg stops.
+ */
+async function deliveredBy(previous: PipelineLeg, leg: PipelineLeg, balanceNow: () => Promise<bigint>, deps: { pollMs?: number; say: (message: string) => void }): Promise<bigint> {
+  const received = BigInt(previous.received ?? '0')
+  const least = received - received / missingShare(previous, leg)
+  for (let reads = 1; ; reads++) {
+    const balance = await balanceNow()
+    if (balance >= least) return min(received, balance)
+    if (reads > ARRIVAL_READS) {
+      const amountOf = (n: bigint) => `${formatUnits(n, leg.from.decimals)} ${leg.from.symbol}`
+      throw new Error(`The leg before delivered ${amountOf(received)}, but the wallet shows only ${amountOf(balance)} on ${leg.from.chainKey}. Nothing was sent. Resume once all of it shows, or start a new transfer from there.`)
+    }
+    if (reads === 1) deps.say('Waiting until the balance shows what arrived')
+    await sleep(deps.pollMs ?? 10_000)
+  }
+}
+
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const failNoSigner = (wallet: string): never => {
   throw new Error(`This leg is signed by the wallet "${wallet}", which is not available to this run`)
@@ -243,6 +278,7 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
     if (t.state !== 'done') throw new Error(whyStopped(t))
     leg.state = 'done'
     leg.received = t.receivedAmount ?? t.expectedAmount
+    leg.receivedIsEstimate = t.receivedAmount === undefined
     await save(store, record)
   }
 
@@ -251,12 +287,13 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
   if (earlier) return finish(earlier)
 
   const fromAddress = leg.fromAddress ?? record.fromAddress
-  const [balance] = await adapter.getBalances(fromAddress, [leg.from])
+  const balanceNow = async () => (await adapter.getBalances(fromAddress, [leg.from]))[0]!
   let amount: bigint
   if (leg.amount !== 'all') amount = BigInt(leg.amount)
-  else amount = i === 0 ? balance! : min(BigInt(record.legs[i - 1]!.received ?? '0'), balance!)
+  else if (i === 0) amount = await balanceNow()
+  else amount = await deliveredBy(record.legs[i - 1]!, leg, balanceNow, { pollMs: deps.pollMs, say })
   if (amount <= 0n) throw new Error(`Nothing to send: the wallet holds no ${leg.from.symbol} on ${leg.from.chainKey}`)
-  if (amount > balance!) throw new Error(`Not enough ${leg.from.symbol} on ${leg.from.chainKey} for this leg`)
+  if (leg.amount !== 'all' && amount > (await balanceNow())) throw new Error(`Not enough ${leg.from.symbol} on ${leg.from.chainKey} for this leg`)
 
   say('Looking for the best route')
   const quoteFor = async (a: bigint) => {
