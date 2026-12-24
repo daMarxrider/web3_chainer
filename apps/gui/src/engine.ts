@@ -4,6 +4,7 @@ import {
   appChains,
   bitcoinAdapter,
   cctpProvider,
+  raydiumProvider,
   chainAddress,
   evmAdapter,
   findChain,
@@ -210,7 +211,7 @@ class Engine {
 
   async providers(): Promise<BridgeProvider[]> {
     const chains = await this.chains()
-    const all = [lifiProvider(withTimeout, chains, this.settings), cctpProvider(withTimeout, chains), thorchainProvider(withTimeout, chains), mayaProvider(withTimeout, chains)]
+    const all = [lifiProvider(withTimeout, chains, this.settings), cctpProvider(withTimeout, chains), thorchainProvider(withTimeout, chains), mayaProvider(withTimeout, chains), raydiumProvider(withTimeout, chains, this.settings)]
     return all.filter((p) => !this.settings.disabledProviders.includes(p.name))
   }
 
