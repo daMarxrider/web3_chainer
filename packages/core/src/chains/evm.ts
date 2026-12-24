@@ -32,6 +32,9 @@ function watchBroadcasts(fetchFn: FetchFn): { fetch: FetchFn; notSent: () => boo
   }
 }
 
+/** Gas units assumed for a bridge deposit or a swap paid in the chain's own coin. */
+const SEND_GAS_UNITS = 300_000n
+
 export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string }): ChainAdapter {
   const urls = opts.rpcUrl ? [opts.rpcUrl] : chain.rpcUrls
   if (urls.length === 0) throw new Error(`No RPC endpoint known for ${chain.name}; set one with "chainer config rpc ${chain.key} <url>"`)
@@ -103,6 +106,10 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
         if (watch.notSent()) throw new NotSentError((err as Error).message, { cause: err })
         throw err
       }
+    },
+
+    async sendCost() {
+      return (await client.getGasPrice()) * SEND_GAS_UNITS
     },
 
     async waitForConfirmation(txId) {
