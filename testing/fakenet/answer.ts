@@ -5,6 +5,8 @@
  * and logged, so no test can reach the real internet unnoticed.
  */
 import { decodeFunctionData, encodeFunctionResult, erc20Abi, keccak256, multicall3Abi, type Hex } from 'viem'
+import { defaultRpcUrls } from '../../packages/core/src/rpc.ts'
+import { dexReader } from '../dexnode.ts'
 import { DIAMOND, MULTICALL, ZERO, type LogLine, type World, type WorldToken } from './world.ts'
 
 export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: string, init?: { method?: string; body?: string }) => Promise<Response> {
@@ -116,7 +118,12 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
         const { to, data } = params[0] as { to: string; data: Hex }
         if (to.toLowerCase() === MULTICALL.toLowerCase()) {
           const calls = decodeFunctionData({ abi: multicall3Abi, data }).args[0] as readonly { target: string; callData: Hex }[]
+          const swaps = world.dex?.[key] && dexReader(world.dex[key])
           const results = calls.map((c) => {
+            if (swaps && !c.callData.startsWith('0x70a08231')) {
+              const returnData = swaps.read(c.target, c.callData)
+              return { success: returnData !== undefined, returnData: returnData ?? '0x' }
+            }
             const owner = decodeFunctionData({ abi: erc20Abi, data: c.callData }).args[0] as string
             return { success: true, returnData: encodeFunctionResult({ abi: erc20Abi, functionName: 'balanceOf', result: balanceOf(owner, key, c.target) }) }
           })
@@ -132,7 +139,9 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
   return async (href, init) => {
     const url = new URL(href)
     const body = init?.body ? JSON.parse(init.body) : undefined
-    const rpcHost = /^rpc-(.+)\.fake$/.exec(url.host)
+    // A chain listed under its real id is asked at the app's own endpoints for it.
+    const real = world.chains.find((c) => defaultRpcUrls({ family: 'evm', id: c.id }, []).some((u) => new URL(u).host === url.host))
+    const rpcHost = real ? [url.host, real.key] : /^rpc-(.+)\.fake$/.exec(url.host)
     if (rpcHost) {
       const one = (r: { id: number; method: string; params?: unknown[] }) => {
         log({ kind: 'request', url: url.href, method: r.method })

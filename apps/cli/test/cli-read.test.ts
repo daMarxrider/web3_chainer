@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { chainer, FRIEND, home, lastError, ME, standardWorld, TOKENS, ZERO } from './run.ts'
 
-describe('reading commands', { concurrency: true }, () => {
+describe('reading commands', { concurrency: 4 }, () => {
   // ---- chains ----
 
   test('chains lists the main networks and the built-in coins, not test networks', async (t) => {
@@ -67,12 +67,12 @@ describe('reading commands', { concurrency: true }, () => {
 
   test('providers lists the built-in sources and how to add the optional one', async (t) => {
     const r = await chainer(await home(t), standardWorld(), ['providers'])
-    assert.deepEqual(r.out.trim().split('\n'), ['Built in: lifi, cctp, thorchain, maya, raydium', 'atomiq: not installed, Atomiq trustless swaps between Bitcoin / Lightning and Solana is not offered; add it with "npm install --no-save @atomiqlabs/sdk @atomiqlabs/chain-solana @solana/web3.js"'])
+    assert.deepEqual(r.out.trim().split('\n'), ['Built in: lifi, cctp, uniswap, pancakeswap, sparkdex, kodiak, projectx, hyperswap, agni, kumbaya, saphyre, quickswap, pangolin, uniswap-oku, bulbaswap, aero, uniswap-v2, pancakeswap-v2, quickswap-v2, vvs, netswap, lfj, pangolin-v2, thorchain, maya, raydium', 'atomiq: not installed, Atomiq trustless swaps between Bitcoin / Lightning and Solana is not offered; add it with "npm install --no-save @atomiqlabs/sdk @atomiqlabs/chain-solana @solana/web3.js"'])
   })
 
   test('providers --json says what is built in and what is optional', async (t) => {
     const p = JSON.parse((await chainer(await home(t), standardWorld(), ['providers', '--json'])).out)
-    assert.deepEqual([p.builtIn, p.optional[0].provider, p.optional[0].installed], [['lifi', 'cctp', 'thorchain', 'maya', 'raydium'], 'atomiq', false])
+    assert.deepEqual([p.builtIn, p.optional[0].provider, p.optional[0].installed], [['lifi', 'cctp', 'uniswap', 'pancakeswap', 'sparkdex', 'kodiak', 'projectx', 'hyperswap', 'agni', 'kumbaya', 'saphyre', 'quickswap', 'pangolin', 'uniswap-oku', 'bulbaswap', 'aero', 'uniswap-v2', 'pancakeswap-v2', 'quickswap-v2', 'vvs', 'netswap', 'lfj', 'pangolin-v2', 'thorchain', 'maya', 'raydium'], 'atomiq', false])
   })
 
   test('geo lists each restricted bridge and marks the ones denied by default', async (t) => {

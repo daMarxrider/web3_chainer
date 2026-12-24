@@ -58,6 +58,8 @@ import {
   sdkStatus,
   cctpProvider,
   raydiumProvider,
+  DIRECT_SWAPS,
+  directSwapProviders,
   atomiqProvider,
   lifiToken,
   lifiTokens,
@@ -319,7 +321,7 @@ async function runDeps() {
   }
   // Atomiq needs its optional SDK packages; without them it is left out.
   const atomiq = await atomiqProvider(fetchFn, chains, { dir: dataDir(), testnet: !!opts.testnet })
-  const providers = [lifiProvider(fetchFn, chains, settings), cctpProvider(fetchFn, chains), thorchainProvider(fetchFn, chains), mayaProvider(fetchFn, chains), raydiumProvider(fetchFn, chains, settings), ...(atomiq ? [atomiq] : [])].filter((p) => !settings.disabledProviders.includes(p.name))
+  const providers = [lifiProvider(fetchFn, chains, settings), cctpProvider(fetchFn, chains), ...directSwapProviders(fetchFn, chains, settings), thorchainProvider(fetchFn, chains), mayaProvider(fetchFn, chains), raydiumProvider(fetchFn, chains, settings), ...(atomiq ? [atomiq] : [])].filter((p) => !settings.disabledProviders.includes(p.name))
   return { providers, adapterFor: (key: string) => adapterFor(byKey(key)), chainName: (key: string) => byKey(key).name }
 }
 
@@ -426,8 +428,9 @@ async function geoAcceptance(route: Route): Promise<string[] | undefined> {
 
 async function providersCommand(): Promise<void> {
   const sdks = await sdkStatus()
-  if (opts.json) return printJson({ builtIn: ['lifi', 'cctp', 'thorchain', 'maya', 'raydium'], optional: sdks })
-  out('Built in: lifi, cctp, thorchain, maya, raydium')
+  const builtIn = ['lifi', 'cctp', ...DIRECT_SWAPS.map((x) => x.name), 'thorchain', 'maya', 'raydium']
+  if (opts.json) return printJson({ builtIn, optional: sdks })
+  out(`Built in: ${builtIn.join(', ')}`)
   for (const s of sdks) {
     out(`${s.provider}: ${s.installed ? 'installed' : s.error ? `broken (${s.error})` : `not installed, ${s.gives} is not offered; ${isSea() ? 'the standalone binary cannot load it, run chainer from source for it (see the README)' : `add it with "npm install --no-save ${s.pkgs.join(' ')}"`}`}`)
   }
