@@ -298,6 +298,41 @@ The Transfer screen with ranked routes in each theme (sample data, not real quot
 
 Settings, the encrypted wallet file and the transfer journal are in `~/.config/chainer` on Linux and macOS and `%APPDATA%\chainer` on Windows. Back up your seed phrase separately; the wallet file is useless without its password.
 
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph Apps
+    CLI[apps/cli<br>Node.js]
+    GUI[apps/gui<br>Vite UI in Tauri: desktop, Android, browser]
+  end
+  CLI & GUI --> CORE
+  subgraph CORE[packages/core]
+    PIPE[pipeline.ts<br>multi-hop routes] --> OPT[optimizer.ts<br>rank, non-custodial only]
+    PIPE --> TR[transfer.ts<br>execute, track, journal]
+  end
+  OPT --> PROV[providers/<br>LI.FI, CCTP, THORChain/Maya, Atomiq]
+  TR --> CH[chains/<br>EVM, Solana, Bitcoin, UTXO coins]
+  TR --> ST[(Store<br>files, Tauri, localStorage)]
+```
+
+All logic lives in `packages/core`; the apps only collect input and show results. The core talks to the outside world
+through three small interfaces in `packages/core/src/types.ts`:
+
+- **`BridgeProvider`** returns quotes and builds the transactions for one. Adding a route source means adding one provider;
+  the optimizer drops every provider that is not non-custodial, so the permissionless rule is enforced in one place.
+- **`ChainAdapter`** validates addresses, reads balances and signs and sends transactions for one chain family.
+- **`Store`** is a key/value store. The CLI writes files (`apps/cli/src/env.ts`), the desktop app does the same from Rust
+  (`apps/gui/src-tauri/src/store.rs`, same layout, so both share one wallet) and the browser build uses `localStorage`.
+  File writes go to a temporary file and are renamed into place, so a crash never leaves a half-written wallet or journal.
+
+**The journal.** Every step of a transfer is recorded under `journal/` in the store before it is acted on. A run that is
+interrupted (crash, closed laptop) resumes from the journal and never broadcasts a transaction twice; an invariant test
+checks that for interruptions at every step.
+
+**No build step for the core.** The TypeScript runs directly on Node.js 24; only the GUI is bundled (Vite) and packaged
+(Tauri). Tests run the real CLI and GUI against a fake network (`testing/fakenet`), so `npm test` never leaves the machine.
+
 ## Development
 
 ```sh
@@ -367,8 +402,12 @@ chainer is independent software. It is not affiliated with, endorsed by or opera
   - LI.FI's [terms and conditions](https://li.fi/legal/terms-and-conditions) apply to your use of its contracts. Under them you confirm that you are not a US citizen or resident, are not under sanctions or in a comprehensively sanctioned country, and that your use is lawful. chainer does not check any of this; it is for you to know whether you may use LI.FI.
   - The public API allows 75 route searches and 50 transactions per two hours.
 - **[THORChain](https://thorchain.org)** and **[Maya Protocol](https://www.mayaprotocol.com)** as direct route sources between Bitcoin, Litecoin, Dogecoin, Bitcoin Cash, Solana, Ethereum, Base, Avalanche, BNB Chain and Arbitrum (Maya: Bitcoin, Dash, Ethereum, Arbitrum). chainer reads their public nodes (THORChain through a Liquify gateway, 50,000 requests per day per IP) and sends your deposit to the vault address a node reports. Both are decentralised protocols: no company holds your funds, but swaps can still be refunded or delayed, and a halted chain stops deposits. They are independent of chainer. You can switch one off with `disabledProviders` in the settings.
+- **[Circle CCTP](https://developers.circle.com/cctp)** as a direct route source for USDC between 15 EVM chains (Ethereum, Avalanche, Optimism, Arbitrum, Base, Polygon, Unichain, Linea, Sonic, World Chain, Sei, XDC, HyperEVM, Ink and Plume) and Solana. USDC is burned on one chain and minted on the other by Circle's Forwarding Service, so you need no gas on the destination. chainer reads fees and transfer status from Circle's public API. A transfer from Solana also takes a small SOL deposit for an account that stores its message. Transfers to and from Solana have been checked by simulation only so far.
+- **[Raydium](https://raydium.io)** for swaps on Solana (for example SOL to USDC), called directly through its public Trade API without a key. Its server learns your address and the swap, and builds the transaction; chainer decodes it, checks it against the quote and test-runs it on a Solana node before your wallet signs, and refuses anything it does not recognise. Raydium's disclaimer bars residents and citizens of the United States and other countries, so chainer asks for the location confirmation. Swaps are paid out to the sending wallet only. You can switch it off with `disabledProviders` in the settings.
 - **[mempool.space](https://mempool.space)** (Bitcoin) and **[litecoinspace.org](https://litecoinspace.org)** (Litecoin) for Bitcoin-family balances, fee estimates and broadcasting transactions. Their public API needs no account and is offered as is, without guarantee; you can use your own Esplora-compatible server with `chainer config rpc`.
 - **[BlockCypher](https://www.blockcypher.com)** (Dogecoin and Dash) and an open Bitcoin Cash node REST gateway run by [ActorForth](https://rest.bch.actorforth.org) for balances, coins to spend, fee estimates and broadcasting. Both are public and need no account; BlockCypher limits keyless use to about 100 requests an hour and its documentation asks for a token on POST calls such as broadcasting, so Dogecoin and Dash are **off until you allow it**: `chainer config set blockcypher on`. Or point chainer at your own endpoint with `chainer config rpc doge <url>`.
+- **[Uniswap](https://uniswap.org) v3** for swaps on one chain, on Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche, Unichain and 15 more. chainer calls the public contracts itself through your RPC node, without Uniswap's website or API. Uniswap is a trademark of Uniswap Labs; chainer is not affiliated with it.
+- **Other exchanges for swaps on one chain**, called the same way: PancakeSwap, Aero (formerly Aerodrome and Velodrome), QuickSwap, Uniswap v2, Pangolin, LFJ, SparkDEX, Kodiak, Project X, HyperSwap, Agni, Kumbaya, Saphyre, BulbaSwap, VVS and Netswap. SparkDEX's terms exclude some places, including the United States and the United Kingdom, so chainer asks before using it. The names belong to their owners; chainer is not affiliated with them.
 - **[Uniswap Labs' default token list](https://tokens.uniswap.org)** (GPL-3.0-or-later) in the app's token picker, to put well-known tokens first and mark look-alikes. It is downloaded at most once a day and kept on your device; LI.FI's token screening flags likely scams on top of it.
 - **Public RPC nodes** for balances and for sending transactions: [PublicNode](https://www.publicnode.com) first, then the [Pocket Network Foundation](https://api.pocket.network) portal and [dRPC](https://drpc.org)'s public nodes; Solana also uses the Solana Labs endpoint. All need no account, are rate-limited and come with no guarantee. A few small chains use their own operator's endpoint. You can use your own node with `chainer config rpc`.
 

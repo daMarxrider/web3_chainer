@@ -1,5 +1,5 @@
 import { formatUnits } from 'viem'
-import { builtinNativeToken, UTXO_COINS } from '../chains/utxo-coins.ts'
+import { BUILTIN_CHAINS, builtinTokens, UTXO_COINS } from '../chains/utxo-coins.ts'
 import { fetchJson } from '../http.ts'
 import { defaultRpcUrls } from '../rpc.ts'
 import type { Settings } from '../settings.ts'
@@ -34,7 +34,7 @@ interface LifiCost {
 /** One step of a LI.FI route: a single transaction on the source chain. */
 export interface LifiStep {
   tool: string
-  action: { fromToken: LifiToken; toToken: LifiToken; fromChainId: number; toChainId: number }
+  action: { fromToken: LifiToken; toToken: LifiToken; fromChainId: number; toChainId: number; slippage?: number }
   estimate: {
     approvalAddress: string
     toAmount: string
@@ -44,7 +44,7 @@ export interface LifiStep {
     feeCosts?: LifiCost[]
     gasCosts?: LifiCost[]
   }
-  includedSteps?: { action: { fromToken: LifiToken; toToken: LifiToken } }[]
+  includedSteps?: { action: { fromToken: LifiToken; toToken: LifiToken; slippage?: number } }[]
   transactionRequest?: { to?: string; data: string; value?: string; gasLimit?: string; svmTransactionVersion?: string }
 }
 
@@ -62,6 +62,9 @@ const FAMILY: Partial<Record<LifiChain['chainType'], ChainFamily>> = { EVM: 'evm
 
 /** Keys of the Bitcoin-family chains LI.FI listed on the last call to lifiChains. */
 const lifiKnows = new Set<string>()
+
+/** The tokens of a chain LI.FI does not list (Litecoin, Dogecoin, Dash, Bitcoin Cash, Solana Devnet); empty when LI.FI has to be asked. */
+const ownTokens = (chain: Chain) => (chain.family === 'evm' || lifiKnows.has(chain.key) ? [] : builtinTokens(chain.key))
 
 /** The chains LI.FI can route that this app has an adapter for (EVM, Solana, Bitcoin), mainnets and testnets. */
 export async function lifiChains(fetchFn: FetchFn): Promise<Chain[]> {
@@ -89,22 +92,30 @@ export async function lifiChains(fetchFn: FetchFn): Promise<Chain[]> {
   })
 }
 
+/** Every chain of the app: LI.FI's and the built-in ones, with the user's own RPC node (setting `rpc`) in place of the default endpoints. */
+export async function appChains(fetchFn: FetchFn, ownRpc: Record<string, string>): Promise<Chain[]> {
+  const found = await lifiChains(fetchFn)
+  const all = [...found, ...BUILTIN_CHAINS.filter((t) => !found.some((c) => c.key === t.key))]
+  return all.map((c) => (ownRpc[c.key] ? { ...c, rpcUrls: [ownRpc[c.key]] } : c))
+}
+
 /** Looks a token up by symbol or contract address. */
 export async function lifiToken(fetchFn: FetchFn, chain: Chain, symbolOrAddress: string): Promise<Token> {
-  // Chains LI.FI does not list (Litecoin, Dogecoin, Dash, Bitcoin Cash) only have their own coin.
-  const own = chain.family === 'bitcoin' ? builtinNativeToken(chain.key) : undefined
-  if (own && !lifiKnows.has(chain.key)) {
-    if (own.symbol.toLowerCase() !== symbolOrAddress.toLowerCase()) throw new Error(`${chain.name} only has its own coin (${own.symbol}) here`)
-    return own
+  const own = ownTokens(chain)
+  if (own.length > 0) {
+    const found = own.find((t) => t.symbol.toLowerCase() === symbolOrAddress.toLowerCase() || t.address === symbolOrAddress)
+    const names = own.map((t) => t.symbol).join(' and ')
+    if (!found) throw new Error(`${chain.name} only has ${own.length === 1 ? `its own coin (${names})` : names} here`)
+    return found
   }
   const t = await fetchJson<LifiToken>(fetchFn, `${API}/token?chain=${chain.id}&token=${encodeURIComponent(symbolOrAddress)}`)
   return toToken(t, chain.key)
 }
 
-/** Every token LI.FI can route on a chain. */
+/** Every token LI.FI can route on a chain, or the app's own list for a chain it does not know. */
 export async function lifiTokens(fetchFn: FetchFn, chain: Chain): Promise<Token[]> {
-  const own = chain.family === 'bitcoin' ? builtinNativeToken(chain.key) : undefined
-  if (own && !lifiKnows.has(chain.key)) return [own]
+  const own = ownTokens(chain)
+  if (own.length > 0) return own
   const { tokens } = await fetchJson<{ tokens: Record<string, LifiToken[]> }>(fetchFn, `${API}/tokens?chains=${chain.id}`)
   return (tokens[chain.id] ?? []).map((t) => toToken(t, chain.key))
 }
@@ -155,6 +166,52 @@ export function lifiAction(step: LifiStep, request: QuoteRequest, family: ChainF
     gasLimit: tx.gasLimit ? BigInt(tx.gasLimit) : undefined,
     approval: isNative(request.from) ? undefined : { token: request.from.address, spender: step.estimate.approvalAddress, amount: request.amount },
   }
+}
+
+/** How often a step is asked for again with less slippage before giving up. */
+const TIGHTEN_TRIES = 3
+/** Below this share of the quoted slippage the transaction would most likely revert or be refunded, so it is not sent. */
+const LEAST_SLIPPAGE_SHARE = 0.1
+
+/** The same step with another slippage; LI.FI builds from the one in the included steps. */
+const withSlippage = (step: LifiStep, slippage: number): LifiStep => ({
+  ...step,
+  action: { ...step.action, slippage },
+  includedSteps: step.includedSteps?.map((s) => ({ ...s, action: { ...s.action, slippage } })),
+})
+
+/** The slippage at which a step's worst case would lie just above `least`. */
+function slippageFor({ estimate }: LifiStep, current: number, least: bigint): number {
+  const expected = Number(estimate.toAmount)
+  const allowed = expected - Number(least)
+  const used = expected - Number(estimate.toAmountMin)
+  // A tenth is kept back, as the price can move again before the next answer.
+  return Math.floor(((current * allowed) / used) * 0.9 * 1e6) / 1e6
+}
+
+/** The least a transaction may promise: what the user confirmed, or for a leg nobody saw a quote of, the quote less the slippage. */
+function leastOf(quote: Quote): bigint {
+  if (quote.confirmedMin !== undefined) return quote.confirmedMin
+  const slipped = (quote.toAmount * BigInt(Math.round((1 - quote.request.slippage) * 1e6))) / 1_000_000n
+  return slipped < quote.toAmountMin ? slipped : quote.toAmountMin
+}
+
+/**
+ * Has LI.FI fill in the transaction. LI.FI prices the step anew for it, so its worst case can be lower than
+ * the one confirmed; then less slippage is asked for until the transaction itself holds the confirmed one.
+ */
+async function buildStep(build: (step: LifiStep) => Promise<LifiStep>, quote: Quote): Promise<LifiStep> {
+  const quoted = quote.request.slippage
+  const least = leastOf(quote)
+  let slippage = quoted
+  let step = await build(quote.raw as LifiStep)
+  for (let i = 0; i < TIGHTEN_TRIES && BigInt(step.estimate.toAmountMin) < least; i++) {
+    slippage = slippageFor(step, slippage, least)
+    if (slippage < quoted * LEAST_SLIPPAGE_SHARE) break
+    step = await build(withSlippage(quote.raw as LifiStep, slippage))
+  }
+  if (BigInt(step.estimate.toAmountMin) < least) throw new Error('The rate moved below the minimum since the quote; nothing was sent')
+  return step
 }
 
 interface LifiStatus {
@@ -238,7 +295,7 @@ export function lifiProvider(fetchFn: FetchFn, chains: Chain[], settings: Pick<S
     },
 
     async buildActions(quote) {
-      const step = await fetchJson<LifiStep>(fetchFn, `${API}/advanced/stepTransaction`, postJson(quote.raw))
+      const step = await buildStep((s) => fetchJson<LifiStep>(fetchFn, `${API}/advanced/stepTransaction`, postJson(s)), quote)
       const family = chains.find((c) => c.key === quote.request.from.chainKey)?.family ?? 'evm'
       return [lifiAction(step, quote.request, family)]
     },

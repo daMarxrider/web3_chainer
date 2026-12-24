@@ -173,6 +173,7 @@ function fakeAdapter(log: string[], opts: { sendFails?: boolean; reverts?: boole
       if (opts.sendFails) throw new Error('rpc timeout')
       return '0xhash'
     },
+    sendCost: () => Promise.resolve(1n),
     waitForConfirmation: async () => !opts.reverts,
   }
 }

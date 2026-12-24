@@ -2,6 +2,7 @@ import { hex } from '@scure/base'
 import * as btc from '@scure/btc-signer'
 import { utxoKey } from '../derive.ts'
 import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
+import { waitUntilConfirmed } from './confirmation.ts'
 import { legacyUtxoAdapter } from './legacy-utxo.ts'
 import { signThenBroadcast } from './sending.ts'
 import { UTXO_COINS, type UtxoCoin } from './utxo-coins.ts'
@@ -15,7 +16,11 @@ interface Utxo {
 /** Fee cap for a prepared transaction, so a broken fee estimate cannot burn the amount. */
 const MAX_FEE_SHARE = 0.05
 const MAX_FEE_FLOOR = 5_000n
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Longest memo that fits in a standard transaction, in bytes. */
+const MAX_MEMO = 80
+/** Fee of a SegWit transaction with a recipient, change and (if any) a memo. */
+const sendFee = (inputs: number, memoBytes: number, rate: number) => BigInt(Math.ceil((11 + 68 * inputs + 31 + 31 + (memoBytes ? memoBytes + 11 : 0)) * rate))
 
 export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string; blockcypher?: boolean }): ChainAdapter {
   const coin: UtxoCoin | undefined = UTXO_COINS[chain.key]
@@ -127,13 +132,12 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
 
       if (action.kind !== 'utxo-send') throw new Error(`${chain.name} cannot run a "${action.kind}" action`)
       const memo = action.memo ? new TextEncoder().encode(action.memo) : undefined
-      if (memo && memo.length > 80) throw new Error('A memo longer than 80 bytes does not fit in a standard transaction')
+      if (memo && memo.length > MAX_MEMO) throw new Error('A memo longer than 80 bytes does not fit in a standard transaction')
 
       const utxos = await getJson<Utxo[]>(`/address/${key.address}/utxo`)
       const rate = await feeRate()
       const sorted = [...utxos].sort((a, b) => b.value - a.value)
-      const outputsSize = 31 + 31 + (memo ? memo.length + 11 : 0)
-      const feeFor = (inputs: number) => BigInt(Math.ceil((11 + 68 * inputs + outputsSize) * rate))
+      const feeFor = (inputs: number) => sendFee(inputs, memo?.length ?? 0, rate)
 
       const chosen: Utxo[] = []
       let have = 0n
@@ -158,14 +162,14 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
       return tx.hex
     },
 
+    /** A send that spends every coin of the address and carries the longest memo. */
+    async sendCost(address) {
+      const [utxos, rate] = await Promise.all([getJson<Utxo[]>(`/address/${address}/utxo`), feeRate()])
+      return sendFee(Math.max(1, utxos.length), MAX_MEMO, rate)
+    },
+
     async waitForConfirmation(txId) {
-      // Blocks take ten minutes on average; a few hours is still normal when fees spike.
-      for (let i = 0; i < 6 * 60 * 2; i++) {
-        const res = await api(`/tx/${txId}/status`)
-        if (res.ok && ((await res.json()) as { confirmed: boolean }).confirmed) return true
-        await sleep(30_000)
-      }
-      throw new Error(`Transaction ${txId} is still unconfirmed after 6 hours. Check an explorer; it may have been dropped.`)
+      return waitUntilConfirmed(txId, async () => (await getJson<{ confirmed: boolean }>(`/tx/${txId}/status`)).confirmed)
     },
   })
 }

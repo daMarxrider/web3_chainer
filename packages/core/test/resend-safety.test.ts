@@ -38,6 +38,7 @@ function world(initial: Partial<World> = {}) {
     validateAddress: () => true,
     getBalances: (_, tokens) => Promise.resolve(tokens.map(() => 500_000_000n)),
     prepare: () => Promise.resolve(),
+    sendCost: () => Promise.resolve(1n),
     send: () => {
       counts.sends++
       return w.sendError ? Promise.reject(w.sendError) : Promise.resolve(`0xtx${String(counts.sends)}`)
@@ -102,12 +103,13 @@ await test('a leg whose transaction reverted is sent again on resume', async () 
 
 await test('USDC burned by CCTP whose forwarding failed is not burned a second time', async () => {
   const iris: typeof fetch = (input) => {
+    if (urlOf(input).host === 'gas.node') return Promise.resolve(jsonResponse({ jsonrpc: '2.0', id: 1, result: '0x3b9aca00' }))
     const fees = [{ finalityThreshold: 1000, minimumFee: 1.3, forwardFee: { low: 1, med: 2, high: 3 } }]
     return Promise.resolve(jsonResponse(urlOf(input).pathname.includes('/fees/') ? fees : { messages: [{ status: 'complete', forwardState: 'FAILED' }] }))
   }
   const usdc = (chainKey: string, address: string) => ({ chainKey, address, symbol: 'USDC', decimals: 6 })
   const at = world()
-  const deps = { ...at.deps, providers: [cctpProvider(iris, [chain('bas', 8453), chain('arb', 42161)])] }
+  const deps = { ...at.deps, providers: [cctpProvider(iris, [{ ...chain('bas', 8453), nativePriceUsd: 1000, rpcUrls: ['https://gas.node'] }, chain('arb', 42161)])] }
   const record = newPipeline('main', ME, [{ from: usdc('bas', '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'), to: usdc('arb', '0xaf88d065e77c8cC2239327C5EDb3A432268e5831'), amount: '100000000', toAddress: ME }], ['cctp'])
   await runPipeline(record, deps)
   await runPipeline(record, deps)

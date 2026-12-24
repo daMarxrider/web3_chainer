@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BUILTIN_CHAINS, lifiAction, lifiChains, lifiProvider, lifiToken, lifiTokens, normalizeLifiStep, type Chain, type LifiStep, type Quote, type QuoteRequest, type Token } from '../src/index.ts'
+import { appChains, BUILTIN_CHAINS, lifiAction, lifiChains, lifiProvider, lifiToken, lifiTokens, normalizeLifiStep, type Chain, type LifiStep, type Quote, type QuoteRequest, type Token } from '../src/index.ts'
 
 // Each test file runs in its own process, so lifi.ts's memory of which Bitcoin-family chains
 // LI.FI lists starts empty here. Dogecoin is never listed in this file.
@@ -59,6 +59,13 @@ test('an EVM chain from LI.FI keeps its id, name, coin, coin price and multicall
 test('a chain LI.FI marks as not mainnet is a test network', async () => {
   const { fetchFn } = lifiApi({ '/v1/chains': { chains: [lifiChain({ mainnet: false })] } })
   assert.equal((await lifiChains(fetchFn))[0]!.testnet, true)
+})
+
+await test('a node set by the user replaces the default endpoints of its chain only', async () => {
+  const { fetchFn } = lifiApi({ '/v1/chains': { chains: [lifiChain({})] } })
+  const chains = await appChains(fetchFn, { arb: 'https://mine.node' })
+  const urls = (key: string) => chains.find((c) => c.key === key)?.rpcUrls
+  assert.deepEqual([urls('arb'), urls('doge')], [['https://mine.node'], dogecoin.rpcUrls])
 })
 
 test('a coin without a price has no price, not a price of zero', async () => {
