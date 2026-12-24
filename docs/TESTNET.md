@@ -50,6 +50,7 @@ Pages load (HTTP 200) from the dev machine; their sign-in or mining steps are yo
 ### Solana Devnet SOL (tried: needs your GitHub sign-in)
 
 - `https://faucet.solana.com`: choose devnet, paste the address, pick 0.5, 1, 2.5 or 5 SOL, Confirm. Limit: 2 requests per 8 hours. **As of 25 Nov 2026 it answers "GitHub authentication is required",** so signing in with a GitHub account is a step only you can do. The RPC airdrop (`requestAirdrop` on `https://api.devnet.solana.com`) is closed.
+- To test CCTP **to** Solana Devnet you need no SOL, only USDC and gas on the source chain, for example `chainer send 5 USDC arct sold --testnet`. Not run yet (24 Dec 2026).
 - Devnet USDC: Circle faucet above, network "Solana Devnet" (its mint is `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`).
 
 ### Bitcoin Testnet4 coins (tried: needs a mempool.space account)
