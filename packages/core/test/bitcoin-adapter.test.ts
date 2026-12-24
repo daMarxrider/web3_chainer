@@ -322,6 +322,14 @@ test('a transaction the node does not know yet is waited for, not failed', async
   assert.equal(await done, true)
 })
 
+await test('a node that keeps failing is retried, then reported with its reason', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const node = esplora({ routes: { '/tx/abc/status': () => new Response('down', { status: 503 }) } })
+  const reported = assert.rejects(bitcoinAdapter(testnet4, { fetch: node.fetchFn }).waitForConfirmation('abc'), /^Error: Transaction abc was sent, but its confirmation could not be checked for 15 minutes: .* responded 503\. Resume later/)
+  await passWaits(t.mock.timers, 30)
+  await reported
+})
+
 test('a transaction still unconfirmed after 6 hours is reported with advice to check', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const node = esplora({ routes: { '/tx/abc/status': () => new Response('{"confirmed":false}') } })
