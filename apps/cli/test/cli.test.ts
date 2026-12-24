@@ -33,7 +33,7 @@ function chainer(dataDir: string, args: string[], opts: { input?: string; passwo
 const lastError = (err: string) => err.trim().split('\n').at(-1)?.replace(/^.*?(?=Error:)/, '')
 const settingsOf = (dir: string) => JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))
 
-describe('the chainer command', { concurrency: true }, () => {
+describe('the chainer command', { concurrency: 4 }, () => {
   // ---- help and mistakes ----
 
   test('without a command it prints the help and succeeds', (t) => {

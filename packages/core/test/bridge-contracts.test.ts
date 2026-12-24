@@ -140,23 +140,31 @@ await test('LI.FI: every status request the app can build has the agreed format,
 })
 
 const cctpPairs = CCTP_CHAINS.flatMap((from) => CCTP_CHAINS.filter((to) => to.id !== from.id && to.testnet === from.testnet).map((to) => ({ from, to })))
-const cctpWorld = CCTP_CHAINS.map((c) => ({ ...evm(`c${String(c.id)}`, c.id), testnet: c.testnet }))
+const isSolana = (c: (typeof CCTP_CHAINS)[number]) => c.domain === 5
+const SOLANA_NODE = 'https://sol.node/'
+const cctpWorld = CCTP_CHAINS.map((c): Chain => ({ ...evm(`c${String(c.id)}`, c.id), testnet: c.testnet, ...(isSolana(c) ? { family: 'solana', rpcUrls: [SOLANA_NODE] } : {}) }))
+const SOLANA_WALLET = 'D9RfyLUskEYjD3exfTFMV87pUzJfTbUuFdV8UnrUo3RL'
 const usdcOn = (c: (typeof CCTP_CHAINS)[number]): Token => ({ chainKey: `c${String(c.id)}`, address: c.usdc, symbol: 'USDC', decimals: 6 })
 
 await test('Circle: the fee request has the agreed format between every pair of chains the app offers', async () => {
   await forAll(
     (g) => ({ ...g.pick(cctpPairs), amount: g.bigint(1n, 10n ** 13n), wallet: address(g) }),
     async ({ from, to, amount, wallet }) => {
-      const request = { from: usdcOn(from), to: usdcOn(to), amount, fromAddress: wallet, toAddress: wallet, slippage: 0 }
-      const sent = await requestsOf(() => [], (f) => cctpProvider(f, cctpWorld).getQuotes(request, 'cheapest'))
+      const request = { from: usdcOn(from), to: usdcOn(to), amount, fromAddress: isSolana(from) ? SOLANA_WALLET : wallet, toAddress: isSolana(to) ? SOLANA_WALLET : wallet, slippage: 0 }
+      // The node is asked about the recipient on Solana, who has no USDC account here; only Circle's requests are checked.
+      const answer = (url: URL) => (url.href === SOLANA_NODE ? { result: { value: [null, null] } } : [])
+      const all = await requestsOf(answer, (f) => cctpProvider(f, cctpWorld).getQuotes(request, 'cheapest'))
+      const sent = all.filter((e) => e.url !== SOLANA_NODE)
       assert.deepEqual([sent.length, sent.flatMap(requestProblems)], [1, []])
     },
   )
 })
 
+const SOLANA_BURN = 'f3GhkAifq8GfBsrhfP1yUH7Xx7Mg1GSDaA2kbfJJYVg3s6cayJZTNdzXDoDa3DxyTQCUhMz5ketvJESFbvmUapY'
+
 await test('Circle: the status request has the agreed format for any burn, on main and test networks', async () => {
   await forAll(
-    (g) => ({ tx: `0x${g.hex(32)}`, srcDomain: g.pick(CCTP_CHAINS).domain, testnet: g.pick([0, 1]) }),
+    (g) => ({ tx: g.pick([`0x${g.hex(32)}`, SOLANA_BURN]), srcDomain: g.pick(CCTP_CHAINS).domain, testnet: g.pick([0, 1]) }),
     async ({ tx, ...ref }) => {
       const sent = await requestsOf(() => ({ messages: [] }), (f) => cctpProvider(f, cctpWorld).getStatus(tx, ref))
       assert.deepEqual([sent.length, sent.flatMap(requestProblems)], [1, []])

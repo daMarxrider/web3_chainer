@@ -1,10 +1,11 @@
+import { formatUnits } from 'viem'
 import { claim, CLAIM_WAIT_TEXT, isClaimed, type Claim } from './claims.ts'
 import { geoAllowed } from './geo.ts'
 import { checkTransferLimit } from './limit.ts'
 import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
 import { isNative } from './tokens.ts'
-import { executeQuote, getTransfer, trackTransfer, type TransferRecord } from './transfer.ts'
+import { executeQuote, pickUpTransfer, whyStopped, type TransferRecord } from './transfer.ts'
 import type { BridgeProvider, ChainAdapter, Prefer, Quote, QuoteRequest, Signer, Store, Token } from './types.ts'
 
 // ---- multi-hop route search ---------------------------------------------
@@ -135,6 +136,8 @@ export interface PipelineLeg {
   transferId?: string
   via?: string
   received?: string
+  /** `received` is what the leg was expected to deliver, as the bridge did not report the amount. */
+  receivedIsEstimate?: boolean
   error?: string
 }
 
@@ -190,6 +193,20 @@ export function pipelineFromRoute(route: Route, wallet: string, geoAccepted: str
   )
 }
 
+/**
+ * Holds a fresh quote to the worst case the user confirmed. The price nearly always moves a little between
+ * the two, so a fresh worst case just below the confirmed one is no reason to stop: the confirmed one is
+ * asked of the transaction instead. Only when not even the expected amount reaches it, the leg stops.
+ */
+function holdMinimum(quote: Quote, planned: PipelineLeg['planned']): Quote {
+  if (!planned) return quote
+  const amountIn = BigInt(planned.amountIn)
+  // The confirmed rate applied to the amount now sent, rounded up.
+  const least = (BigInt(planned.minOut) * quote.request.amount + amountIn - 1n) / amountIn
+  if (quote.toAmount < least) throw new Error('The rate for this leg fell below the minimum of the planned route; nothing was sent')
+  return { ...quote, confirmedMin: least, toAmountMin: quote.toAmountMin < least ? least : quote.toAmountMin }
+}
+
 export interface PipelineDeps {
   store: Store
   providers: BridgeProvider[]
@@ -204,9 +221,32 @@ export interface PipelineDeps {
   beforeSign?(): Promise<void>
 }
 
+/**
+ * How much of the chain's own coin to keep back when all of it is sent: twice the leg's gas cost. Taken from
+ * the quote, or from the chain's current fee when the coin has no price or the quote names no cost.
+ */
+async function gasReserve(quote: Quote, adapter: ChainAdapter): Promise<bigint> {
+  const { from, fromAddress } = quote.request
+  if (from.priceUsd && quote.costUsd > 0) return BigInt(Math.ceil(((quote.costUsd * 2) / from.priceUsd) * 10 ** from.decimals))
+  try {
+    return 2n * (await adapter.sendCost(fromAddress))
+  } catch (err) {
+    throw new Error(`The gas to keep back for sending all ${from.symbol} could not be worked out, so nothing was sent: ${(err as Error).message}`, { cause: err })
+  }
+}
+
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const failNoSigner = (wallet: string): never => {
   throw new Error(`This leg is signed by the wallet "${wallet}", which is not available to this run`)
+}
+
+/** The quotes of the route the user chose, or all of them when none was chosen. Never switches to another route. */
+function onlyPinned(quotes: Quote[], pin: string | undefined, errors: string[]): Quote[] {
+  if (!pin) return quotes
+  const pinned = quotes.filter((q) => `${q.provider}/${q.tool}` === pin)
+  if (pinned.length > 0 || quotes.length === 0) return pinned
+  const why = errors.length > 0 ? ` (${errors.join('; ')})` : ''
+  throw new Error(`The route you chose (${pin}) is no longer offered for this leg${why}, so nothing was sent. Choose a route again.`)
 }
 
 async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Promise<void> {
@@ -221,44 +261,32 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
     return { store, provider, adapter, signer, adapterFor: deps.adapterFor, pollMs: deps.pollMs, id, beforeSign: deps.beforeSign, onEvent: (_: TransferRecord, message: string) => say(message) }
   }
   const finish = async (t: TransferRecord) => {
-    if (t.state !== 'done') throw new Error(t.error ?? `The transfer ended as "${t.state}"`)
+    if (t.state !== 'done') throw new Error(whyStopped(t))
     leg.state = 'done'
     leg.received = t.receivedAmount ?? t.expectedAmount
+    leg.receivedIsEstimate = t.receivedAmount === undefined
     await save(store, record)
   }
 
   // Pick up a transfer that was already under way when the app last stopped.
-  if (leg.transferId) {
-    let t = await getTransfer(store, leg.transferId)
-    if (t?.state === 'submitted') t = await trackTransfer(t, transferDeps(t.provider))
-    if (t?.state === 'signing') {
-      throw new Error(`The app stopped while sending this leg, so it is unclear whether the transaction went out. Check the recent transactions of ${t.fromAddress}; it is not re-sent automatically.`)
-    }
-    if (t?.state === 'done') return finish(t)
-    // Still under way after tracking (a swap that settles later): funds already left, so it must never start again.
-    if (t?.state === 'submitted') throw new Error(`This leg's transfer is still under way (${t.txId ?? 'sent'}); resume again later. It is not sent a second time.`)
-    // created / failed: nothing left the wallet, so the leg starts again below.
-  }
+  const earlier = leg.transferId ? await pickUpTransfer(leg.transferId, store, transferDeps) : undefined
+  if (earlier) return finish(earlier)
 
   const fromAddress = leg.fromAddress ?? record.fromAddress
-  const [balance] = await adapter.getBalances(fromAddress, [leg.from])
+  const balanceNow = async () => (await adapter.getBalances(fromAddress, [leg.from]))[0]!
   let amount: bigint
   if (leg.amount !== 'all') amount = BigInt(leg.amount)
-  else amount = i === 0 ? balance! : min(BigInt(record.legs[i - 1]!.received ?? '0'), balance!)
+  else if (i === 0) amount = await balanceNow()
+  else amount = await deliveredBy(record.legs[i - 1]!, leg, balanceNow, { pollMs: deps.pollMs, say })
   if (amount <= 0n) throw new Error(`Nothing to send: the wallet holds no ${leg.from.symbol} on ${leg.from.chainKey}`)
-  if (amount > balance!) throw new Error(`Not enough ${leg.from.symbol} on ${leg.from.chainKey} for this leg`)
+  if (leg.amount !== 'all' && amount > (await balanceNow())) throw new Error(`Not enough ${leg.from.symbol} on ${leg.from.chainKey} for this leg`)
 
   say('Looking for the best route')
   const quoteFor = async (a: bigint) => {
     const request: QuoteRequest = { from: leg.from, to: leg.to, amount: a, fromAddress, toAddress: leg.toAddress, slippage: settings.slippage }
     const found = await findRoutes(request, providers, settings)
     // Bridges with geo restrictions are only used if the user confirmed their location for them.
-    let quotes = found.quotes.filter((q) => geoAllowed(q, record.geoAccepted))
-    if (leg.pin) {
-      const pinned = quotes.filter((q) => `${q.provider}/${q.tool}` === leg.pin)
-      if (pinned.length === 0 && quotes.length > 0) throw new Error(`The route you chose (${leg.pin}) is no longer offered for this leg, so nothing was sent. Choose a route again.`)
-      quotes = pinned
-    }
+    const quotes = onlyPinned(found.quotes.filter((q) => geoAllowed(q, record.geoAccepted)), leg.pin, found.errors)
     if (quotes.length === 0) {
       const skipped = found.quotes.length > 0
       throw new Error(skipped ? 'The only routes for this leg use bridges with geo restrictions that were not confirmed for this run' : `No route for this leg${found.errors.length ? `: ${found.errors.join('; ')}` : ''}`)
@@ -268,16 +296,14 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
   let quote = await quoteFor(amount)
 
   // Sending a whole balance of the chain's own coin must leave enough behind to pay for gas.
-  if (leg.amount === 'all' && isNative(leg.from) && leg.from.priceUsd) {
-    const reserve = BigInt(Math.ceil(((quote.costUsd * 2) / leg.from.priceUsd) * 10 ** leg.from.decimals))
+  if (leg.amount === 'all' && isNative(leg.from)) {
+    const reserve = await gasReserve(quote, adapter)
     if (reserve >= amount) throw new Error(`The ${leg.from.symbol} balance is too small to cover gas for this leg`)
     amount -= reserve
     quote = await quoteFor(amount)
   }
 
-  if (leg.planned && quote.toAmount * BigInt(leg.planned.amountIn) < BigInt(leg.planned.minOut) * amount) {
-    throw new Error('The rate for this leg fell below the minimum of the planned route; nothing was sent')
-  }
+  quote = holdMinimum(quote, leg.planned)
 
   // Not for a leg that forwards what arrived: the limit was checked at the start, and stopping halfway helps nobody.
   if (i === 0 || leg.amount !== 'all') checkTransferLimit(settings, leg.from, amount, quote.toAmountUsd)
@@ -288,6 +314,38 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
   leg.error = undefined
   await save(store, record)
   await finish(await executeQuote(quote, record.wallet, signer, transferDeps(quote.provider, leg.transferId)))
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** How often the balance is read again while it does not yet show what just arrived. */
+const ARRIVAL_READS = 12
+
+/**
+ * How much of what the leg before delivered may be missing from the balance: a thousandth, for tokens whose
+ * balance is rounded. A tenth when the balance can rightly be lower: the delivered amount is only an
+ * estimate, or an earlier try of this leg came back less its fees or used gas in the same coin.
+ */
+const missingShare = (previous: PipelineLeg, leg: PipelineLeg) => (previous.receivedIsEstimate || leg.transferId ? 10n : 1000n)
+
+/**
+ * What a later leg forwards: all that the leg before delivered. A node can still show the balance from before
+ * the arrival; sending only that would leave the rest behind on a run that says "done". So the balance is
+ * read again for a while, and then the leg stops.
+ */
+async function deliveredBy(previous: PipelineLeg, leg: PipelineLeg, balanceNow: () => Promise<bigint>, deps: { pollMs?: number; say: (message: string) => void }): Promise<bigint> {
+  const received = BigInt(previous.received ?? '0')
+  const least = received - received / missingShare(previous, leg)
+  for (let reads = 1; ; reads++) {
+    const balance = await balanceNow()
+    if (balance >= least) return min(received, balance)
+    if (reads > ARRIVAL_READS) {
+      const amountOf = (n: bigint) => `${formatUnits(n, leg.from.decimals)} ${leg.from.symbol}`
+      throw new Error(`The leg before delivered ${amountOf(received)}, but the wallet shows only ${amountOf(balance)} on ${leg.from.chainKey}. Nothing was sent. Resume once all of it shows, or start a new transfer from there.`)
+    }
+    if (reads === 1) deps.say('Waiting until the balance shows what arrived')
+    await sleep(deps.pollMs ?? 10_000)
+  }
 }
 
 /** The run is being carried out somewhere else, so this side must leave it alone. */
