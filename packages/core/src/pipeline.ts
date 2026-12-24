@@ -2,7 +2,7 @@ import { geoAllowed } from './geo.ts'
 import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
 import { isNative } from './tokens.ts'
-import { executeQuote, getTransfer, trackTransfer, type TransferRecord } from './transfer.ts'
+import { askAgain, executeQuote, getTransfer, nothingLeftWallet, trackTransfer, type TransferDeps, type TransferRecord } from './transfer.ts'
 import type { BridgeProvider, ChainAdapter, Prefer, Quote, QuoteRequest, Signer, Store, Token } from './types.ts'
 
 // ---- multi-hop route search ---------------------------------------------
@@ -201,6 +201,33 @@ const failNoSigner = (wallet: string): never => {
   throw new Error(`This leg is signed by the wallet "${wallet}", which is not available to this run`)
 }
 
+/** Why a transfer did not end as done. When the money left and is not known to be back, it says so. */
+function whyStopped(t: TransferRecord): string {
+  const reason = t.error ?? `The transfer ended as "${t.state}"`
+  if (t.state !== 'failed' || nothingLeftWallet(t)) return reason
+  return `${reason.replace(/\.$/, '')}. The money left the wallet (transaction ${String(t.txId)}) and is not known to be back in it, so this leg is not sent again. Resuming only asks the bridge again; to pay again, start a new transfer.`
+}
+
+/**
+ * Picks up the transfer an earlier run started for a leg. Returns it when it has arrived, nothing when the
+ * money is in the wallet and the leg may start again, and throws when neither is certain.
+ */
+async function pickUp(id: string, store: Store, depsFor: (provider: string) => TransferDeps): Promise<TransferRecord | undefined> {
+  let t = await getTransfer(store, id)
+  if (!t || nothingLeftWallet(t)) return undefined
+  if (t.state === 'submitted') t = await trackTransfer(t, depsFor(t.provider))
+  else if (t.state === 'failed') t = await askAgain(t, depsFor(t.provider))
+  if (t.state === 'signing') {
+    const why = t.error ? ` (${t.error})` : ''
+    throw new Error(`The app stopped while sending this leg${why}, so it is unclear whether the transaction went out. Check the recent transactions of ${t.fromAddress}; it is not re-sent automatically.`)
+  }
+  // Still under way after tracking (a swap that settles later): funds already left, so it must never start again.
+  if (t.state === 'submitted') throw new Error(`This leg's transfer is still under way (${t.txId ?? 'sent'}); resume again later. It is not sent a second time.`)
+  if (t.state === 'done') return t
+  if (nothingLeftWallet(t)) return undefined
+  throw new Error(whyStopped(t))
+}
+
 async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Promise<void> {
   const { store, providers, settings } = deps
   const leg = record.legs[i]!
@@ -213,24 +240,15 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
     return { store, provider, adapter, signer, adapterFor: deps.adapterFor, pollMs: deps.pollMs, id, onEvent: (_: TransferRecord, message: string) => say(message) }
   }
   const finish = async (t: TransferRecord) => {
-    if (t.state !== 'done') throw new Error(t.error ?? `The transfer ended as "${t.state}"`)
+    if (t.state !== 'done') throw new Error(whyStopped(t))
     leg.state = 'done'
     leg.received = t.receivedAmount ?? t.expectedAmount
     await save(store, record)
   }
 
   // Pick up a transfer that was already under way when the app last stopped.
-  if (leg.transferId) {
-    let t = await getTransfer(store, leg.transferId)
-    if (t?.state === 'submitted') t = await trackTransfer(t, transferDeps(t.provider))
-    if (t?.state === 'signing') {
-      throw new Error(`The app stopped while sending this leg, so it is unclear whether the transaction went out. Check the recent transactions of ${t.fromAddress}; it is not re-sent automatically.`)
-    }
-    if (t?.state === 'done') return finish(t)
-    // Still under way after tracking (a swap that settles later): funds already left, so it must never start again.
-    if (t?.state === 'submitted') throw new Error(`This leg's transfer is still under way (${t.txId ?? 'sent'}); resume again later. It is not sent a second time.`)
-    // created / failed: nothing left the wallet, so the leg starts again below.
-  }
+  const earlier = leg.transferId ? await pickUp(leg.transferId, store, transferDeps) : undefined
+  if (earlier) return finish(earlier)
 
   const fromAddress = leg.fromAddress ?? record.fromAddress
   const [balance] = await adapter.getBalances(fromAddress, [leg.from])

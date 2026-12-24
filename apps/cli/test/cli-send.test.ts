@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
+import { must } from '../../../testing/kit.ts'
 import { decodeFunctionData, erc20Abi } from 'viem'
 import { chainer, DIAMOND, FRIEND, home, lastError, ME, standardWorld, TOKENS, ZERO } from './run.ts'
 
@@ -241,6 +242,14 @@ describe('sending and following runs', { concurrency: true }, () => {
     const id = runIdOf((await chainer(dir, standardWorld({ receipt: 'reverted' }), [...send100, '--yes'])).out)!
     const r = await chainer(dir, standardWorld(), ['resume', id])
     assert.equal(r.out.trim().split('\n').at(-1), `Done. Received 99.9 USDC at ${ME}`)
+  })
+
+  test('a run whose bridge failed after the money left is not paid again by resume', async (t) => {
+    const dir = await home(t)
+    const id = must(runIdOf((await chainer(dir, standardWorld({ status: 'FAILED' }), [...send100, '--yes'])).out), 'a run id')
+    const r = await chainer(dir, standardWorld({ status: 'FAILED' }), ['resume', id])
+    assert.deepEqual([r.code, r.broadcasts], [1, []])
+    assert.match(r.out + r.err, /is not known to be back in it, so this leg is not sent again/)
   })
 
   test('resuming a run with a restricted bridge asks for the location again, and without it leaves that bridge out', async (t) => {

@@ -126,7 +126,7 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
       if (swap.isRefundable()) {
         ctx.say('The liquidity provider did not pay; refunding on Solana')
         await swap.refund(wallet)
-        return { state: 'failed', detail: 'The liquidity provider did not pay out; the SOL was refunded to the wallet' }
+        return { state: 'failed', detail: 'The liquidity provider did not pay out; the SOL was refunded to the wallet', returned: true }
       }
       return swap.isSuccessful() ? { state: 'done', destTxId: swap.getOutputTxId() ?? undefined } : { state: 'failed', detail: 'The swap ended without a payout' }
     }

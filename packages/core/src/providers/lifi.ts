@@ -1,3 +1,4 @@
+import { formatUnits } from 'viem'
 import { builtinNativeToken, UTXO_COINS } from '../chains/utxo-coins.ts'
 import { fetchJson } from '../http.ts'
 import { defaultRpcUrls } from '../rpc.ts'
@@ -130,7 +131,7 @@ export function normalizeLifiStep(step: LifiStep, request: QuoteRequest): Quote 
     etaSeconds: step.estimate.executionDuration,
     viaSymbols: [...via],
     raw: step,
-    statusRef: { tool: step.tool, fromChain: step.action.fromChainId, toChain: step.action.toChainId },
+    statusRef: { tool: step.tool, fromChain: step.action.fromChainId, toChain: step.action.toChainId, toToken: request.to.address },
   }
 }
 
@@ -160,7 +161,40 @@ interface LifiStatus {
   status: 'NOT_FOUND' | 'INVALID' | 'PENDING' | 'DONE' | 'FAILED'
   substatus?: string
   substatusMessage?: string
-  receiving?: { amount?: string; txHash?: string }
+  sending?: { token?: { address?: string } }
+  receiving?: { amount?: string; txHash?: string; chainId?: number; token?: Partial<LifiToken> }
+}
+
+const sameAddress = (a: string | undefined, b: string | undefined) => a !== undefined && a.toLowerCase() === b?.toLowerCase()
+
+/**
+ * A refund counts as "back in the wallet" only when LI.FI shows it on the source chain in the token that
+ * was sent: after a swap at the start, a bridge refunds the token it was given instead.
+ */
+const refunded = ({ sending, receiving }: LifiStatus, ref: Quote['statusRef']): TransferStatus => ({
+  state: 'failed',
+  detail: 'The bridge refunded the transfer to the sender',
+  returned: String(receiving?.chainId) === String(ref.fromChain) && sameAddress(receiving?.token?.address, sending?.token?.address),
+})
+
+/** PARTIAL: the bridge delivered, but the swap after it failed, so another token arrived than the one asked for. */
+function otherToken({ receiving }: LifiStatus): TransferStatus {
+  const { symbol, address, decimals } = receiving?.token ?? {}
+  const amount = receiving?.amount !== undefined && decimals !== undefined ? `${formatUnits(BigInt(receiving.amount), decimals)} ` : ''
+  const what = address ? `${amount}${symbol ?? 'of an unnamed token'} (${address})` : 'LI.FI does not say which one'
+  return { state: 'failed', detail: `Another token than the one asked for arrived at the recipient: ${what}. The last swap of the route failed`, destTxId: receiving?.txHash }
+}
+
+/** What a transfer LI.FI calls finished really came to. */
+function finished(s: LifiStatus, ref: Quote['statusRef']): TransferStatus {
+  if (s.substatus === 'REFUNDED') return refunded(s, ref)
+  if (s.substatus === 'PARTIAL' && !sameAddress(s.receiving?.token?.address, String(ref.toToken))) return otherToken(s)
+  return {
+    state: 'done',
+    detail: s.substatusMessage ?? s.substatus,
+    receivedAmount: s.receiving?.amount ? BigInt(s.receiving.amount) : undefined,
+    destTxId: s.receiving?.txHash,
+  }
 }
 
 const postJson = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -219,16 +253,11 @@ export function lifiProvider(fetchFn: FetchFn, chains: Chain[], settings: Pick<S
         // Right after broadcast LI.FI may not have indexed the transaction yet.
         return { state: 'pending', detail: (err as Error).message }
       }
+      if (s.status === 'DONE') return finished(s, ref)
       const detail = s.substatusMessage ?? s.substatus
-      if (s.status === 'FAILED' || s.status === 'INVALID') return { state: 'failed', detail }
-      if (s.status !== 'DONE') return { state: 'pending', detail }
-      if (s.substatus === 'REFUNDED') return { state: 'failed', detail: 'The bridge refunded the transfer to the sender' }
-      return {
-        state: 'done',
-        detail,
-        receivedAmount: s.receiving?.amount ? BigInt(s.receiving.amount) : undefined,
-        destTxId: s.receiving?.txHash,
-      }
+      if (s.status === 'FAILED') return s.substatus === 'REFUNDED' ? refunded(s, ref) : { state: 'failed', detail }
+      // INVALID: LI.FI does not tie the transaction to this bridge (yet). That says nothing about the money, so it is no end.
+      return { state: 'pending', detail: s.status === 'INVALID' ? (detail ?? 'LI.FI cannot match the transaction to the bridge yet') : detail }
     },
   }
 }
