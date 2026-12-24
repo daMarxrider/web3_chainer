@@ -154,11 +154,11 @@ function swapCall(quote: Quote): Hex {
 type DexSettings = Pick<Settings, 'rpc' | 'avoidTokens'>
 
 async function gasCostUsd(chain: Chain, fetchFn: FetchFn, units: bigint): Promise<number> {
-  const usd = await estimateGasUsd(chain, fetchFn, units)
+  const { usd, why } = await estimateGasUsd(chain, fetchFn, units)
   if (usd !== undefined) return usd
   // Test coins are worth nothing; on a real chain an unknown cost must not look like a free swap.
   if (chain.testnet) return 0
-  throw new Error(`the gas cost on ${chain.name} is unknown, so the swap cannot be compared`)
+  throw new Error(`the gas cost on ${chain.name} is unknown, so the swap cannot be compared: ${why}`)
 }
 
 function swapActions(quote: Quote): Action[] {

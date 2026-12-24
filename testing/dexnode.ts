@@ -7,7 +7,7 @@ export interface FakePool {
   a: string
   b: string
   fee: number
-  liquidity: bigint
+  liquidity: bigint | number
   /** Units of `b` per unit of `a`; the other direction is its inverse. */
   rate: number
 }
@@ -41,7 +41,8 @@ export function hopsOf(path: Hex): { from: string; fee: number; to: string }[] {
   return hops
 }
 
-export function dexNode(node: FakeNode): { fetchFn: FetchFn; quoted: string[] } {
+/** Answers the contract reads of a swap; undefined for anything that is not one or that reverts. */
+export function dexReader(node: FakeNode): { read: (target: string, data: Hex) => Hex | undefined; quoted: string[] } {
   const quoted: string[] = []
   const find = (from: string, to: string, fee: number) => node.pools.findIndex((p) => p.fee === fee && ((same(p.a, from) && same(p.b, to)) || (same(p.a, to) && same(p.b, from))))
 
@@ -58,7 +59,7 @@ export function dexNode(node: FakeNode): { fetchFn: FetchFn; quoted: string[] } 
 
   function read(target: string, data: Hex): Hex | undefined {
     const call = decodeFunctionData({ abi, data })
-    if (call.functionName === 'liquidity') return encodeAbiParameters([{ type: 'uint128' }], [node.pools[Number.parseInt(target.replace(/^0xa+/i, ''), 10) - 1].liquidity])
+    if (call.functionName === 'liquidity') return encodeAbiParameters([{ type: 'uint128' }], [BigInt(node.pools[Number.parseInt(target.replace(/^0xa+/i, ''), 10) - 1].liquidity)])
     if (call.functionName === 'getPool') {
       const index = find(...call.args)
       return encodeAbiParameters([{ type: 'address' }], [index < 0 ? ZERO_ADDRESS : poolAddress(index)])
@@ -67,6 +68,12 @@ export function dexNode(node: FakeNode): { fetchFn: FetchFn; quoted: string[] } 
     if (!same(target, node.router) && !same(target, node.quoter)) return undefined
     return encodeAbiParameters([{ type: 'address' }], [(call.functionName === 'factory' ? node.factory : node.wrapped) as Address])
   }
+
+  return { read, quoted }
+}
+
+export function dexNode(node: FakeNode): { fetchFn: FetchFn; quoted: string[] } {
+  const { read, quoted } = dexReader(node)
 
   function rpc(method: string, params: unknown[]): unknown {
     if (method === 'eth_gasPrice') return `0x${(node.gasPrice ?? 1_000_000_000n).toString(16)}`
