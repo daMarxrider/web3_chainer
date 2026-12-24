@@ -1,0 +1,7 @@
+Source: https://documentation.kodiak.finance/informational/terms-of-use (last updated 17 Aug 2026; KDK Protocol Labs S.A.). Read 24 Dec 2026 through sharp-search. EXCERPTS ONLY.
+
+s1: governs "our websites", "our web applications", "the Matrix mobile application", "any other products, features, content, tools and services we make available through the Sites, the Web Apps or the App".
+s3: "Trading Features" means (a) trading in perpetual futures and other derivatives, (b) trading in prediction markets, (c) deposits of digital assets into any Venue or trading account, and (d) transfers of digital assets into or between Venues or trading accounts, in each case through any of the Services.
+s3: Trading Features not offered to the United States or "Restricted Territories": United States, Antigua and Barbuda, Algeria, Bangladesh, Bolivia, Belarus, Burundi, Burma (Myanmar), Cote D'Ivoire, Crimea, Donetsk and Luhansk, Cuba, Democratic Republic of Congo, Ecuador, Iran, Iraq, Liberia, Libya, Mali, Morocco, Nepal, North Korea, Somalia, Sudan, Syria, Venezuela, Yemen, Zimbabwe, and others under US/UK/EU embargo.
+s4.1: "Portions of the Services provide a user interface (the "Platform") that facilitates your interaction with public, permissionless blockchain protocols"
+s12: no "robot, spider, scraper, script or other automated means to access the Services other than through interfaces we expressly provide".

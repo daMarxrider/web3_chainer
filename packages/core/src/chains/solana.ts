@@ -42,7 +42,7 @@ interface RpcReply<T> {
 const PREFLIGHT_FAILED = -32002
 
 /** Minimal JSON-RPC client that tries each endpoint in turn. */
-function rpcClient(urls: string[], fetchFn: FetchFn) {
+export function solanaRpc(urls: string[], fetchFn: FetchFn) {
   return async function call<T>(method: string, params: unknown[] = []): Promise<T> {
     let last: Error | undefined
     for (const url of urls) {
@@ -53,6 +53,8 @@ function rpcClient(urls: string[], fetchFn: FetchFn) {
           body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
         })
         const body = (await res.json().catch(() => ({}))) as RpcReply<T>
+        // A host that turns the request away (PublicNode answers 403 to token account lookups) says nothing about the chain: ask the next one.
+        if (body.error && !res.ok) throw new Error(`${new URL(url).host} responded ${String(res.status)}: ${body.error.message}`)
         if (body.error) {
           // A failed trial run means this node did not pass the transaction on. An endpoint asked before it still may have.
           const refused = body.error.code === PREFLIGHT_FAILED && !last
@@ -75,7 +77,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export function solanaAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string }): ChainAdapter {
   const urls = opts.rpcUrl ? [opts.rpcUrl] : chain.rpcUrls
   if (urls.length === 0) throw new Error(`No RPC endpoint known for ${chain.name}; set one with "chainer config rpc ${chain.key} <url>"`)
-  const rpc = rpcClient(urls, opts.fetch)
+  const rpc = solanaRpc(urls, opts.fetch)
 
   const keyPair = async (signer: Signer) => {
     if (!signer.seed) throw new Error('This wallet has no Solana key: it was made from a single EVM private key')
