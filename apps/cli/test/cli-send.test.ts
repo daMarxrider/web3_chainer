@@ -244,7 +244,7 @@ describe('sending and following runs', { concurrency: true }, () => {
     assert.equal(r.out.trim().split('\n').at(-1), `Done. Received 99.9 USDC at ${ME}`)
   })
 
-  test('a run whose bridge failed after the money left is not paid again by resume', async (t) => {
+  void test('a run whose bridge failed after the money left is not paid again by resume', async (t) => {
     const dir = await home(t)
     const id = must(runIdOf((await chainer(dir, standardWorld({ status: 'FAILED' }), [...send100, '--yes'])).out), 'a run id')
     const r = await chainer(dir, standardWorld({ status: 'FAILED' }), ['resume', id])
