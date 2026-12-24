@@ -57,6 +57,23 @@ describe('remaining GUI paths', { concurrency: 6, skip: browserMissing }, () => 
     await page.waitFor('document.querySelector(".job-result .banner.ok")', 30_000)
   })
 
+  test('a transfer that is running is shown as running, without Resume, and networks cannot be switched meanwhile', async (t) => {
+    const page = await appAt(t, 'History', standardWorld(), { storage: run('stuck', 'failed') })
+    await page.waitFor('document.querySelector("#sheet table.data button")')
+    const arrive = page.hold((url) => url.includes('/v1/status'))
+    await page.click('#sheet table.data button', 'Resume')
+    await page.waitForLog((log) => log.some((l) => l.kind === 'broadcast'))
+    await page.click('.mode-strip')
+    assert.deepEqual([await page.text('.job-text'), await page.text('.mode-strip')], ['A transfer is still running. Switch networks once it has finished.', 'Real networks'])
+    await page.click('.sheetlist button', 'Transfer')
+    await page.waitFor('document.querySelector(".transfer-form")')
+    await page.click('.sheetlist button', 'History')
+    await page.waitFor('document.querySelector("#sheet table.data .state")')
+    assert.deepEqual([await page.text('#sheet table.data .state'), await page.has('#sheet table.data button')], ['running', false])
+    arrive()
+    await page.waitFor('document.querySelector(".statusbar .job-text").textContent === "Transfer finished"', 30_000)
+  })
+
   // ---- stop-over gas in the GUI ----
 
   test('a route stopping on a chain without gas shows the gas sent ahead in the confirmation', async (t) => {

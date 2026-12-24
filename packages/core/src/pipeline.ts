@@ -1,3 +1,4 @@
+import { claim, CLAIM_WAIT_TEXT, isClaimed, type Claim } from './claims.ts'
 import { geoAllowed } from './geo.ts'
 import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
@@ -160,6 +161,10 @@ export async function listPipelines(store: Store): Promise<PipelineRecord[]> {
   return records.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 }
 
+const claimName = (record: PipelineRecord) => `run-${record.id}`
+/** Whether this window or another one is carrying the run out right now; it must not be offered for resuming then. */
+export const isRunning = (store: Store, record: PipelineRecord) => isClaimed(store, claimName(record))
+
 export function newPipeline(wallet: string, fromAddress: string, legs: Omit<PipelineLeg, 'state'>[], geoAccepted: string[] = []): PipelineRecord {
   return { id: crypto.randomUUID(), createdAt: new Date().toISOString(), wallet, fromAddress, state: 'running', geoAccepted, legs: legs.map((l) => ({ ...l, state: 'waiting' })) }
 }
@@ -194,6 +199,8 @@ export interface PipelineDeps {
   adapterFor(chainKey: string): ChainAdapter
   onEvent(record: PipelineRecord, legIndex: number, message: string): void
   pollMs?: number
+  /** Asked right before anything is signed; throws when it must not be (set by runPipeline). */
+  beforeSign?(): Promise<void>
 }
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
@@ -210,7 +217,7 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
   const transferDeps = (providerName: string, id?: string) => {
     const provider = providers.find((p) => p.name === providerName)
     if (!provider) throw new Error(`Route source "${providerName}" is not available`)
-    return { store, provider, adapter, signer, adapterFor: deps.adapterFor, pollMs: deps.pollMs, id, onEvent: (_: TransferRecord, message: string) => say(message) }
+    return { store, provider, adapter, signer, adapterFor: deps.adapterFor, pollMs: deps.pollMs, id, beforeSign: deps.beforeSign, onEvent: (_: TransferRecord, message: string) => say(message) }
   }
   const finish = async (t: TransferRecord) => {
     if (t.state !== 'done') throw new Error(t.error ?? `The transfer ended as "${t.state}"`)
@@ -279,8 +286,48 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
   await finish(await executeQuote(quote, record.wallet, signer, transferDeps(quote.provider, leg.transferId)))
 }
 
-/** Runs every unfinished leg in order. Safe to call again on a stopped or failed pipeline. */
+/** The run is being carried out somewhere else, so this side must leave it alone. */
+export class RunBusyError extends Error {}
+
+/** `deps` for the holder of the claim: once it is lost, the run's record is not written and nothing is signed. */
+function guarded(deps: PipelineDeps, mine: Claim): PipelineDeps {
+  const check = async () => {
+    if (!(await mine.isOurs())) throw new RunBusyError('Another window or process has taken this transfer over, so this one stopped and sent nothing more')
+  }
+  const { store } = deps
+  return {
+    ...deps,
+    beforeSign: check,
+    store: {
+      get: (key) => store.get(key),
+      keys: (prefix) => store.keys(prefix),
+      // Journal entries are always written: they are the only record of what went out.
+      async set(key, value) {
+        if (key.startsWith(PREFIX)) await check()
+        await store.set(key, value)
+      },
+    },
+  }
+}
+
+/**
+ * Runs every unfinished leg in order. Safe to call again on a stopped or failed pipeline, also while
+ * another window or process is running it: only one of them can, the others get a RunBusyError.
+ */
 export async function runPipeline(record: PipelineRecord, deps: PipelineDeps): Promise<PipelineRecord> {
+  const mine = await claim(deps.store, claimName(record))
+  if (!mine) throw new RunBusyError(`This transfer is already running, here or in another window, so nothing was sent. If the app was closed in the middle of it, try again in ${CLAIM_WAIT_TEXT}.`)
+  try {
+    // The caller's copy may be older than what another runner has done since: the journal decides.
+    const saved = await deps.store.get(`${PREFIX}${record.id}.json`)
+    if (saved) record.legs = (JSON.parse(saved) as PipelineRecord).legs
+    return await runLegs(record, guarded(deps, mine))
+  } finally {
+    await mine.release()
+  }
+}
+
+async function runLegs(record: PipelineRecord, deps: PipelineDeps): Promise<PipelineRecord> {
   record.state = 'running'
   await save(deps.store, record)
   for (let i = 0; i < record.legs.length; i++) {

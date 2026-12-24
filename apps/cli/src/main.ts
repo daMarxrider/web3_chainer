@@ -25,7 +25,10 @@ import {
   lifiChains,
   addAddress,
   afterRun,
+  CalledOffError,
+  carryOut,
   dueState,
+  releaseClaims,
   feesAcceptable,
   listSchedules,
   newSchedule,
@@ -412,7 +415,7 @@ async function geoForm(notices: GeoNotice[], intro: string): Promise<boolean> {
  * Set while the daemon runs a schedule: nobody is there to answer, so only the location
  * confirmations given when the schedule was created count, and an optional fee limit applies.
  */
-let unattended: { geoAccepted: string[]; feesBelowUsd?: number } | undefined
+let unattended: { geoAccepted: string[]; feesBelowUsd?: number; begin: () => Promise<void> } | undefined
 /** Why the last saved-route run did not send anything, when the reason was the fee limit. */
 let waitingForFees = false
 
@@ -756,6 +759,7 @@ async function sweepCommand(args: string[]): Promise<void> {
   const accepted = await geoAcceptance({ legs: plan.items.flatMap((i) => i.route.legs) })
   if (!accepted) return out('Cancelled: the location confirmation was not given. Nothing was sent.')
 
+  await unattended?.begin()
   // Each token is its own run, so a failure in one leaves the others untouched.
   for (const [n, item] of plan.items.entries()) {
     out()
@@ -814,10 +818,10 @@ async function scheduleCommand(args: string[]): Promise<void> {
   out('Unattended runs sign with this wallet\'s stored key; the daemon needs the password in CHAINER_PASSWORD or typed once at start.')
 }
 
-async function runSchedule(s: Schedule, mode: 'run' | 'check'): Promise<Schedule> {
+async function runSchedule(s: Schedule, mode: 'run' | 'check', begin: () => Promise<void>): Promise<Schedule> {
   const now = new Date()
   const own = { wallet: opts.wallet, to: opts.to, tokens: opts.tokens, target: opts.target, yes: opts.yes }
-  unattended = { geoAccepted: s.geoAccepted, feesBelowUsd: s.trigger.kind === 'when' ? s.trigger.feesBelowUsd : undefined }
+  unattended = { geoAccepted: s.geoAccepted, feesBelowUsd: s.trigger.kind === 'when' ? s.trigger.feesBelowUsd : undefined, begin }
   waitingForFees = false
   opts.yes = true
   let result = 'ok'
@@ -826,6 +830,10 @@ async function runSchedule(s: Schedule, mode: 'run' | 'check'): Promise<Schedule
     await routeCommand(['run', s.route])
     if (process.exitCode) result = 'a transfer stopped; see "chainer status"'
   } catch (err) {
+    if (err instanceof CalledOffError) {
+      out(`[${stamp()}] "${s.route}" did not run: ${err.message}`)
+      throw err
+    }
     result = (err as Error).message
     out(`[${stamp()}] "${s.route}" did not run: ${result}`)
   } finally {
@@ -847,9 +855,7 @@ async function daemonCommand(): Promise<void> {
   out(`[${stamp()}] Daemon started${opts.once ? ' (one pass)' : `, checking every ${Math.round(pollMs / 1000)} s; Ctrl-C stops it`}`)
   do {
     for (const s of await listSchedules(store)) {
-      const due = dueState(s, new Date())
-      if (due === 'wait') continue
-      await saveSchedule(store, await runSchedule(s, due))
+      if (dueState(s, new Date()) !== 'wait') await carryOut(store, s.id, runSchedule)
     }
     if (opts.once || stop) break
     await new Promise<void>((r) => {
@@ -971,6 +977,7 @@ async function routeCommand(args: string[]): Promise<void> {
     if (!opts.yes && !(await confirm(`Run "${saved.name}" now${stops.length ? ', with the stop-over gas' : ''}${topUp ? ' and the gas top-up' : ''}?`))) return out('Cancelled.')
     const accepted = await geoAcceptance({ legs: [...stops.flatMap((s) => s.route.legs), ...choice.route.legs] })
     if (!accepted) return out('Cancelled: the location confirmation was not given. Nothing was sent.')
+    await unattended?.begin()
     await runStopOverTopUps(stops, account.name, accepted)
     const record = await buildPipeline(choice.route, account.name, accepted)
     if (saved.amount === 'all') record.legs[0]!.amount = 'all'
@@ -1029,7 +1036,8 @@ async function execute(record: PipelineRecord): Promise<void> {
   const deps = await runDeps()
   process.once('SIGINT', () => {
     console.error(`\nStopped. A transaction already submitted continues on-chain; pick the run up again with "chainer resume ${record.id.slice(0, 8)}${opts.testnet ? ' --testnet' : ''}".`)
-    process.exit(130)
+    // Without this, resuming would have to wait until the run counts as abandoned.
+    void releaseClaims().finally(() => process.exit(130))
   })
   if (!opts.json) out(`Run ${record.id.slice(0, 8)}`)
   const result = await runPipeline(record, { store: runStore, settings, signer, signerFor: (name) => others.get(name)!, providers: deps.providers, adapterFor: deps.adapterFor, onEvent: liveView() })

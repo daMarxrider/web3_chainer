@@ -4,6 +4,7 @@ import './styles/modern.css'
 import './styles/smoked.css'
 import './styles/night.css'
 import './styles/ticket.css'
+import { releaseClaims } from '@chainer/core'
 import { mainWindow } from './app.ts'
 import { h, labelTableCells, replace } from './dom.ts'
 import { engine } from './engine.ts'
@@ -42,6 +43,9 @@ function watchKeyboard(): void {
   addEventListener('resize', check)
   check()
 }
+
+/** Gives up what this window was working on when it is closed, so the next start can resume it at once. */
+addEventListener('pagehide', () => void releaseClaims())
 
 async function boot(): Promise<void> {
   const root = document.getElementById('app')!

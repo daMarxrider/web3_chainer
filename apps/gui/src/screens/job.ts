@@ -1,5 +1,6 @@
 import type { PipelineRecord } from '@chainer/core'
 import { amount, h, replace, shortAddress } from '../dom.ts'
+import { engine } from '../engine.ts'
 import { icon } from '../icons.ts'
 import { setJob } from '../status.ts'
 
@@ -16,7 +17,11 @@ export interface JobItem {
  * log of every step, and the outcome. A failure in one run is shown and the next one still
  * starts, because each token of a sweep is its own run.
  */
-export async function showJobs(sheet: HTMLElement, title: string, chainName: (key: string) => string, items: JobItem[], back: () => void): Promise<void> {
+export function showJobs(sheet: HTMLElement, title: string, chainName: (key: string) => string, items: JobItem[], back: () => void): Promise<void> {
+  return engine.asJob(() => runJobs(sheet, title, chainName, items, back))
+}
+
+async function runJobs(sheet: HTMLElement, title: string, chainName: (key: string) => string, items: JobItem[], back: () => void): Promise<void> {
   const log = h('ol', { class: 'log', 'aria-live': 'polite' })
   const sections = h('div', { class: 'job-sections' })
   const outcome = h('div', { class: 'outcome' })

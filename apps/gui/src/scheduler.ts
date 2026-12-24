@@ -1,4 +1,4 @@
-import { type PipelineRecord, afterRun, dueState, feesAcceptable, geoKeys, newSchedule, routeCostUsd, type Route, type Schedule, type Trigger } from '@chainer/core'
+import { CalledOffError, type PipelineRecord, afterRun, dueState, feesAcceptable, geoKeys, newSchedule, routeCostUsd, type Route, type Schedule, type Trigger } from '@chainer/core'
 import { engine } from './engine.ts'
 import { setJob } from './status.ts'
 
@@ -24,15 +24,18 @@ export function stopScheduler(): void {
   timer = undefined
 }
 
+/** Schedules are for the real networks: in test mode they wait, or a test run would use them up. */
+const mayRun = () => engine.session !== undefined && !engine.testMode
+
 async function tick(): Promise<void> {
-  if (busy || !engine.session) return
+  if (busy || !mayRun()) return
   busy = true
   try {
     for (const s of await engine.schedules()) {
-      const due = dueState(s, new Date())
-      if (due === 'wait') continue
-      await engine.saveSchedule(await runOne(s, due))
-      document.dispatchEvent(new Event('chainer:schedules'))
+      if (dueState(s, new Date()) === 'wait') continue
+      // Locked, or switched to test networks, while an earlier one ran.
+      if (!mayRun()) return
+      if (await engine.carryOut(s.id, runOne)) document.dispatchEvent(new Event('chainer:schedules'))
     }
   } finally {
     busy = false
@@ -47,7 +50,7 @@ function failIfStopped(record: PipelineRecord): PipelineRecord {
 }
 
 /** Quotes the schedule's saved route and, if its conditions hold, runs it. */
-async function runOne(s: Schedule, mode: 'run' | 'check'): Promise<Schedule> {
+async function runOne(s: Schedule, mode: 'run' | 'check', begin: () => Promise<void>): Promise<Schedule> {
   const now = new Date()
   const say = (text: string) => setJob('working', `Schedule "${s.route}": ${text}`)
   try {
@@ -86,14 +89,19 @@ async function runOne(s: Schedule, mode: 'run' | 'check'): Promise<Schedule> {
     }
     // Only confirmations given at creation count; a restricted service they do not cover means no run.
     const needed = [...new Set(routes.flatMap((r) => geoKeys(r.legs)))]
-    if (!engine.testMode && !needed.every((k) => s.geoAccepted.includes(k))) {
+    if (!needed.every((k) => s.geoAccepted.includes(k))) {
       setJob('failed', `Schedule "${s.route}" skipped: needs a location confirmation`)
       return afterRun(s, now, 'skipped: a restricted service was not confirmed when this schedule was created')
     }
+    await begin()
     await start()
     setJob('done', `Schedule "${s.route}" finished`)
     return afterRun(s, now, 'ok')
   } catch (err) {
+    if (err instanceof CalledOffError) {
+      setJob('idle', `Schedule "${s.route}": ${err.message}`)
+      throw err
+    }
     setJob('failed', `Schedule "${s.route}": ${(err as Error).message}`)
     return afterRun(s, now, (err as Error).message)
   }
