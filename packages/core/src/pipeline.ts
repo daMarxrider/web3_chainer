@@ -1,6 +1,7 @@
 import { formatUnits } from 'viem'
 import { claim, CLAIM_WAIT_TEXT, isClaimed, type Claim } from './claims.ts'
 import { geoAllowed } from './geo.ts'
+import { checkTransferLimit } from './limit.ts'
 import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
 import { isNative } from './tokens.ts'
@@ -303,6 +304,9 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
   }
 
   quote = holdMinimum(quote, leg.planned)
+
+  // Not for a leg that forwards what arrived: the limit was checked at the start, and stopping halfway helps nobody.
+  if (i === 0 || leg.amount !== 'all') checkTransferLimit(settings, leg.from, amount, quote.toAmountUsd)
 
   leg.transferId = crypto.randomUUID()
   leg.via = `${quote.provider}/${quote.tool}`

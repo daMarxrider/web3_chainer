@@ -57,6 +57,18 @@ describe('remaining GUI paths', { concurrency: 6, skip: browserMissing }, () => 
     await page.waitFor('document.querySelector(".job-result .banner.ok")', 30_000)
   })
 
+  test('resuming from History a run that used a restricted bridge asks for the location first', async (t) => {
+    const stuck = JSON.parse(run('stuck', 'failed')['chainer/pipelines/stuck.json']) as Record<string, unknown>
+    const page = await appAt(t, 'History', standardWorld(), { storage: { 'chainer/pipelines/stuck.json': JSON.stringify({ ...stuck, geoAccepted: ['across'] }) } })
+    await page.waitFor('document.querySelector("#sheet table.data button")')
+    await page.click('#sheet table.data button', 'Resume')
+    await page.waitFor('document.querySelector("dialog #geo-again")')
+    assert.equal(await page.has('.job-sections'), false)
+    await page.click('#geo-again')
+    await page.click('dialog button', 'Resume')
+    await page.waitFor('document.querySelector(".job-result .banner.ok")', 30_000)
+  })
+
   test('a transfer that is running is shown as running, without Resume, and networks cannot be switched meanwhile', async (t) => {
     const page = await appAt(t, 'History', standardWorld(), { storage: run('stuck', 'failed') })
     await page.waitFor('document.querySelector("#sheet table.data button")')

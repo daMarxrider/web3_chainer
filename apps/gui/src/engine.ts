@@ -20,6 +20,7 @@ import {
   addAddress,
   assertOwnStops,
   carryOut,
+  checkTransferLimit,
   chooseSaved,
   isRunning,
   estimateGasUsd,
@@ -413,7 +414,8 @@ class Engine {
     await assertOwnStops(this.store, record.legs.slice(0, -1).map((l) => l.toAddress))
     return runPipeline(record, {
       store: this.runStore,
-      settings: this.settings,
+      // The limit is for real money.
+      settings: this.testMode ? { ...this.settings, maxUsdPerTransfer: null } : this.settings,
       signer: session.signer,
       signerFor: (name) => others.get(name)!,
       providers: await this.providers(),
@@ -475,6 +477,9 @@ class Engine {
 
   /** Runs a route together with the gas transfers planned for it (see planGas). */
   async runWithGas(route: Route, geoAccepted: string[], onEvent: RunEvent, plan: GasPlan, options: { wholeBalance?: boolean } = {}): Promise<PipelineRecord> {
+    // Checked again right before signing; here so that no gas is sent ahead for a transfer that is refused then.
+    const first = route.legs[0]!
+    if (!this.testMode) checkTransferLimit(this.settings, first.request.from, first.request.amount, first.toAmountUsd)
     // The stop-over wallets belong to this route: they are stored before gas is sent to them.
     await this.saveTransit(route)
     await this.runStops(plan, geoAccepted, onEvent)
@@ -498,6 +503,8 @@ class Engine {
   /** Runs a hand-written list of legs; each leg takes the best route when it starts. */
   async runPlan(legs: Omit<PipelineLeg, 'state'>[], geoAccepted: string[], onEvent: RunEvent, plan?: GasPlan): Promise<PipelineRecord> {
     const session = this.requireSession()
+    const { from, amount } = legs[0]!
+    if (plan?.stops.length && !this.testMode && amount !== 'all') checkTransferLimit(this.settings, from, BigInt(amount))
     if (plan) await this.runStops(plan, geoAccepted, onEvent)
     const record = newPipeline(session.walletName, legs[0]!.fromAddress!, legs, geoAccepted)
     const main = await this.execute(record, onEvent)
