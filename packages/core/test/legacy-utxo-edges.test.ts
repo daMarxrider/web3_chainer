@@ -5,6 +5,7 @@ import { mnemonicToSeedSync } from '@scure/bip39'
 import * as btc from '@scure/btc-signer'
 import { mnemonicToAccount } from 'viem/accounts'
 import { BUILTIN_CHAINS, bitcoinAdapter, chainAddress, legacyUtxoAdapter, UTXO_COINS, type Chain, type Signer } from '../src/index.ts'
+import { must } from '../../../testing/kit.ts'
 
 // ---- fixtures ----
 
@@ -265,4 +266,14 @@ test('a transaction still unconfirmed after 6 hours is reported with advice to c
   const done = legacyUtxoAdapter(doge, UTXO_COINS.doge!, { fetch: n.fetchFn, blockcypher: true }).waitForConfirmation('abc')
   await passWaits(t.mock.timers, 720)
   await assert.rejects(done, /^Error: Transaction abc is still unconfirmed after 6 hours\. Check an explorer; it may have been dropped\.$/)
+})
+
+// ---- cost of a send ----
+
+await test('a whole Dogecoin balance less the cost of a send can be sent with a memo', async () => {
+  const n = dogeNode()
+  const cost = await legacyUtxoAdapter(doge, must(UTXO_COINS.doge, 'Dogecoin'), { fetch: n.fetchFn, blockcypher: true }).sendCost(myDoge)
+  // (10 + 148 + 68 + 91) bytes x 1 000 koinu
+  assert.equal(cost, 317_000n)
+  assert.equal(await sendDoge(n, 10_000_000_000n - cost, { memo: 'x'.repeat(80) }), 'pushed-hash')
 })

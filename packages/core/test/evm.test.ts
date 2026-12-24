@@ -262,3 +262,10 @@ test('a mined transaction that reverted does not count as confirmed', async () =
   const hash = await adapter.send({ kind: 'evm-tx', chainKey: 'tst', to: RECIPIENT, data: '0x', value: 1n }, signer)
   assert.equal(await adapter.waitForConfirmation(hash), false)
 })
+
+// ---- cost of a send ----
+
+await test('the cost of a send is the gas price times 300 000 gas', async () => {
+  // 1 gwei x 300 000 = 0.0003 ETH
+  assert.equal(await evmAdapter(chain, { fetch: fakeNode().fetchFn }).sendCost(WALLET), 300_000_000_000_000n)
+})

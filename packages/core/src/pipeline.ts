@@ -196,6 +196,20 @@ export interface PipelineDeps {
   pollMs?: number
 }
 
+/**
+ * How much of the chain's own coin to keep back when all of it is sent: twice the leg's gas cost. Taken from
+ * the quote, or from the chain's current fee when the coin has no price or the quote names no cost.
+ */
+async function gasReserve(quote: Quote, adapter: ChainAdapter): Promise<bigint> {
+  const { from, fromAddress } = quote.request
+  if (from.priceUsd && quote.costUsd > 0) return BigInt(Math.ceil(((quote.costUsd * 2) / from.priceUsd) * 10 ** from.decimals))
+  try {
+    return 2n * (await adapter.sendCost(fromAddress))
+  } catch (err) {
+    throw new Error(`The gas to keep back for sending all ${from.symbol} could not be worked out, so nothing was sent: ${(err as Error).message}`, { cause: err })
+  }
+}
+
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const failNoSigner = (wallet: string): never => {
   throw new Error(`This leg is signed by the wallet "${wallet}", which is not available to this run`)
@@ -260,8 +274,8 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
   let quote = await quoteFor(amount)
 
   // Sending a whole balance of the chain's own coin must leave enough behind to pay for gas.
-  if (leg.amount === 'all' && isNative(leg.from) && leg.from.priceUsd) {
-    const reserve = BigInt(Math.ceil(((quote.costUsd * 2) / leg.from.priceUsd) * 10 ** leg.from.decimals))
+  if (leg.amount === 'all' && isNative(leg.from)) {
+    const reserve = await gasReserve(quote, adapter)
     if (reserve >= amount) throw new Error(`The ${leg.from.symbol} balance is too small to cover gas for this leg`)
     amount -= reserve
     quote = await quoteFor(amount)
