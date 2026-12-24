@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, erc20Abi, parseAbi, type Address, type Hex } from 'viem'
-import { v3Provider, type Chain, type EvmTxAction, type Quote, type Token } from '../src/index.ts'
+import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, erc20Abi, getAddress, parseAbi, type Address, type Hex } from 'viem'
+import { DIRECT_SWAPS, v3Provider, type Chain, type EvmTxAction, type Quote, type Token } from '../src/index.ts'
 import { dexNode, hopsOf, type FakeNode, type FakePool } from '../../../testing/dexnode.ts'
 import { must, ZERO_ADDRESS } from '../../../testing/kit.ts'
 
@@ -125,6 +125,28 @@ await test('an unknown gas cost stops the quote on a real chain and is ignored f
   const unpriced = { ...chain, nativePriceUsd: undefined }
   await assert.rejects(provider(n, [], [unpriced]).getQuotes(request, 'cheapest'), /gas cost on Ethereum is unknown/)
   assert.equal((await one(provider(n, [], [{ ...unpriced, testnet: true }]).getQuotes(request, 'cheapest'))).costUsd, 0)
+})
+
+await test('where the coin is itself a token it is approved and swapped like one; without either it is not offered', async () => {
+  const n = node([pool(WBTC, WETH, 30)])
+  const { wrapped, ...plain } = EXCHANGE.chains[0]
+  const on = (dex: object) => v3Provider({ ...EXCHANGE, chains: [{ ...plain, ...dex }] }, n.fetchFn, [chain], { rpc: {}, avoidTokens: [] })
+  const request = { from: ETH, to: wbtc, amount: UNIT, fromAddress: ME, toAddress: YOU, slippage: 0.01 }
+  const coin = on({ coinIsToken: wrapped.address })
+  const [buy] = (await coin.buildActions(await one(coin.getQuotes(request, 'cheapest')))) as EvmTxAction[]
+  assert.deepEqual([buy.value, buy.approval], [0n, { token: WETH, spender: ROUTER, amount: UNIT }])
+  const back = await one(coin.getQuotes({ ...request, from: wbtc, to: ETH }, 'cheapest'))
+  const { calls } = callsOf(((await coin.buildActions(back)) as EvmTxAction[])[0])
+  assert.deepEqual([calls.length, back.statusRef.token], [1, WETH])
+  assert.deepEqual(await on({}).getQuotes(request, 'cheapest'), [])
+})
+
+await test('the address table is complete: checksummed addresses, one entry per chain', () => {
+  for (const { chains: listed } of DIRECT_SWAPS) {
+    assert.equal(new Set(listed.map((c) => c.id)).size, listed.length)
+    const addresses = listed.flatMap((c) => [c.factory, c.quoter, c.router, ...(c.wrapped ? [c.wrapped.address] : []), ...(c.coinIsToken ? [c.coinIsToken] : []), ...c.via.map((v) => v.address)])
+    assert.deepEqual(addresses.filter((a) => getAddress(a) !== a), [])
+  }
 })
 
 // ---- status ----

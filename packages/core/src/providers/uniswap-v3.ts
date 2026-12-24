@@ -4,21 +4,19 @@ import { estimateGasUsd } from '../gastopup.ts'
 import { isAvoided, type Settings } from '../settings.ts'
 import { isNative } from '../tokens.ts'
 import type { Action, BridgeProvider, Chain, FetchFn, Quote } from '../types.ts'
-import { findEvmChain, minimumOut, outputUsd, requireRecipient, sameAddress, SWAP_VALID_SECONDS, swapStatus, swapStatusRef, traded, type DexToken } from './dex.ts'
+import { findEvmChain, minimumOut, outputUsd, requireRecipient, sameAddress, SWAP_VALID_SECONDS, swapStatus, swapStatusRef, traded, type CoinHandling, type DexToken } from './dex.ts'
 
 /**
  * Uniswap v3, called directly: the price comes from the QuoterV2 contract through the chain's own
  * RPC endpoint and the swap goes to SwapRouter02. No API, key or account. Terms: see
  * "Third-party terms" in docs/PLAN.md.
  */
-export interface V3Chain {
+export interface V3Chain extends CoinHandling {
   /** EVM chain id. */
   id: number
   factory: string
   quoter: string
   router: string
-  /** The chain's wrapped coin, as the router knows it. */
-  wrapped: DexToken
   /** Fee tiers in hundredths of a basis point. */
   fees: number[]
   /** Tokens worth going through besides the wrapped coin. */
@@ -70,6 +68,10 @@ interface Priced extends Path {
 interface RawQuote {
   path: Hex
   router: string
+  /** The token to approve; absent when the chain's coin is sent along and wrapped by the router. */
+  pays?: string
+  /** The router unwraps the coin for the recipient. */
+  unwrap: boolean
 }
 
 const encodePath = (hops: Pool[]): Hex => concatHex([hops[0].from as Hex, ...hops.flatMap((h) => [numberToHex(h.fee, { size: 3 }), h.to as Hex])])
@@ -81,7 +83,7 @@ const encodePath = (hops: Pool[]): Hex => concatHex([hops[0].from as Hex, ...hop
 async function checkContracts(client: PublicClient, chain: Chain, dex: V3Chain): Promise<void> {
   const reads = [dex.router, dex.quoter].flatMap((to) => [
     { to, functionName: 'factory', expected: dex.factory } as const,
-    { to, functionName: 'WETH9', expected: dex.wrapped.address } as const,
+    ...(dex.wrapped ? [{ to, functionName: 'WETH9', expected: dex.wrapped.address } as const] : []),
   ])
   const answers = await readMany(client, chain, reads.map((r) => ({ to: r.to, data: encodeFunctionData({ abi: peripheryAbi, functionName: r.functionName }) })))
   reads.forEach((r, i) => {
@@ -137,9 +139,8 @@ async function bestPath(client: PublicClient, chain: Chain, dex: V3Chain, ask: {
 
 function swapCall(quote: Quote): Hex {
   const { request } = quote
-  const { path } = quote.raw as RawQuote
+  const { path, unwrap } = quote.raw as RawQuote
   const recipient = requireRecipient(request.toAddress)
-  const unwrap = isNative(request.to)
   const swap = encodeFunctionData({
     abi: routerAbi,
     functionName: 'exactInput',
@@ -162,10 +163,9 @@ async function gasCostUsd(chain: Chain, fetchFn: FetchFn, units: bigint): Promis
 
 function swapActions(quote: Quote): Action[] {
   const { request } = quote
-  const { router } = quote.raw as RawQuote
-  const native = isNative(request.from)
-  const approval = native ? undefined : { token: request.from.address, spender: router, amount: request.amount }
-  return [{ kind: 'evm-tx', chainKey: request.from.chainKey, to: router, data: swapCall(quote), value: native ? request.amount : 0n, approval }]
+  const { router, pays } = quote.raw as RawQuote
+  const approval = pays ? { token: pays, spender: router, amount: request.amount } : undefined
+  return [{ kind: 'evm-tx', chainKey: request.from.chainKey, to: router, data: swapCall(quote), value: pays ? 0n : request.amount, approval }]
 }
 
 export function v3Provider(exchange: V3Exchange, fetchFn: FetchFn, chains: Chain[], settings: DexSettings): BridgeProvider {
@@ -177,15 +177,17 @@ export function v3Provider(exchange: V3Exchange, fetchFn: FetchFn, chains: Chain
       const chain = findEvmChain(chains, request.from.chainKey)
       const dex = chain && exchange.chains.find((c) => c.id === chain.id)
       if (!dex || request.to.chainKey !== chain.key || request.amount <= 0n) return []
-      const from = traded(request.from, dex.wrapped.address)
-      const to = traded(request.to, dex.wrapped.address)
-      if (sameAddress(from, to)) return []
+      const from = traded(request.from, dex)
+      const to = traded(request.to, dex)
+      if (!from || !to || sameAddress(from, to)) return []
 
-      const middles = [dex.wrapped, ...dex.via].filter((t) => !sameAddress(t.address, from) && !sameAddress(t.address, to) && !isAvoided(settings, { ...t, chainKey: chain.key }))
+      const middles = [...(dex.wrapped ? [dex.wrapped] : []), ...dex.via].filter((t) => !sameAddress(t.address, from) && !sameAddress(t.address, to) && !isAvoided(settings, { ...t, chainKey: chain.key }))
       const client = evmReader(chain, fetchFn, settings)
       const [paths] = await Promise.all([pathsBetween(client, chain, dex, { from, to, middles }), checkContracts(client, chain, dex)])
       const best = await bestPath(client, chain, dex, { paths, amount: request.amount })
       if (!best) return []
+      const pays = dex.wrapped && isNative(request.from) ? undefined : from
+      const unwrap = dex.wrapped !== undefined && isNative(request.to)
       return [
         {
           provider: exchange.name,
@@ -194,11 +196,11 @@ export function v3Provider(exchange: V3Exchange, fetchFn: FetchFn, chains: Chain
           toAmount: best.amountOut,
           toAmountMin: minimumOut(best.amountOut, request.slippage),
           toAmountUsd: outputUsd(request, best.amountOut),
-          costUsd: await gasCostUsd(chain, fetchFn, best.gas + BASE_GAS + (isNative(request.from) ? 0n : APPROVAL_GAS)),
+          costUsd: await gasCostUsd(chain, fetchFn, best.gas + BASE_GAS + (pays ? APPROVAL_GAS : 0n)),
           etaSeconds: 30,
           viaSymbols: best.via ? [best.via.symbol] : [],
-          raw: { path: encodePath(best.hops), router: dex.router } satisfies RawQuote,
-          statusRef: swapStatusRef(request, dex.wrapped.address, dex.router),
+          raw: { path: encodePath(best.hops), router: dex.router, pays, unwrap } satisfies RawQuote,
+          statusRef: swapStatusRef(request, unwrap ? '' : to, dex.router),
         },
       ]
     },

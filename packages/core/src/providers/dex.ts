@@ -19,8 +19,16 @@ const wethAbi = parseAbi(['event Withdrawal(address indexed src, uint256 wad)'])
 
 export const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-/** The token contract an exchange trades: its own address, or the wrapped coin for the chain's coin. */
-export const traded = (token: Token, wrapped: string) => (isNative(token) ? wrapped : token.address)
+/** How an exchange handles the chain's own coin; with neither, only tokens can be swapped there. */
+export interface CoinHandling {
+  /** The wrapped coin its router wraps to and unwraps from. */
+  wrapped?: DexToken
+  /** Celo: the coin is itself a token at this address and is approved and swapped like one. */
+  coinIsToken?: string
+}
+
+/** The token contract an exchange trades for a token, if it can trade it. */
+export const traded = (token: Token, dex: CoinHandling): string | undefined => (isNative(token) ? (dex.wrapped?.address ?? dex.coinIsToken) : token.address)
 
 /** The least the swap may deliver, rounded down. */
 export const minimumOut = (amount: bigint, slippage: number) => (amount * BigInt(1_000_000 - Math.round(slippage * 1_000_000))) / 1_000_000n
@@ -44,13 +52,8 @@ export function requireRecipient(address: string): Address {
   return address as Address
 }
 
-export const swapStatusRef = (request: QuoteRequest, wrapped: string, router: string): Quote['statusRef'] => ({
-  chainKey: request.from.chainKey,
-  token: isNative(request.to) ? '' : request.to.address,
-  recipient: request.toAddress,
-  wrapped,
-  router,
-})
+/** `token` is what arrives as a token transfer; empty when the router unwraps the coin instead. */
+export const swapStatusRef = (request: QuoteRequest, token: string, router: string): Quote['statusRef'] => ({ chainKey: request.from.chainKey, token, recipient: request.toAddress, router })
 
 /** What the recipient got, from the receipt: token transfers to them, or the coin the router unwrapped for them. */
 function receivedIn(receipt: TransactionReceipt, ref: Quote['statusRef']): bigint | undefined {
@@ -60,7 +63,7 @@ function receivedIn(receipt: TransactionReceipt, ref: Quote['statusRef']): bigin
         .filter((l) => sameAddress(l.address, token) && sameAddress(l.args.to, String(ref.recipient)))
         .map((l) => l.args.value)
     : parseEventLogs({ abi: wethAbi, eventName: 'Withdrawal', logs: receipt.logs })
-        .filter((l) => sameAddress(l.address, String(ref.wrapped)) && sameAddress(l.args.src, String(ref.router)))
+        .filter((l) => sameAddress(l.args.src, String(ref.router)))
         .map((l) => l.args.wad)
   return amounts.length === 0 ? undefined : amounts.reduce((sum, n) => sum + n, 0n)
 }
