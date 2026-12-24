@@ -154,7 +154,7 @@ const circle = (host: string): Endpoint[] => [
     method: 'GET',
     host,
     path: /^\/v2\/burn\/USDC\/fees\/\d+\/\d+$/,
-    query: { forward: exactly('true') },
+    query: { forward: exactly('true'), includeRecipientSetup: opt(exactly('true')) },
     answers: { 200: list(feeLevel) },
   },
   {
@@ -163,7 +163,7 @@ const circle = (host: string): Endpoint[] => [
     method: 'GET',
     host,
     path: /^\/v2\/messages\/\d+$/,
-    query: { transactionHash: matching(/^0x[0-9a-fA-F]{64}$/, 'a transaction hash') },
+    query: { transactionHash: matching(/^(0x[0-9a-fA-F]{64}|[1-9A-HJ-NP-Za-km-z]{64,88})$/, 'a transaction hash') },
     answers: {
       200: fields({ messages: opt(list(fields({ status: opt(text), forwardState: opt(text), forwardTxHash: opt(text) }))) }),
       // A burn Circle has not seen (yet).

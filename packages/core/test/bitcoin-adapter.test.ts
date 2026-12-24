@@ -322,10 +322,29 @@ test('a transaction the node does not know yet is waited for, not failed', async
   assert.equal(await done, true)
 })
 
+await test('a node that keeps failing is retried, then reported with its reason', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const node = esplora({ routes: { '/tx/abc/status': () => new Response('down', { status: 503 }) } })
+  const reported = assert.rejects(bitcoinAdapter(testnet4, { fetch: node.fetchFn }).waitForConfirmation('abc'), /^Error: Transaction abc was sent, but its confirmation could not be checked for 15 minutes: .* responded 503\. Resume later/)
+  await passWaits(t.mock.timers, 30)
+  await reported
+})
+
 test('a transaction still unconfirmed after 6 hours is reported with advice to check', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const node = esplora({ routes: { '/tx/abc/status': () => new Response('{"confirmed":false}') } })
   const done = bitcoinAdapter(testnet4, { fetch: node.fetchFn }).waitForConfirmation('abc')
   await passWaits(t.mock.timers, 720)
   await assert.rejects(done, /^Error: Transaction abc is still unconfirmed after 6 hours\. Check an explorer; it may have been dropped\.$/)
+})
+
+// ---- cost of a send ----
+
+await test('a whole balance less the cost of a send can be sent, with a memo and from several coins', async () => {
+  const utxos = [0, 1, 2].map((vout) => ({ txid: FUNDING_TXID, vout, value: 100_000 }))
+  const node = esplora({ utxos })
+  const cost = await bitcoinAdapter(testnet4, { fetch: node.fetchFn }).sendCost(me)
+  // (11 + 3 x 68 + 62 + 91) vbytes x 2 sat
+  assert.equal(cost, 736n)
+  assert.equal(await send(node, 300_000n - cost, { memo: 'x'.repeat(80) }), 'broadcast-txid')
 })
