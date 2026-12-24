@@ -41,7 +41,7 @@ async function run(amounts: string[], ...arrives: number[]): Promise<{ sent: num
     chain: { family: 'evm', key, id: 1, name: key, nativeSymbol: 'ETH', rpcUrls: [], testnet: false },
     validateAddress: () => true,
     getBalances: (_, tokens) => Promise.resolve(tokens.map(() => 10n ** 12n)),
-    prepare: () => Promise.resolve(),
+    prepare: () => Promise.resolve(), sendCost: () => Promise.resolve(1n),
     send: () => Promise.resolve(`0x${String(++sent)}`),
     waitForConfirmation: () => Promise.resolve(true),
   })
