@@ -199,38 +199,6 @@ export interface PipelineDeps {
   pollMs?: number
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-/** How often the balance is read again while it does not yet show what just arrived. */
-const ARRIVAL_READS = 12
-
-/**
- * How much of what the leg before delivered may be missing from the balance: a thousandth, for tokens whose
- * balance is rounded. A tenth when the balance can rightly be lower: the delivered amount is only an
- * estimate, or an earlier try of this leg came back less its fees or used gas in the same coin.
- */
-const missingShare = (previous: PipelineLeg, leg: PipelineLeg) => (previous.receivedIsEstimate || leg.transferId ? 10n : 1000n)
-
-/**
- * What a later leg forwards: all that the leg before delivered. A node can still show the balance from before
- * the arrival; sending only that would leave the rest behind on a run that says "done". So the balance is
- * read again for a while, and then the leg stops.
- */
-async function deliveredBy(previous: PipelineLeg, leg: PipelineLeg, balanceNow: () => Promise<bigint>, deps: { pollMs?: number; say: (message: string) => void }): Promise<bigint> {
-  const received = BigInt(previous.received ?? '0')
-  const least = received - received / missingShare(previous, leg)
-  for (let reads = 1; ; reads++) {
-    const balance = await balanceNow()
-    if (balance >= least) return min(received, balance)
-    if (reads > ARRIVAL_READS) {
-      const amountOf = (n: bigint) => `${formatUnits(n, leg.from.decimals)} ${leg.from.symbol}`
-      throw new Error(`The leg before delivered ${amountOf(received)}, but the wallet shows only ${amountOf(balance)} on ${leg.from.chainKey}. Nothing was sent. Resume once all of it shows, or start a new transfer from there.`)
-    }
-    if (reads === 1) deps.say('Waiting until the balance shows what arrived')
-    await sleep(deps.pollMs ?? 10_000)
-  }
-}
-
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const failNoSigner = (wallet: string): never => {
   throw new Error(`This leg is signed by the wallet "${wallet}", which is not available to this run`)
@@ -261,6 +229,38 @@ async function pickUp(id: string, store: Store, depsFor: (provider: string) => T
   if (t.state === 'done') return t
   if (nothingLeftWallet(t)) return undefined
   throw new Error(whyStopped(t))
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** How often the balance is read again while it does not yet show what just arrived. */
+const ARRIVAL_READS = 12
+
+/**
+ * How much of what the leg before delivered may be missing from the balance: a thousandth, for tokens whose
+ * balance is rounded. A tenth when the balance can rightly be lower: the delivered amount is only an
+ * estimate, or an earlier try of this leg came back less its fees or used gas in the same coin.
+ */
+const missingShare = (previous: PipelineLeg, leg: PipelineLeg) => (previous.receivedIsEstimate || leg.transferId ? 10n : 1000n)
+
+/**
+ * What a later leg forwards: all that the leg before delivered. A node can still show the balance from before
+ * the arrival; sending only that would leave the rest behind on a run that says "done". So the balance is
+ * read again for a while, and then the leg stops.
+ */
+async function deliveredBy(previous: PipelineLeg, leg: PipelineLeg, balanceNow: () => Promise<bigint>, deps: { pollMs?: number; say: (message: string) => void }): Promise<bigint> {
+  const received = BigInt(previous.received ?? '0')
+  const least = received - received / missingShare(previous, leg)
+  for (let reads = 1; ; reads++) {
+    const balance = await balanceNow()
+    if (balance >= least) return min(received, balance)
+    if (reads > ARRIVAL_READS) {
+      const amountOf = (n: bigint) => `${formatUnits(n, leg.from.decimals)} ${leg.from.symbol}`
+      throw new Error(`The leg before delivered ${amountOf(received)}, but the wallet shows only ${amountOf(balance)} on ${leg.from.chainKey}. Nothing was sent. Resume once all of it shows, or start a new transfer from there.`)
+    }
+    if (reads === 1) deps.say('Waiting until the balance shows what arrived')
+    await sleep(deps.pollMs ?? 10_000)
+  }
 }
 
 async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Promise<void> {
