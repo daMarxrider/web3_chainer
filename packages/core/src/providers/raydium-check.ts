@@ -200,7 +200,11 @@ function checkControl({ own, before, after }: Change, terms: SwapTerms): void {
 
 function checkTokens(change: Change, terms: SwapTerms): void {
   const { own, before, after } = change
-  if (!after) return
+  if (!after) {
+    // Only SOL may arrive without a token account; it is counted in checkSol.
+    if (own === terms.accounts[terms.accounts.length - 1] && !terms.getsSol) refuse(`the test run leaves no account ${own.address} that holds what was bought`)
+    return
+  }
   const units = (state?: AccountState) => (isTokenAccount(state) ? tokenAccount(state).amount : 0n)
   const gained = units(after) - units(before)
   const paid = own === terms.accounts[0] ? terms.amount : 0n
