@@ -179,6 +179,12 @@ describe('reading commands', { concurrency: 4 }, () => {
     assert.match((await chainer(await home(t), world, ['quote', '1', 'USDC', 'arb', 'bas', '--testnet'])).out, /^1 USDC on Arbitrum Sepolia -> USDC on Base Sepolia/)
   })
 
+  test('with --testnet a route to Solana is searched for instead of refused', async (t) => {
+    // The fake world has no route to Solana Devnet; before the search came "Solana has no test network here".
+    const world = standardWorld({ balances: {} })
+    assert.equal(lastError((await chainer(await home(t), world, ['quote', '1', 'USDC', 'bas', 'sol', '--testnet'])).err), 'Error: No route found, also not through other chains.')
+  })
+
   test('with --testnet a chain without a test network is refused with what to do instead', async (t) => {
     assert.equal(lastError((await chainer(await home(t), standardWorld(), ['quote', '1', 'LTC', 'ltc', 'bas', '--testnet'])).err), 'Error: Litecoin has no test network here, so this route cannot be tested with test funds. Use --dry-run to check it without sending.')
   })
