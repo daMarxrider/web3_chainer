@@ -126,11 +126,11 @@ await test('About shows the guide again from its first step', options, async (t)
   assert.equal(await page.evaluate('document.querySelector(".guide-count").textContent'), '1 of 6')
 })
 
-await test('on a phone the step about the other screens marks More, where they are', options, async (t) => {
+await test('on a phone the step about the other screens marks Move, where they are', options, async (t) => {
   const page = await mainWindow(t, 'pending', true)
   await next(page)
   await next(page)
-  assert.deepEqual([await page.evaluate(GUIDE_TITLE), await page.evaluate(MARKED)], ['More than one transfer', 'More'])
+  assert.deepEqual([await page.evaluate(GUIDE_TITLE), await page.evaluate(MARKED)], ['More than one transfer', 'Move'])
 })
 
 await test('on a phone the guide docks to the edge away from the control it marks', options, async (t) => {

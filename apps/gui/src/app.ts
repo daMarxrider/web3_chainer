@@ -1,4 +1,4 @@
-import { append, h, closeDialog, ownPop, replace, showDialog } from './dom.ts'
+import { append, h, ownPop, replace } from './dom.ts'
 import { engine } from './engine.ts'
 import { showGuideIfDue } from './guide.ts'
 import { icon, type icons } from './icons.ts'
@@ -6,6 +6,7 @@ import { prefs, savePrefs } from './prefs.ts'
 import { addressBookScreen } from './screens/addressbook.ts'
 import { balancesScreen } from './screens/balances.ts'
 import { historyScreen } from './screens/history.ts'
+import { hubScreen, type HubItem } from './screens/hub.ts'
 import { plansScreen } from './screens/plans.ts'
 import { savedScreen } from './screens/saved.ts'
 import { schedulesScreen } from './screens/schedules.ts'
@@ -32,15 +33,31 @@ const SCREENS: Screen[] = [
   { id: 'saved', label: 'Saved routes', icon: 'saved', render: savedScreen },
   { id: 'schedules', label: 'Schedules', icon: 'clock', render: schedulesScreen },
   { id: 'book', label: 'Address book', icon: 'book', render: addressBookScreen },
-  { id: 'history', label: 'History', icon: 'history', render: historyScreen },
+  { id: 'history', label: 'Activity', icon: 'history', render: historyScreen },
   { id: 'settings', label: 'Settings', icon: 'settings', render: settingsScreen },
   { id: 'about', label: 'About', icon: 'info', render: aboutScreen },
 ]
 
 let showing = 'balances'
 
-/** On a phone these three sit in the tab strip; every other screen and Lock are under More. */
-const TABS = new Set(['balances', 'transfer', 'history'])
+/** Phone tabs that lead to several screens. The other two tabs, Balances and Activity, are screens themselves. */
+const HUBS: Record<string, { label: string; icon: keyof typeof icons; screens: string[] }> = {
+  move: { label: 'Move', icon: 'transfer', screens: ['transfer', 'sweep', 'plans', 'saved', 'schedules'] },
+  manage: { label: 'Settings', icon: 'settings', screens: ['book', 'settings', 'about'] },
+}
+/** What a hub says about a screen, where that differs from the screen's own label or needs a line more. */
+const HUB_TEXT: Record<string, { label?: string; note: string }> = {
+  transfer: { label: 'Transfer or swap', note: 'One token, to any chain' },
+  sweep: { note: 'Everything on a chain at once' },
+  plans: { note: 'Several steps in a row' },
+  saved: { note: 'Run a transfer again' },
+  schedules: { note: 'Run a route at set times' },
+  settings: { label: 'Preferences', note: 'Theme, slippage, limits, RPC' },
+}
+const isTab = (id: string) => id === 'balances' || id === 'history'
+/** The tab a screen belongs to on a phone. */
+const tabOf = (id: string) => Object.keys(HUBS).find((hub) => HUBS[hub]!.screens.includes(id)) ?? id
+const isScreen = (id: string | undefined): id is string => id !== undefined && (id in HUBS || SCREENS.some((s) => s.id === id))
 
 /** The back button's listener of the open main window (Android's back button, or the browser's). */
 let onBack: ((e: PopStateEvent) => void) | undefined
@@ -52,18 +69,17 @@ export function mainWindow(root: HTMLElement, onLock: () => void): void {
 
   const open = async (id: string) => {
     showing = id
-    for (const b of list.querySelectorAll<HTMLButtonElement>('button[data-id]')) b.toggleAttribute('aria-current', b.dataset.id === id)
-    moreTab.toggleAttribute('aria-current', !TABS.has(id))
+    for (const b of list.querySelectorAll<HTMLButtonElement>('button[data-id]')) b.toggleAttribute('aria-current', b.dataset.id === id || b.dataset.id === tabOf(id))
     // A fresh sheet per screen: a screen still loading when another is opened finishes into its own,
     // detached sheet and cannot replace the newer screen.
     const fresh = h('main', { class: 'sheet', id: 'sheet', tabindex: '-1' })
     sheet.replaceWith(fresh)
     sheet = fresh
-    const screen = SCREENS.find((s) => s.id === id)!
     sheet.dataset.screen = id
     const mine = sheet
     try {
-      await screen.render(mine)
+      if (id in HUBS) openHub(mine, id)
+      else await SCREENS.find((s) => s.id === id)!.render(mine)
     } catch (err) {
       replace(mine, h('p', { class: 'form-error', role: 'alert' }, (err as Error).message))
     }
@@ -89,43 +105,28 @@ export function mainWindow(root: HTMLElement, onLock: () => void): void {
     const dialogs = [...root.querySelectorAll<HTMLDialogElement>('dialog[open]')]
     if (dialogs.length > 0) return dialogs.at(-1)!.close()
     const id = (e.state as { screen?: string } | null)?.screen
-    void open(SCREENS.some((s) => s.id === id) ? id! : 'balances')
+    void open(isScreen(id) ? id : 'balances')
   }
   addEventListener('popstate', onBack)
   history.replaceState({ screen: showing }, '')
 
-  /** Phone: the screens that are not tabs, and Lock, in a sheet that rises from the bottom. */
-  const openMore = () => {
-    const pick = (fn: () => void) => async () => {
-      await closeDialog(dlg)
-      fn()
-    }
-    const item = (label: string, ic: keyof typeof icons, current: boolean, fn: () => void) =>
-      h('button', { class: 'more-item', type: 'button', 'aria-current': current ? 'page' : undefined, onClick: pick(fn) }, icon(ic), h('span', {}, label))
-    const dlg = h(
-      'dialog',
-      { class: 'window dialog more-sheet', 'aria-labelledby': 'more-title' },
-      h('header', { class: 'titlebar' }, h('span', { class: 'title', id: 'more-title' }, 'More')),
-      h(
-        'nav',
-        { class: 'more-list', 'aria-label': 'More screens' },
-        SCREENS.filter((s) => !TABS.has(s.id)).map((s) => item(s.label, s.icon, s.id === showing, () => void go(s.id))),
-        item('Lock', 'lock', false, lock),
-      ),
-    )
-    dlg.addEventListener('close', () => dlg.remove())
-    // A tap on the dimmed backdrop lands on the dialog element itself.
-    dlg.addEventListener('click', (e) => e.target === dlg && dlg.close())
-    root.append(dlg)
-    showDialog(dlg)
-    dlg.querySelector<HTMLElement>('[aria-current]')?.focus()
+  /** Phone: the screens behind a tab, and Lock with the settings. */
+  const openHub = (into: HTMLElement, id: string) => {
+    const hub = HUBS[id]!
+    const items: HubItem[] = SCREENS.filter((x) => hub.screens.includes(x.id)).map((x) => ({ label: x.label, icon: x.icon, ...HUB_TEXT[x.id], open: () => void go(x.id) }))
+    if (id === 'manage') return hubScreen(into, hub.label, [{ items: [...items, { label: 'Lock wallet', icon: 'lock', open: lock }] }])
+    hubScreen(into, hub.label, [{ items: items.slice(0, 3) }, { title: 'Prepared', items: items.slice(3) }])
   }
 
+  const entry = (id: string, label: string, ic: keyof typeof icons, where: string) =>
+    append(list, [h('button', { class: `sheet-item ${where}`, type: 'button', dataset: { id }, onClick: () => void go(id) }, icon(ic), h('span', {}, label))])
   for (const s of SCREENS) {
-    append(list, [h('button', { class: TABS.has(s.id) ? 'sheet-item' : 'sheet-item in-more', type: 'button', dataset: { id: s.id }, onClick: () => void go(s.id) }, icon(s.icon), h('span', {}, s.label))])
+    // Between Balances and Activity, so the tab strip reads in order.
+    if (s.id === 'transfer') entry('move', HUBS.move!.label, HUBS.move!.icon, 'tab-only')
+    entry(s.id, s.label, s.icon, isTab(s.id) ? '' : 'list-only')
   }
-  const moreTab = h('button', { class: 'sheet-item more-tab', type: 'button', 'aria-haspopup': 'dialog', onClick: openMore }, icon('more'), h('span', {}, 'More'))
-  append(list, [moreTab, h('button', { class: 'sheet-item lock in-more', type: 'button', onClick: lock }, icon('lock'), h('span', {}, 'Lock'))])
+  entry('manage', HUBS.manage!.label, HUBS.manage!.icon, 'tab-only')
+  append(list, [h('button', { class: 'sheet-item lock list-only', type: 'button', onClick: lock }, icon('lock'), h('span', {}, 'Lock'))])
 
   const lamp = h('span', { class: 'lamp', dataset: { state: currentJob().state }, 'aria-hidden': 'true' })
   const jobText = h('span', { class: 'job-text' }, currentJob().text)

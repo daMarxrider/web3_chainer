@@ -20,7 +20,7 @@ export async function showJobs(sheet: HTMLElement, title: string, chainName: (ke
   const log = h('ol', { class: 'log', 'aria-live': 'polite' })
   const sections = h('div', { class: 'job-sections' })
   const outcome = h('div', { class: 'outcome' })
-  replace(sheet, h('h1', { class: 'sheet-title' }, title), h('p', { class: 'hint' }, 'The run continues while the app stays open. If it is interrupted, it is saved and you can resume it from the History or Transfer screen.'), sections, h('h2', {}, 'Log'), log, outcome)
+  replace(sheet, h('h1', { class: 'sheet-title' }, title), h('p', { class: 'hint' }, 'The run continues while the app stays open. If it is interrupted, it is saved and you can resume it from the Activity or Transfer screen.'), sections, h('h2', {}, 'Log'), log, outcome)
 
   let failures = 0
   for (const [n, item] of items.entries()) {
@@ -66,7 +66,7 @@ export async function showJobs(sheet: HTMLElement, title: string, chainName: (ke
       } else {
         failures++
         const bad = done.legs.findIndex((l) => l.state === 'failed')
-        replace(result, h('p', { class: 'banner err' }, icon('warn'), ` Stopped at leg ${bad + 1}.${bad > 0 ? ' Earlier legs are complete and their funds are in your wallet.' : ''} Resume it from History once the cause is fixed.`))
+        replace(result, h('p', { class: 'banner err' }, icon('warn'), ` Stopped at leg ${bad + 1}.${bad > 0 ? ' Earlier legs are complete and their funds are in your wallet.' : ''} Resume it from Activity once the cause is fixed.`))
       }
     } catch (err) {
       failures++

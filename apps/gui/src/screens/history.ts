@@ -9,7 +9,7 @@ export async function historyScreen(sheet: HTMLElement): Promise<void> {
   const runs = await engine.history()
   const box = h('div', { class: 'table-wrap' })
   if (runs.length === 0) {
-    replace(sheet, h('h1', { class: 'sheet-title' }, 'History'), h('p', { class: 'empty' }, `No transfers yet on ${engine.testMode ? 'test' : 'real'} networks.`))
+    replace(sheet, h('h1', { class: 'sheet-title' }, 'Activity'), h('p', { class: 'empty' }, `No transfers yet on ${engine.testMode ? 'test' : 'real'} networks.`))
     return
   }
   replace(
@@ -32,5 +32,5 @@ export async function historyScreen(sheet: HTMLElement): Promise<void> {
       ),
     ),
   )
-  replace(sheet, h('h1', { class: 'sheet-title' }, 'History'), box)
+  replace(sheet, h('h1', { class: 'sheet-title' }, 'Activity'), box)
 }

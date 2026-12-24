@@ -296,7 +296,7 @@ Rule for later milestones: before a route source, daemon or library is integrate
 **GUI:**
 
 - First launch: theme picker (Modern default; Retro, Smoked glass and Night glass), then wallet setup.
-- Screens: Balances, Transfer (form -> ranked routes -> confirm -> live progress), Bridge Wallet (token table with checkboxes and "select all"), Pipeline builder, Saved routes, Schedules, Address book, History, Settings.
+- Screens: Balances, Transfer (form -> ranked routes -> confirm -> live progress), Bridge Wallet (token table with checkboxes and "select all"), Pipeline builder, Saved routes, Schedules, Address book, Activity (called History until 24 Dec 2026), Settings. On a phone four tabs: Balances, Move, Activity, Settings (#80, the owner's choice).
 - The README carries step-by-step usage for CLI and GUI plus one screenshot per theme (`docs/screenshots/`); the screenshots are retaken whenever a change alters how the GUI looks.
 - Themes are CSS only: an original "Retro" stylesheet written for this project and a plain modern one; the choice is stored and changeable later.
 - Responsive layout so the same UI works on a phone.

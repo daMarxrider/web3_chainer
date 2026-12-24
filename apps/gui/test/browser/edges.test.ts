@@ -1,4 +1,4 @@
-// The GUI's remaining paths in headless Chromium against the fake network: History with runs,
+// The GUI's remaining paths in headless Chromium against the fake network: Activity with runs,
 // stop-over gas, failures inside runs, flagged tokens typed by hand, test-network saved routes and a failed start.
 import assert from 'node:assert/strict'
 import { after, describe, test } from 'node:test'
@@ -20,7 +20,7 @@ async function appAt(t: { after: (fn: () => Promise<void>) => void }, label: str
   await page.open({ ...(await setUpApp({ lastChain: 'arb', ...opts.prefs }, opts.settings)), ...opts.storage })
   await unlock(page)
   await page.click('.sheetlist button', label)
-  await page.waitFor(`document.querySelector(".sheetlist [aria-current]")?.textContent === ${JSON.stringify(label)} && document.querySelector("#sheet .sheet-title")`)
+  await page.waitFor(`document.querySelector(".sheetlist [aria-current]:not(.tab-only)")?.textContent === ${JSON.stringify(label)} && document.querySelector("#sheet .sheet-title")`)
   return page
 }
 const run = (id: string, state: 'done' | 'failed', extra: Record<string, unknown> = {}) => ({
@@ -42,16 +42,16 @@ const toLinkOnEthereum = async (page: Page) => {
 describe('remaining GUI paths', { concurrency: 6, skip: browserMissing }, () => {
   // ---- history ----
 
-  test('History lists runs with what arrived and offers Resume only for unfinished ones', async (t) => {
-    const page = await appAt(t, 'History', standardWorld(), { storage: { ...run('ok', 'done'), ...run('stuck', 'failed') } })
+  test('Activity lists runs with what arrived and offers Resume only for unfinished ones', async (t) => {
+    const page = await appAt(t, 'Activity', standardWorld(), { storage: { ...run('ok', 'done'), ...run('stuck', 'failed') } })
     await page.waitFor('document.querySelectorAll("#sheet table.data tbody tr").length === 2')
     // innerText, as shown: a stopped run's reason sits on its own line.
     const rows = await page.evaluate<string[]>('[...document.querySelectorAll("#sheet table.data tbody tr")].map((r) => r.querySelector("th").innerText + "|" + (r.querySelector("button")?.textContent ?? "-"))')
     assert.deepEqual(rows.sort(), ['100 USDC on Arbitrum to USDC on Base received 99.9 USDC|-', '100 USDC on Arbitrum to USDC on Base\nrpc down|Resume'].sort())
   })
 
-  test('a run resumed from History finishes', async (t) => {
-    const page = await appAt(t, 'History', standardWorld(), { storage: run('stuck', 'failed') })
+  test('a run resumed from Activity finishes', async (t) => {
+    const page = await appAt(t, 'Activity', standardWorld(), { storage: run('stuck', 'failed') })
     await page.waitFor('document.querySelector("#sheet table.data button")')
     await page.click('#sheet table.data button', 'Resume')
     await page.waitFor('document.querySelector(".job-result .banner.ok")', 30_000)
