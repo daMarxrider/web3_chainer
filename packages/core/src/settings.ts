@@ -77,7 +77,7 @@ export async function saveSettings(store: Store, settings: Settings): Promise<vo
   await store.set(KEY, JSON.stringify(settings, null, 2))
 }
 
-export function isAvoided(settings: Settings, token: Pick<Token, 'symbol' | 'chainKey' | 'address'>): boolean {
+export function isAvoided(settings: Pick<Settings, 'avoidTokens'>, token: Pick<Token, 'symbol' | 'chainKey' | 'address'>): boolean {
   const symbol = token.symbol.toLowerCase()
   const id = `${token.chainKey}:${token.address}`.toLowerCase()
   return settings.avoidTokens.some((entry) => {

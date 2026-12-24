@@ -75,6 +75,23 @@ export const BUILTIN_CHAINS: Chain[] = [
 
 const COIN_ADDRESS: Record<string, string> = { btc: 'bitcoin', ltc: 'litecoin', doge: 'dogecoin', dash: 'dash', bch: 'bitcoincash', btct: 'bitcoin' }
 
+/** Circle's USDC on Solana Devnet (developers.circle.com, "USDC contract addresses"). */
+export const SOLANA_DEVNET_USDC = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'
+
+/** Tokens of the built-in chains that are not Bitcoin-family coins; no route source lists any for them. */
+const BUILTIN_TOKENS: Record<string, Token[]> = {
+  sold: [
+    { chainKey: 'sold', address: '11111111111111111111111111111111', symbol: 'SOL', decimals: 9 },
+    { chainKey: 'sold', address: SOLANA_DEVNET_USDC, symbol: 'USDC', decimals: 6 },
+  ],
+}
+
+/** Every token the app itself knows on a built-in chain; empty for a chain that has to be looked up. */
+export function builtinTokens(chainKey: string): Token[] {
+  const coin = builtinNativeToken(chainKey)
+  return coin ? [coin] : (BUILTIN_TOKENS[chainKey] ?? [])
+}
+
 /** The native coin of a built-in Bitcoin-family chain, for chains no route source lists tokens for. */
 export function builtinNativeToken(chainKey: string): Token | undefined {
   const coin = UTXO_COINS[chainKey]

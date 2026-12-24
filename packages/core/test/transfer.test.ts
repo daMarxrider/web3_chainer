@@ -34,6 +34,7 @@ function adapter(opts: { fail?: 'prepare' | 'send'; confirmed?: boolean } = {}) 
       sent.push(action)
       return `0xtx${sent.length}`
     },
+    sendCost: () => Promise.resolve(1n),
     waitForConfirmation: async () => opts.confirmed ?? true,
   }
   return { a, sent }
