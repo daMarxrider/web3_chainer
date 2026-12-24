@@ -50,6 +50,7 @@ import {
   runPipeline,
   saveSettings,
   solanaAdapter,
+  testnetOf,
   thorchainProvider,
   unlock,
   type AccountRecord,
@@ -67,9 +68,6 @@ import {
 } from '@chainer/core'
 import { invoke } from '@tauri-apps/api/core'
 import { localStore, moveWebviewData, tauriStore } from './storage.ts'
-
-/** Test networks standing in for each main network in test mode (same table as the CLI). */
-const TESTNET_OF: Record<string, string> = { eth: 'eths', opt: 'opst', arb: 'arbs', bas: 'bast' }
 
 /** Liquid tokens tried as stop-overs when two chains have no direct connection. */
 const HUBS: [chain: string, token: string][] = [
@@ -181,7 +179,7 @@ class Engine {
     const chains = await this.chains()
     const chain = findChain(chains, query)
     if (!this.testMode || chain.testnet) return chain
-    const test = chains.find((c) => c.key === TESTNET_OF[chain.key])
+    const test = testnetOf(chain, chains)
     if (!test) throw new Error(`${chain.name} has no test network here, so it cannot be tested with test funds`)
     return test
   }

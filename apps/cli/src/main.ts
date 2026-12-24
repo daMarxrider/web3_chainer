@@ -75,6 +75,7 @@ import {
   runPipeline,
   saveSettings,
   solanaAdapter,
+  testnetOf,
   thorchainProvider,
   unlock,
   type AccountRecord,
@@ -257,8 +258,6 @@ function maxHops(): number {
 
 // ---- chains, tokens, providers ------------------------------------------
 
-/** Test network standing in for each main network in --testnet mode. */
-const TESTNET_OF: Record<string, string> = { eth: 'eths', opt: 'opst', arb: 'arbs', bas: 'bast' }
 /** Liquid tokens tried as stop-overs when two chains have no direct connection. */
 const HUBS: [chain: string, token: string][] = [
   ['eth', 'USDC'],
@@ -294,7 +293,7 @@ async function resolveChain(query: string): Promise<Chain> {
   const chains = await allChains()
   const chain = findChain(chains, query)
   if (!opts.testnet || chain.testnet) return chain
-  const testnet = chains.find((c) => c.key === TESTNET_OF[chain.key])
+  const testnet = testnetOf(chain, chains)
   if (!testnet) throw new Error(`${chain.name} has no test network here, so this route cannot be tested with test funds. Use --dry-run to check it without sending.`)
   return testnet
 }
