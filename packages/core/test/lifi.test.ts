@@ -343,14 +343,43 @@ test('a failed transfer is failed, with the substatus when there is no message',
   assert.deepEqual(result, { state: 'failed', detail: 'SLIPPAGE_EXCEEDED' })
 })
 
-test('an invalid transfer is failed', async () => {
+test('a transaction LI.FI cannot tie to the bridge is still pending: that says nothing about the money', async () => {
   const { result } = await statusOf({ status: 'INVALID' })
-  assert.equal(result.state, 'failed')
+  assert.deepEqual(result, { state: 'pending', detail: 'LI.FI cannot match the transaction to the bridge yet' })
 })
 
 test('a transfer the bridge refunded is failed, although LI.FI calls it done', async () => {
   const { result } = await statusOf({ status: 'DONE', substatus: 'REFUNDED' })
-  assert.deepEqual(result, { state: 'failed', detail: 'The bridge refunded the transfer to the sender' })
+  assert.deepEqual(result, { state: 'failed', detail: 'The bridge refunded the transfer to the sender', returned: false })
+})
+
+const refundOf = (chainId: number, address: string, status = 'DONE') => ({ status, substatus: 'REFUNDED', sending: { chainId: 42161, token: { address: '0xAAA' } }, receiving: { chainId, amount: '5', token: { address } } })
+
+await test('a refund counts as back in the wallet when the sent token came back on the source chain', async () => {
+  assert.equal((await statusOf(refundOf(42161, '0xaaa'))).result.returned, true)
+  assert.equal((await statusOf(refundOf(42161, '0xaaa', 'FAILED'))).result.returned, true)
+})
+
+await test('a refund on another chain or in another token does not count as back in the wallet', async () => {
+  assert.equal((await statusOf(refundOf(8453, '0xaaa'))).result.returned, false)
+  assert.equal((await statusOf(refundOf(42161, '0xbbb'))).result.returned, false)
+})
+
+const partial = (receiving: unknown) => statusOf({ status: 'DONE', substatus: 'PARTIAL', receiving }, { tool: 'across', fromChain: 42161, toChain: 8453, toToken: '0xUSDC' })
+
+await test('a transfer that delivered another token is failed and names what arrived, never as an amount of the requested token', async () => {
+  const { result } = await partial({ amount: '1500000000000000000', txHash: '0xdest', token: { symbol: 'hETH', address: '0xheth', decimals: 18 } })
+  assert.deepEqual(result, { state: 'failed', detail: 'Another token than the one asked for arrived at the recipient: 1.5 hETH (0xheth). The last swap of the route failed', destTxId: '0xdest' })
+})
+
+await test('a partial transfer without details says that the token is unknown', async () => {
+  const { result } = await partial(undefined)
+  assert.deepEqual([result.state, result.detail], ['failed', 'Another token than the one asked for arrived at the recipient: LI.FI does not say which one. The last swap of the route failed'])
+})
+
+await test('a transfer LI.FI calls partial although the requested token arrived is done', async () => {
+  const { result } = await partial({ amount: '7', token: { address: '0xusdc' } })
+  assert.deepEqual([result.state, result.receivedAmount], ['done', 7n])
 })
 
 test('a completed transfer reports the exact amount received and the destination transaction', async () => {

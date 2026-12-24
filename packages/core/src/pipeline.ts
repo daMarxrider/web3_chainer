@@ -2,7 +2,7 @@ import { geoAllowed } from './geo.ts'
 import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
 import { isNative } from './tokens.ts'
-import { executeQuote, getTransfer, trackTransfer, type TransferRecord } from './transfer.ts'
+import { executeQuote, pickUpTransfer, whyStopped, type TransferRecord } from './transfer.ts'
 import type { BridgeProvider, ChainAdapter, Prefer, Quote, QuoteRequest, Signer, Store, Token } from './types.ts'
 
 // ---- multi-hop route search ---------------------------------------------
@@ -250,24 +250,15 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
     return { store, provider, adapter, signer, adapterFor: deps.adapterFor, pollMs: deps.pollMs, id, onEvent: (_: TransferRecord, message: string) => say(message) }
   }
   const finish = async (t: TransferRecord) => {
-    if (t.state !== 'done') throw new Error(t.error ?? `The transfer ended as "${t.state}"`)
+    if (t.state !== 'done') throw new Error(whyStopped(t))
     leg.state = 'done'
     leg.received = t.receivedAmount ?? t.expectedAmount
     await save(store, record)
   }
 
   // Pick up a transfer that was already under way when the app last stopped.
-  if (leg.transferId) {
-    let t = await getTransfer(store, leg.transferId)
-    if (t?.state === 'submitted') t = await trackTransfer(t, transferDeps(t.provider))
-    if (t?.state === 'signing') {
-      throw new Error(`The app stopped while sending this leg, so it is unclear whether the transaction went out. Check the recent transactions of ${t.fromAddress}; it is not re-sent automatically.`)
-    }
-    if (t?.state === 'done') return finish(t)
-    // Still under way after tracking (a swap that settles later): funds already left, so it must never start again.
-    if (t?.state === 'submitted') throw new Error(`This leg's transfer is still under way (${t.txId ?? 'sent'}); resume again later. It is not sent a second time.`)
-    // created / failed: nothing left the wallet, so the leg starts again below.
-  }
+  const earlier = leg.transferId ? await pickUpTransfer(leg.transferId, store, transferDeps) : undefined
+  if (earlier) return finish(earlier)
 
   const fromAddress = leg.fromAddress ?? record.fromAddress
   const [balance] = await adapter.getBalances(fromAddress, [leg.from])

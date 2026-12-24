@@ -4,6 +4,7 @@ import { utxoKey } from '../derive.ts'
 import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
 import { waitUntilConfirmed } from './confirmation.ts'
 import { legacyUtxoAdapter } from './legacy-utxo.ts'
+import { signThenBroadcast } from './sending.ts'
 import { UTXO_COINS, type UtxoCoin } from './utxo-coins.ts'
 
 interface Utxo {
@@ -67,7 +68,7 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
 
   const ourScript = (address: string) => btc.OutScript.encode(parseAddress.decode(address))
 
-  return {
+  return signThenBroadcast(broadcast, {
     chain,
     validateAddress(address) {
       try {
@@ -86,7 +87,7 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
 
     async prepare() {},
 
-    async send(action, signer) {
+    async sign(action, signer) {
       const key = keys(signer)
       const own = ourScript(key.address)
 
@@ -126,7 +127,7 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
         }
         if (signed === 0) throw new Error('No input of this transaction belongs to the wallet; refusing to sign')
         tx.finalize()
-        return broadcast(tx.hex)
+        return tx.hex
       }
 
       if (action.kind !== 'utxo-send') throw new Error(`${chain.name} cannot run a "${action.kind}" action`)
@@ -158,7 +159,7 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
       if (change >= BigInt(coin.dust)) tx.addOutputAddress(key.address, change, network)
       tx.sign(key.privateKey)
       tx.finalize()
-      return broadcast(tx.hex)
+      return tx.hex
     },
 
     /** A send that spends every coin of the address and carries the longest memo. */
@@ -170,5 +171,5 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
     async waitForConfirmation(txId) {
       return waitUntilConfirmed(txId, async () => (await getJson<{ confirmed: boolean }>(`/tx/${txId}/status`)).confirmed)
     },
-  }
+  })
 }

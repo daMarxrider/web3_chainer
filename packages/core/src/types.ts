@@ -126,6 +126,11 @@ export interface TransferStatus {
   detail?: string
   receivedAmount?: bigint
   destTxId?: string
+  /**
+   * Set with "failed", and only when it is certain that the money is back in the sender's wallet in the
+   * coin that was sent. Without it a failed transfer is never started again.
+   */
+  returned?: boolean
 }
 
 export interface ProviderTraits {
@@ -183,7 +188,7 @@ export interface ChainAdapter {
   getBalances(address: string, tokens: Token[]): Promise<bigint[]>
   /** Anything needed before the main transaction (token approvals). */
   prepare(action: Action, signer: Signer, onEvent: (message: string) => void): Promise<void>
-  /** Signs and broadcasts; returns the transaction id. */
+  /** Signs and broadcasts; returns the transaction id. Throws a NotSentError only when it is certain that nothing went out. */
   send(action: Action, signer: Signer): Promise<string>
   /**
    * What one bridge or swap transaction from `address` costs at the current fee, in smallest units of the

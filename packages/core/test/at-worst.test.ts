@@ -20,6 +20,7 @@ async function runLeg(provider: BridgeProvider, planned?: PipelineLeg['planned']
     validateAddress: () => true,
     getBalances: (_, tokens) => Promise.resolve(tokens.map(() => 9_000_000n)),
     prepare: () => Promise.resolve(),
+    sendCost: () => Promise.resolve(1n),
     send: (action) => {
       sent.push(action)
       return Promise.resolve('0xtx')

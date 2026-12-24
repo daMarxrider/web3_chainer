@@ -1,3 +1,4 @@
+import { NotSentError } from './errors.ts'
 import type { BridgeProvider, ChainAdapter, Quote, RunContext, Signer, Store, Token, TransferStatus } from './types.ts'
 
 /**
@@ -7,6 +8,7 @@ import type { BridgeProvider, ChainAdapter, Quote, RunContext, Signer, Store, To
  * created -> signing -> submitted -> done | failed
  * "signing" without a txId means the app stopped while broadcasting: the transaction may or
  * may not have gone out, so it is never re-sent automatically.
+ * "failed" alone does not say where the money is: see nothingLeftWallet.
  */
 export interface TransferRecord {
   id: string
@@ -26,6 +28,8 @@ export interface TransferRecord {
   destTxId?: string
   receivedAmount?: string
   error?: string
+  /** "failed" only: the money is known to be back in the wallet (the transaction reverted, or the bridge refunded it). */
+  returned?: boolean
   /** What a self-driving provider saved so it can resume (see RunContext). */
   providerState?: Record<string, unknown>
 }
@@ -39,6 +43,13 @@ export async function getTransfer(store: Store, id: string): Promise<TransferRec
   const raw = await store.get(`${PREFIX}${id}.json`)
   return raw ? (JSON.parse(raw) as TransferRecord) : null
 }
+
+/**
+ * Whether the money is known to be in the wallet, so the transfer may be started again: nothing was
+ * ever sent, or it came back. A record with a transaction id but without `returned` (also one written
+ * by an older version of the app) counts as "may have left".
+ */
+export const nothingLeftWallet = (record: TransferRecord): boolean => record.state === 'created' || (record.state === 'failed' && (!record.txId || record.returned === true))
 
 export async function listTransfers(store: Store): Promise<TransferRecord[]> {
   const keys = await store.keys(PREFIX)
@@ -85,7 +96,10 @@ async function finishRun(record: TransferRecord, status: TransferStatus, store: 
   record.state = status.state === 'pending' ? 'submitted' : status.state
   record.destTxId = status.destTxId
   record.receivedAmount = status.receivedAmount?.toString()
-  if (status.state === 'failed') record.error = status.detail ?? 'The swap failed'
+  if (status.state === 'failed') {
+    record.error = status.detail ?? 'The swap failed'
+    record.returned = status.returned
+  }
   await save(store, record)
   return record
 }
@@ -135,8 +149,9 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
     }
   } catch (err) {
     // A failure before signing means nothing moved. A failure while sending is ambiguous
-    // (the node may have accepted it before the error), so the record stays "signing".
-    if (record.state !== 'signing') record.state = 'failed'
+    // (the node may have accepted it before the error), so the record stays "signing", unless
+    // the adapter is certain that the transaction did not go out.
+    if (record.state !== 'signing' || err instanceof NotSentError) record.state = 'failed'
     record.error = (err as Error).message
     await save(store, record)
     throw err
@@ -164,6 +179,7 @@ export async function trackTransfer(record: TransferRecord, deps: TransferDeps):
   if (!(await adapter.waitForConfirmation(record.txId))) {
     record.state = 'failed'
     record.error = 'The transaction reverted on the source chain; the funds did not leave the wallet'
+    record.returned = true
     await save(store, record)
     return record
   }
@@ -181,8 +197,44 @@ export async function trackTransfer(record: TransferRecord, deps: TransferDeps):
     record.state = status.state
     record.destTxId = status.destTxId
     record.receivedAmount = status.receivedAmount?.toString()
-    if (status.state === 'failed') record.error = status.detail ?? 'The bridge reported a failure'
+    if (status.state === 'failed') {
+      record.error = status.detail ?? 'The bridge reported a failure'
+      record.returned = status.returned
+    }
     await save(store, record)
     return record
   }
+}
+
+/**
+ * Asks the bridge again about a transfer that had failed after the money left: a refund or a late
+ * delivery may have come in since. Never sends anything.
+ */
+const askAgain = (record: TransferRecord, deps: TransferDeps): Promise<TransferRecord> => trackTransfer({ ...record, state: 'submitted', error: undefined }, deps)
+
+/** Why a transfer did not end as done. When the money left and is not known to be back, it says so. */
+export function whyStopped(t: TransferRecord): string {
+  const reason = t.error ?? `The transfer ended as "${t.state}"`
+  if (t.state !== 'failed' || nothingLeftWallet(t)) return reason
+  return `${reason.replace(/\.$/, '')}. The money left the wallet (transaction ${String(t.txId)}) and is not known to be back in it, so this leg is not sent again. Resuming only asks the bridge again; to pay again, start a new transfer.`
+}
+
+/**
+ * Picks up the transfer an earlier run started for a leg. Returns it when it has arrived, nothing when the
+ * money is in the wallet and the leg may start again, and throws when neither is certain.
+ */
+export async function pickUpTransfer(id: string, store: Store, depsFor: (provider: string) => TransferDeps): Promise<TransferRecord | undefined> {
+  let t = await getTransfer(store, id)
+  if (!t || nothingLeftWallet(t)) return undefined
+  if (t.state === 'submitted') t = await trackTransfer(t, depsFor(t.provider))
+  else if (t.state === 'failed') t = await askAgain(t, depsFor(t.provider))
+  if (t.state === 'signing') {
+    const why = t.error ? ` (${t.error})` : ''
+    throw new Error(`The app stopped while sending this leg${why}, so it is unclear whether the transaction went out. Check the recent transactions of ${t.fromAddress}; it is not re-sent automatically.`)
+  }
+  // Still under way after tracking (a swap that settles later): funds already left, so it must never start again.
+  if (t.state === 'submitted') throw new Error(`This leg's transfer is still under way (${t.txId ?? 'sent'}); resume again later. It is not sent a second time.`)
+  if (t.state === 'done') return t
+  if (nothingLeftWallet(t)) return undefined
+  throw new Error(whyStopped(t))
 }

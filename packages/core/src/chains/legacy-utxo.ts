@@ -2,6 +2,7 @@ import { utxoKey } from '../derive.ts'
 import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
 import { waitUntilConfirmed } from './confirmation.ts'
 import { addressCodec, bytesToHex, dataScript, outputScript, signLegacyTx, type LegacyInput, type LegacyOutput } from './legacy-tx.ts'
+import { signThenBroadcast } from './sending.ts'
 import type { UtxoCoin } from './utxo-coins.ts'
 
 interface Coin {
@@ -124,7 +125,7 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
   const backend = backendFactory(call)
   const feeRate = async () => Math.max(coin.minFeeRate, (await backend.feeRate?.()) ?? 0)
 
-  return {
+  return signThenBroadcast((raw) => backend.broadcast(raw), {
     chain,
     validateAddress(address) {
       try {
@@ -148,7 +149,7 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
 
     async prepare() {},
 
-    async send(action, signer: Signer) {
+    async sign(action, signer: Signer) {
       if (action.kind === 'utxo-psbt') throw new Error(`${chain.name} cannot sign a PSBT from a route source; use a route that deposits to an address (THORChain, Maya)`)
       if (action.kind !== 'utxo-send') throw new Error(`${chain.name} cannot run a "${action.kind}" action`)
       if (!signer.seed) throw new Error(`This wallet has no ${chain.name} key: it was made from a single EVM private key`)
@@ -180,7 +181,7 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
       const change = have - action.amount - fee
       if (change >= coin.dust) outputs.push({ script: own, amount: change })
       const raw = signLegacyTx({ inputs, outputs, privateKey: key.privateKey, publicKey: key.publicKey, forkId })
-      return backend.broadcast(bytesToHex(raw))
+      return bytesToHex(raw)
     },
 
     async waitForConfirmation(txId) {
@@ -188,5 +189,5 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
       requireAllowed()
       return waitUntilConfirmed(txId, () => backend.confirmed(txId))
     },
-  }
+  })
 }
