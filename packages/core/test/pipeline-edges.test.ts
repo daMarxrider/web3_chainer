@@ -285,6 +285,13 @@ test('a leg pinned to a route that is no longer offered stops instead of taking 
   assert.deepEqual([result.legs[0]!.error, w.sends()], ['The route you chose (fake/old-bridge) is no longer offered for this leg, so nothing was sent. Choose a route again.', 0])
 })
 
+await test('when the source of the chosen route fails, the leg stops with the reason it gave', async () => {
+  const w = chainWorld({ [A.address]: 1_000_000n })
+  const cctp: BridgeProvider = { ...linksProvider({}).p, name: 'cctp', getQuotes: () => Promise.reject(new Error('the gas cost is unknown')) }
+  const result = await runPipeline(oneLeg({ pin: 'cctp/cctp-fast' }), deps([linksProvider({ 'AAA>ZZZ': 1 }).p, cctp], w.adapter))
+  assert.deepEqual([result.legs[0]?.error, w.sends()], ['The route you chose (cctp/cctp-fast) is no longer offered for this leg (cctp: the gas cost is unknown), so nothing was sent. Choose a route again.', 0])
+})
+
 test('a leg pinned to a route that is still offered uses it', async () => {
   const w = chainWorld({ [A.address]: 1_000_000n })
   const result = await runPipeline(oneLeg({ pin: 'fake/AAA>ZZZ' }), deps([linksProvider({ 'AAA>ZZZ': 1 }).p], w.adapter))

@@ -123,6 +123,28 @@ function evmBurn(quote: Quote, from: CctpChain, destinationDomain: number, mint:
   }
 }
 
+/** The burned amount is what the wallet sends; these fees come out of it on the destination chain. */
+const feeLimit = (amount: bigint, fee: FeeEntry) => BigInt(fee.forwardFee.med) + protocolFee(amount, fee.minimumFee)
+
+/**
+ * What the burn costs on the source chain. On EVM chains the gas of the approval and the burn: about
+ * 250 000 used, 300 000 assumed, at the node's current price.
+ * Without it there is no quote: counted as $0, the route would look cheaper than it is and could win.
+ */
+async function burnGasUsd(chains: Chain[], chainKey: string, fetchFn: FetchFn): Promise<number> {
+  const chain = chains.find((c) => c.key === chainKey)
+  if (!chain) throw new Error(`Unknown chain "${chainKey}"`)
+  if (chain.family === 'solana') {
+    const burn = await solanaBurnUsd(chain, fetchFn)
+    // Test SOL has no price, and costs nothing.
+    if (burn === undefined && !chain.testnet) throw new Error(`the cost of the transfer on ${chain.name} is unknown, so there is no quote`)
+    return burn ?? 0
+  }
+  const { usd, why } = await estimateGasUsd(chain, fetchFn, 300_000n)
+  if (usd === undefined) throw new Error(`the gas cost on ${chain.name} is unknown, so there is no quote: ${why}`)
+  return usd
+}
+
 export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider {
   const find = (chainKey: string) => {
     const chain = chains.find((c) => c.key === chainKey)
@@ -134,8 +156,6 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
     return chain
   }
   const recipientOnSolana = (request: QuoteRequest, to: CctpChain) => solanaRecipient(chainOf(request.to.chainKey), fetchFn, request.toAddress, to.usdc)
-
-  const sourceCostUsd = (chain: Chain) => (chain.family === 'solana' ? solanaBurnUsd(chain, fetchFn) : estimateGasUsd(chain, fetchFn, 300_000n))
 
   /** Circle's fees for a transfer. A Solana wallet that never held USDC has no account for it; Circle makes one (`setup`) for a higher fee. */
   const feesFor = async (request: QuoteRequest, from: CctpChain, to: CctpChain) => {
@@ -167,21 +187,17 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
       if (!from || !to || from.id === to.id || from.testnet !== to.testnet) return []
       if (!isUsdc(from, request.from.address) || !isUsdc(to, request.to.address)) return []
 
-      // Approval plus burn on the source chain: about 250 000 gas used, 300 000 assumed, at the node's current price.
-      const sourceChain = chains.find((c) => c.key === request.from.chainKey)
-      const gasUsd = (sourceChain && (await sourceCostUsd(sourceChain))) || 0
       const { fees, setup } = await feesFor(request, from, to)
 
-      const quotes: Quote[] = []
-      for (const fee of fees) {
-        if (fee.finalityThreshold !== FAST && fee.finalityThreshold !== STANDARD) continue
-        // The burned amount is what the wallet sends; the fees come out of it on the destination chain.
-        const maxFee = BigInt(fee.forwardFee.med) + protocolFee(request.amount, fee.minimumFee)
-        if (request.amount <= maxFee) continue
+      const usable = fees.filter((f) => (f.finalityThreshold === FAST || f.finalityThreshold === STANDARD) && request.amount > feeLimit(request.amount, f))
+      if (usable.length === 0) return []
+      const gasUsd = await burnGasUsd(chains, request.from.chainKey, fetchFn)
+      return usable.map((fee) => {
+        const maxFee = feeLimit(request.amount, fee)
         const worstFee = BigInt(fee.forwardFee.high) + protocolFee(request.amount, fee.minimumFee)
         const received = request.amount - maxFee
         const fast = fee.finalityThreshold === FAST
-        quotes.push({
+        return {
           provider: 'cctp',
           tool: fast ? 'cctp-fast' : 'cctp-standard',
           request,
@@ -196,9 +212,8 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
           viaSymbols: ['USDC'],
           raw: { fromId: from.id, toId: to.id, maxFee: maxFee.toString(), threshold: fee.finalityThreshold, setup },
           statusRef: { srcDomain: from.domain, testnet: from.testnet ? 1 : 0, expected: received.toString() },
-        })
-      }
-      return quotes
+        }
+      })
     },
 
     async buildActions(quote: Quote): Promise<Action[]> {

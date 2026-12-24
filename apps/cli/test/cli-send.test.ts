@@ -10,7 +10,7 @@ import { chainer, DIAMOND, FRIEND, home, lastError, ME, standardWorld, TOKENS, Z
 const send100 = ['send', '100', 'USDC', 'arb', 'bas']
 const runIdOf = (out: string) => /^Run ([0-9a-f]{8})$/m.exec(out)?.[1]
 
-describe('sending and following runs', { concurrency: true }, () => {
+describe('sending and following runs', { concurrency: 4 }, () => {
   // ---- send ----
 
   test('a dry run shows the route and recipient and sends nothing', async (t) => {

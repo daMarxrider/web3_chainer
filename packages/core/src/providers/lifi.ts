@@ -1,4 +1,4 @@
-import { builtinTokens, UTXO_COINS } from '../chains/utxo-coins.ts'
+import { BUILTIN_CHAINS, builtinTokens, UTXO_COINS } from '../chains/utxo-coins.ts'
 import { fetchJson } from '../http.ts'
 import { defaultRpcUrls } from '../rpc.ts'
 import type { Settings } from '../settings.ts'
@@ -89,6 +89,13 @@ export async function lifiChains(fetchFn: FetchFn): Promise<Chain[]> {
       },
     ]
   })
+}
+
+/** Every chain of the app: LI.FI's and the built-in ones, with the user's own RPC node (setting `rpc`) in place of the default endpoints. */
+export async function appChains(fetchFn: FetchFn, ownRpc: Record<string, string>): Promise<Chain[]> {
+  const found = await lifiChains(fetchFn)
+  const all = [...found, ...BUILTIN_CHAINS.filter((t) => !found.some((c) => c.key === t.key))]
+  return all.map((c) => (ownRpc[c.key] ? { ...c, rpcUrls: [ownRpc[c.key]] } : c))
 }
 
 /** Looks a token up by symbol or contract address. */

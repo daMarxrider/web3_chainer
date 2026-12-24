@@ -9,7 +9,7 @@ import { solanaBurnInstruction } from '../src/providers/cctp-solana.ts'
 
 // ---- fixtures ----
 
-const base: Chain = { family: 'evm', key: 'bas', id: 8453, name: 'Base', nativeSymbol: 'ETH', rpcUrls: [], testnet: false }
+const base: Chain = { family: 'evm', key: 'bas', id: 8453, name: 'Base', nativeSymbol: 'ETH', nativePriceUsd: 1000, rpcUrls: ['https://base.node'], testnet: false }
 const solana: Chain = { family: 'solana', key: 'sol', id: 1151111081099710, name: 'Solana', nativeSymbol: 'SOL', nativePriceUsd: 100, rpcUrls: ['https://sol.node'], testnet: false }
 const MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 const BASE_USDC: Token = { chainKey: 'bas', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', symbol: 'USDC', decimals: 6 }
@@ -60,6 +60,7 @@ function services(world: World) {
   }
   const fetchFn: typeof fetch = (input, init) => {
     const url = input instanceof Request ? input.url : String(input)
+    if (url.startsWith('https://base.node')) return Promise.resolve(Response.json({ jsonrpc: '2.0', id: 1, result: '0x3b9aca00' }))
     if (!url.startsWith('https://sol.node')) {
       circle.push(url)
       const fees = url.includes('includeRecipientSetup=true') ? FEES_WITH_SETUP : FEES
@@ -189,6 +190,23 @@ await test('a quote from Solana counts the deposit for the message account and b
   const quote = only(await services({}).provider.getQuotes(fromSolana, 'cheapest'))
   // (1 514 100 + 10 000 lamports) at $100 per SOL
   assert.equal(quote.costUsd, 0.15241)
+})
+
+await test('without a price for SOL there is no quote from Solana, as its cost would count as $0', async () => {
+  const { nativePriceUsd: _, ...unpriced } = solana
+  await assert.rejects(cctpProvider(services({}).fetchFn, [base, unpriced]).getQuotes(fromSolana, 'cheapest'), /the cost of the transfer on Solana is unknown, so there is no quote/)
+})
+
+await test('test SOL has no price and costs nothing, so a transfer from Solana Devnet is still offered', async () => {
+  const devnet: Chain = { family: 'solana', key: 'sold', id: 1151111081099711, name: 'Solana Devnet', nativeSymbol: 'SOL', rpcUrls: ['https://sol.node'], testnet: true }
+  const baseSepolia: Chain = { ...base, key: 'bassep', id: 84532, testnet: true }
+  const request: QuoteRequest = {
+    ...fromSolana,
+    from: { chainKey: 'sold', address: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU', symbol: 'USDC', decimals: 6 },
+    to: { chainKey: 'bassep', address: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', symbol: 'USDC', decimals: 6 },
+  }
+  const quote = only(await cctpProvider(services({}).fetchFn, [baseSepolia, devnet]).getQuotes(request, 'cheapest'))
+  assert.equal(quote.costUsd, 0)
 })
 
 await test('a transfer from Solana is signed by the wallet, sent once and followed to the mint', async () => {

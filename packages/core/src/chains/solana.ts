@@ -48,6 +48,8 @@ export function solanaRpc(urls: string[], fetchFn: FetchFn) {
           body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
         })
         const body = (await res.json().catch(() => ({}))) as RpcReply<T>
+        // A host that turns the request away (PublicNode answers 403 to token account lookups) says nothing about the chain: ask the next one.
+        if (body.error && !res.ok) throw new Error(`${new URL(url).host} responded ${String(res.status)}: ${body.error.message}`)
         if (body.error) {
           // A reply from the chain (bad transaction, ...) is final; another endpoint would say the same.
           throw Object.assign(new Error(body.error.message), { final: true })
