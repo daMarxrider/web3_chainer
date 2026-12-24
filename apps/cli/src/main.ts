@@ -9,7 +9,7 @@ import {
   TokenIndex,
   addressSlot,
   bitcoinAdapter,
-  BUILTIN_CHAINS,
+  appChains,
   chainAddress,
   evmAdapter,
   findAccount,
@@ -22,7 +22,6 @@ import {
   geoKeys,
   geoNotices,
   geoStatement,
-  lifiChains,
   addAddress,
   afterRun,
   CalledOffError,
@@ -65,6 +64,9 @@ import {
   planSweep,
   sdkStatus,
   cctpProvider,
+  raydiumProvider,
+  DIRECT_SWAPS,
+  directSwapProviders,
   atomiqProvider,
   lifiToken,
   lifiTokens,
@@ -82,6 +84,7 @@ import {
   runPipeline,
   saveSettings,
   solanaAdapter,
+  testnetOf,
   thorchainProvider,
   unlock,
   type AccountRecord,
@@ -264,8 +267,6 @@ function maxHops(): number {
 
 // ---- chains, tokens, providers ------------------------------------------
 
-/** Test network standing in for each main network in --testnet mode. */
-const TESTNET_OF: Record<string, string> = { eth: 'eths', opt: 'opst', arb: 'arbs', bas: 'bast' }
 /** Liquid tokens tried as stop-overs when two chains have no direct connection. */
 const HUBS: [chain: string, token: string][] = [
   ['eth', 'USDC'],
@@ -280,7 +281,7 @@ const HUBS: [chain: string, token: string][] = [
 ]
 
 let chainList: Promise<Chain[]> | undefined
-const allChains = () => (chainList ??= lifiChains(fetchFn).then((found) => [...found, ...BUILTIN_CHAINS.filter((t) => !found.some((c) => c.key === t.key))]))
+const allChains = () => (chainList ??= appChains(fetchFn, settings.rpc))
 const adapterFor = (chain: Chain): ChainAdapter => {
   const o = { fetch: fetchFn, rpcUrl: settings.rpc[chain.key], blockcypher: settings.blockcypher }
   return chain.family === 'solana' ? solanaAdapter(chain, o) : chain.family === 'bitcoin' ? bitcoinAdapter(chain, o) : evmAdapter(chain, o)
@@ -301,7 +302,7 @@ async function resolveChain(query: string): Promise<Chain> {
   const chains = await allChains()
   const chain = findChain(chains, query)
   if (!opts.testnet || chain.testnet) return chain
-  const testnet = chains.find((c) => c.key === TESTNET_OF[chain.key])
+  const testnet = testnetOf(chain, chains)
   if (!testnet) throw new Error(`${chain.name} has no test network here, so this route cannot be tested with test funds. Use --dry-run to check it without sending.`)
   return testnet
 }
@@ -348,7 +349,7 @@ async function runDeps() {
   }
   // Atomiq needs its optional SDK packages; without them it is left out.
   const atomiq = await atomiqProvider(fetchFn, chains, { dir: dataDir(), testnet: !!opts.testnet })
-  const providers = [lifiProvider(fetchFn, chains, settings), cctpProvider(fetchFn, chains), thorchainProvider(fetchFn, chains), mayaProvider(fetchFn, chains), ...(atomiq ? [atomiq] : [])].filter((p) => !settings.disabledProviders.includes(p.name))
+  const providers = [lifiProvider(fetchFn, chains, settings), cctpProvider(fetchFn, chains), ...directSwapProviders(fetchFn, chains, settings), thorchainProvider(fetchFn, chains), mayaProvider(fetchFn, chains), raydiumProvider(fetchFn, chains, settings), ...(atomiq ? [atomiq] : [])].filter((p) => !settings.disabledProviders.includes(p.name))
   return { providers, adapterFor: (key: string) => adapterFor(byKey(key)), chainName: (key: string) => byKey(key).name }
 }
 
@@ -468,8 +469,9 @@ async function geoAcceptance(route: Route): Promise<string[] | undefined> {
 
 async function providersCommand(): Promise<void> {
   const sdks = await sdkStatus()
-  if (opts.json) return printJson({ builtIn: ['lifi', 'cctp', 'thorchain', 'maya'], optional: sdks })
-  out('Built in: lifi, cctp, thorchain, maya')
+  const builtIn = ['lifi', 'cctp', ...DIRECT_SWAPS.map((x) => x.name), 'thorchain', 'maya', 'raydium']
+  if (opts.json) return printJson({ builtIn, optional: sdks })
+  out(`Built in: ${builtIn.join(', ')}`)
   for (const s of sdks) {
     out(`${s.provider}: ${s.installed ? 'installed' : s.error ? `broken (${s.error})` : `not installed, ${s.gives} is not offered; ${isSea() ? 'the standalone binary cannot load it, run chainer from source for it (see the README)' : `add it with "npm install --no-save ${s.pkgs.join(' ')}"`}`}`)
   }
@@ -602,8 +604,8 @@ async function gasTopUpRoute(plan: Plan, sourceBalance: bigint, override?: strin
   const destNative = await lifiToken(fetchFn, toChain, toChain.nativeSymbol)
   const [have] = await adapterFor(toChain).getBalances(request.toAddress, [destNative])
   // Twice (by default) what one onward transaction costs at the destination's current gas price.
-  const estimatedGasUsd = setting.mode === 'multiplier' ? await estimateGasUsd(toChain, fetchFn) : undefined
-  const { topUp, why } = planGasTopUp(setting, { source: request.from, destination: request.to, destNative, destNativeBalance: have!, mainAmount: request.amount, sourceBalance, estimatedGasUsd })
+  const estimatedGas = setting.mode === 'multiplier' ? await estimateGasUsd(toChain, fetchFn) : undefined
+  const { topUp, why } = planGasTopUp(setting, { source: request.from, destination: request.to, destNative, destNativeBalance: have!, mainAmount: request.amount, sourceBalance, estimatedGas })
   if (!topUp) {
     if (why) out(`No gas top-up: ${why}.`)
     return undefined

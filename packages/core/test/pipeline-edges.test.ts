@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   defaultSettings,
   findPipelineRoutes,
+  getTransfer,
   newPipeline,
   rankRoutes,
   routeNetUsd,
@@ -172,6 +173,7 @@ function chainWorld(balances: Record<string, bigint>) {
     getBalances: async (_a, tokens) => tokens.map((t) => balances[t.address] ?? 0n),
     prepare: async () => {},
     send: async () => `0xtx${++sends}`,
+    sendCost: () => Promise.resolve(1n),
     waitForConfirmation: async () => true,
   }
   return { adapter, sends: () => sends }
@@ -285,10 +287,28 @@ test('a leg pinned to a route that is no longer offered stops instead of taking 
   assert.deepEqual([result.legs[0]!.error, w.sends()], ['The route you chose (fake/old-bridge) is no longer offered for this leg, so nothing was sent. Choose a route again.', 0])
 })
 
+await test('when the source of the chosen route fails, the leg stops with the reason it gave', async () => {
+  const w = chainWorld({ [A.address]: 1_000_000n })
+  const cctp: BridgeProvider = { ...linksProvider({}).p, name: 'cctp', getQuotes: () => Promise.reject(new Error('the gas cost is unknown')) }
+  const result = await runPipeline(oneLeg({ pin: 'cctp/cctp-fast' }), deps([linksProvider({ 'AAA>ZZZ': 1 }).p, cctp], w.adapter))
+  assert.deepEqual([result.legs[0]?.error, w.sends()], ['The route you chose (cctp/cctp-fast) is no longer offered for this leg (cctp: the gas cost is unknown), so nothing was sent. Choose a route again.', 0])
+})
+
 test('a leg pinned to a route that is still offered uses it', async () => {
   const w = chainWorld({ [A.address]: 1_000_000n })
   const result = await runPipeline(oneLeg({ pin: 'fake/AAA>ZZZ' }), deps([linksProvider({ 'AAA>ZZZ': 1 }).p], w.adapter))
   assert.equal(result.legs[0]!.via, 'fake/AAA>ZZZ')
+})
+
+await test('when the wait for a confirmation gives up, the transfer stays submitted and a resume follows it without sending again', async () => {
+  const w = chainWorld({ [A.address]: 1_000_000n })
+  const gaveUp = { ...w.adapter, waitForConfirmation: () => Promise.reject(new Error('its confirmation could not be checked')) }
+  const d = deps([linksProvider({ 'AAA>ZZZ': 1 }).p], gaveUp)
+  const stopped = await runPipeline(oneLeg(), d)
+  const transfer = await getTransfer(d.store, stopped.legs[0]?.transferId ?? '')
+  assert.deepEqual([stopped.state, stopped.legs[0]?.error, transfer?.state, w.sends()], ['failed', 'its confirmation could not be checked', 'submitted', 1])
+  const resumed = await runPipeline(stopped, { ...d, adapterFor: () => w.adapter })
+  assert.deepEqual([resumed.state, w.sends()], ['done', 1])
 })
 
 test('a leg whose transaction reverts stops with the reason from the chain', async () => {

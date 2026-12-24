@@ -1,5 +1,5 @@
 /** Small building blocks shared by the invariant and contract tests. */
-import type { Quote, QuoteRequest, Store, Token } from '../packages/core/src/index.ts'
+import type { FetchFn, Quote, QuoteRequest, Store, Token } from '../packages/core/src/index.ts'
 
 /** A Store kept in memory; `data` shows exactly what was written. */
 export interface MemoryStore extends Store {
@@ -25,6 +25,13 @@ export const urlOf = (input: RequestInfo | URL): URL => new URL(input instanceof
 
 /** The text a fetch call sent as its body; empty when it sent none. */
 export const bodyText = (init: RequestInit | undefined): string => (typeof init?.body === 'string' ? init.body : '')
+
+/** Chain fields for a chain whose gas can be priced: a node that `withGasNode` answers for, and a coin price. */
+export const PRICED_GAS = { rpcUrls: ['https://gas.node'], nativePriceUsd: 2000 }
+
+/** Answers gas price questions to `PRICED_GAS` nodes with 0.01 gwei; every other request goes to `fetchFn`. */
+export const withGasNode = (fetchFn: FetchFn): FetchFn => (input, init) =>
+  urlOf(input).host === 'gas.node' ? Promise.resolve(jsonResponse({ jsonrpc: '2.0', id: (JSON.parse(bodyText(init)) as { id: number }).id, result: '0x989680' })) : fetchFn(input, init)
 
 /** The value, or a failure that says what was expected to be there. */
 export function must<T>(value: T | undefined | null, what: string): T {
