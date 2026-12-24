@@ -201,6 +201,15 @@ const failNoSigner = (wallet: string): never => {
   throw new Error(`This leg is signed by the wallet "${wallet}", which is not available to this run`)
 }
 
+/** The quotes of the route the user chose, or all of them when none was chosen. Never switches to another route. */
+function onlyPinned(quotes: Quote[], pin: string | undefined, errors: string[]): Quote[] {
+  if (!pin) return quotes
+  const pinned = quotes.filter((q) => `${q.provider}/${q.tool}` === pin)
+  if (pinned.length > 0 || quotes.length === 0) return pinned
+  const why = errors.length > 0 ? ` (${errors.join('; ')})` : ''
+  throw new Error(`The route you chose (${pin}) is no longer offered for this leg${why}, so nothing was sent. Choose a route again.`)
+}
+
 async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Promise<void> {
   const { store, providers, settings } = deps
   const leg = record.legs[i]!
@@ -245,12 +254,7 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
     const request: QuoteRequest = { from: leg.from, to: leg.to, amount: a, fromAddress, toAddress: leg.toAddress, slippage: settings.slippage }
     const found = await findRoutes(request, providers, settings)
     // Bridges with geo restrictions are only used if the user confirmed their location for them.
-    let quotes = found.quotes.filter((q) => geoAllowed(q, record.geoAccepted))
-    if (leg.pin) {
-      const pinned = quotes.filter((q) => `${q.provider}/${q.tool}` === leg.pin)
-      if (pinned.length === 0 && quotes.length > 0) throw new Error(`The route you chose (${leg.pin}) is no longer offered for this leg, so nothing was sent. Choose a route again.`)
-      quotes = pinned
-    }
+    const quotes = onlyPinned(found.quotes.filter((q) => geoAllowed(q, record.geoAccepted)), leg.pin, found.errors)
     if (quotes.length === 0) {
       const skipped = found.quotes.length > 0
       throw new Error(skipped ? 'The only routes for this leg use bridges with geo restrictions that were not confirmed for this run' : `No route for this leg${found.errors.length ? `: ${found.errors.join('; ')}` : ''}`)

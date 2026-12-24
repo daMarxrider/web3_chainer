@@ -93,6 +93,21 @@ const burnAbi = [
 /** Protocol fee (basis points, may be fractional) of an amount, rounded up so maxFee always covers it. */
 const protocolFee = (amount: bigint, bps: number) => (amount * BigInt(Math.round(bps * 100)) + 999_999n) / 1_000_000n
 
+/** The burned amount is what the wallet sends; these fees come out of it on the destination chain. */
+const feeLimit = (amount: bigint, fee: FeeEntry) => BigInt(fee.forwardFee.med) + protocolFee(amount, fee.minimumFee)
+
+/**
+ * Gas of the approval and the burn: about 250 000 used, 300 000 assumed, at the node's current price.
+ * Without it there is no quote: counted as $0, the route would look cheaper than it is and could win.
+ */
+async function burnGasUsd(chains: Chain[], chainKey: string, fetchFn: FetchFn): Promise<number> {
+  const chain = chains.find((c) => c.key === chainKey)
+  if (!chain) throw new Error(`Unknown chain "${chainKey}"`)
+  const { usd, why } = await estimateGasUsd(chain, fetchFn, 300_000n)
+  if (usd === undefined) throw new Error(`the gas cost on ${chain.name} is unknown, so there is no quote: ${why}`)
+  return usd
+}
+
 export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider {
   const find = (chainKey: string) => {
     const chain = chains.find((c) => c.key === chainKey)
@@ -110,21 +125,17 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
       if (!same(request.from.address, from.usdc) || !same(request.to.address, to.usdc)) return []
 
       const host = from.testnet ? IRIS.testnet : IRIS.mainnet
-      // Approval plus burn on the source chain: about 250 000 gas used, 300 000 assumed, at the node's current price.
-      const sourceChain = chains.find((c) => c.key === request.from.chainKey)
-      const gasUsd = (sourceChain && (await estimateGasUsd(sourceChain, fetchFn, 300_000n))) || 0
       const fees = await fetchJson<FeeEntry[]>(fetchFn, `${host}/v2/burn/USDC/fees/${from.domain}/${to.domain}?forward=true`)
 
-      const quotes: Quote[] = []
-      for (const fee of fees) {
-        if (fee.finalityThreshold !== FAST && fee.finalityThreshold !== STANDARD) continue
-        // The burned amount is what the wallet sends; the fees come out of it on the destination chain.
-        const maxFee = BigInt(fee.forwardFee.med) + protocolFee(request.amount, fee.minimumFee)
-        if (request.amount <= maxFee) continue
+      const usable = fees.filter((f) => (f.finalityThreshold === FAST || f.finalityThreshold === STANDARD) && request.amount > feeLimit(request.amount, f))
+      if (usable.length === 0) return []
+      const gasUsd = await burnGasUsd(chains, request.from.chainKey, fetchFn)
+      return usable.map((fee) => {
+        const maxFee = feeLimit(request.amount, fee)
         const worstFee = BigInt(fee.forwardFee.high) + protocolFee(request.amount, fee.minimumFee)
         const received = request.amount - maxFee
         const fast = fee.finalityThreshold === FAST
-        quotes.push({
+        return {
           provider: 'cctp',
           tool: fast ? 'cctp-fast' : 'cctp-standard',
           request,
@@ -139,9 +150,8 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
           viaSymbols: ['USDC'],
           raw: { fromId: from.id, toId: to.id, maxFee: maxFee.toString(), threshold: fee.finalityThreshold },
           statusRef: { srcDomain: from.domain, testnet: from.testnet ? 1 : 0, expected: received.toString() },
-        })
-      }
-      return quotes
+        }
+      })
     },
 
     async buildActions(quote: Quote): Promise<Action[]> {
