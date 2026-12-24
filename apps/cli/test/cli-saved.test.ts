@@ -10,7 +10,7 @@ import type { World } from '../../../testing/fakenet/world.ts'
 const approvedAmount = (data: `0x${string}`) => (decodeFunctionData({ abi: erc20Abi, data }).args as readonly [string, bigint])[1]
 const saveNightly = (dir: string, world: World = standardWorld(), extra: string[] = []) => chainer(dir, world, ['route', 'save', 'nightly', '100', 'USDC', 'arb', 'bas', ...extra])
 
-describe('saved routes, sweeps, plans and schedules', { concurrency: true }, () => {
+describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => {
   // ---- saving routes ----
 
   test('a saved route keeps its tokens, amount and path', async (t) => {

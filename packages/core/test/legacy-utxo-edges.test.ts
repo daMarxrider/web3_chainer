@@ -5,6 +5,7 @@ import { mnemonicToSeedSync } from '@scure/bip39'
 import * as btc from '@scure/btc-signer'
 import { mnemonicToAccount } from 'viem/accounts'
 import { BUILTIN_CHAINS, bitcoinAdapter, chainAddress, legacyUtxoAdapter, UTXO_COINS, type Chain, type Signer } from '../src/index.ts'
+import { must } from '../../../testing/kit.ts'
 
 // ---- fixtures ----
 
@@ -249,8 +250,8 @@ test('an unconfirmed transaction is checked again every 30 seconds', async (t) =
   assert.deepEqual([await done, checks], [true, 3])
 })
 
-test('pinning: a node error while waiting counts as "not yet" and is retried', async (t) => {
-  // Guards today's degraded mode: a brief outage must not fail a transfer that is already sent.
+test('a node error while waiting is retried', async (t) => {
+  // A brief outage must not fail a transfer that is already sent.
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let checks = 0
   const n = nodeAt({ '/txs/abc?limit=1': () => (++checks === 1 ? new Response('down', { status: 503 }) : new Response(JSON.stringify({ confirmations: 1 }))) })
@@ -259,10 +260,46 @@ test('pinning: a node error while waiting counts as "not yet" and is retried', a
   assert.equal(await done, true)
 })
 
+await test('a source that keeps refusing is reported after 15 minutes with its reason', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const n = nodeAt({ '/txs/abc?limit=1': () => new Response('token required', { status: 401 }) })
+  const done = legacyUtxoAdapter(doge, must(UTXO_COINS.doge, 'Dogecoin'), { fetch: n.fetchFn, blockcypher: true }).waitForConfirmation('abc')
+  const reported = assert.rejects(done, /^Error: Transaction abc was sent, but its confirmation could not be checked for 15 minutes: The node responded 401 for \/txs\/abc: token required\. Resume later/)
+  await passWaits(t.mock.timers, 30)
+  await reported
+})
+
+await test('an answer between failed checks starts the count again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let checks = 0
+  const answer = () => {
+    checks++
+    if (checks === 59) return new Response(JSON.stringify({ confirmations: 1 }))
+    return checks === 29 ? new Response(JSON.stringify({ confirmations: 0 })) : new Response('no', { status: 404 })
+  }
+  const done = legacyUtxoAdapter(doge, must(UTXO_COINS.doge, 'Dogecoin'), { fetch: nodeAt({ '/txs/abc?limit=1': answer }).fetchFn, blockcypher: true }).waitForConfirmation('abc')
+  await passWaits(t.mock.timers, 58)
+  assert.equal(await done, true)
+})
+
+await test('waiting with BlockCypher switched off is reported at once', async () => {
+  await assert.rejects(legacyUtxoAdapter(doge, must(UTXO_COINS.doge, 'Dogecoin'), { fetch: nodeAt({}).fetchFn }).waitForConfirmation('abc'), /It is off until you allow it/)
+})
+
 test('a transaction still unconfirmed after 6 hours is reported with advice to check', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const n = nodeAt({ '/txs/abc?limit=1': ok({ confirmations: 0 }) })
   const done = legacyUtxoAdapter(doge, UTXO_COINS.doge!, { fetch: n.fetchFn, blockcypher: true }).waitForConfirmation('abc')
   await passWaits(t.mock.timers, 720)
   await assert.rejects(done, /^Error: Transaction abc is still unconfirmed after 6 hours\. Check an explorer; it may have been dropped\.$/)
+})
+
+// ---- cost of a send ----
+
+await test('a whole Dogecoin balance less the cost of a send can be sent with a memo', async () => {
+  const n = dogeNode()
+  const cost = await legacyUtxoAdapter(doge, must(UTXO_COINS.doge, 'Dogecoin'), { fetch: n.fetchFn, blockcypher: true }).sendCost(myDoge)
+  // (10 + 148 + 68 + 91) bytes x 1 000 koinu
+  assert.equal(cost, 317_000n)
+  assert.equal(await sendDoge(n, 10_000_000_000n - cost, { memo: 'x'.repeat(80) }), 'pushed-hash')
 })

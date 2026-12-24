@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { decodeFunctionData, type Hex } from 'viem'
 import { cctpProvider, type Chain, type EvmTxAction, type QuoteRequest, type Token } from '../src/index.ts'
+import { PRICED_GAS, withGasNode } from '../../../testing/kit.ts'
 
 // ---- fixtures ----
 
-const chain = (key: string, id: number, testnet = false, family: Chain['family'] = 'evm'): Chain => ({ family, key, id, name: key, nativeSymbol: 'ETH', rpcUrls: [], testnet })
+const chain = (key: string, id: number, testnet = false, family: Chain['family'] = 'evm'): Chain => ({ family, key, id, name: key, nativeSymbol: 'ETH', ...PRICED_GAS, testnet })
 const chains = [chain('bas', 8453), chain('arb', 42161), chain('bast', 84532, true), chain('arbs', 421614, true)]
 const usdc = (chainKey: string, address: string): Token => ({ chainKey, address, symbol: 'USDC', decimals: 6 })
 const BASE_USDC = usdc('bas', '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913')
@@ -28,7 +29,7 @@ function iris(fees: unknown[] = [FAST, STANDARD], messages: unknown = { messages
   }) as typeof fetch
   return { fetchFn, urls }
 }
-const quotesFor = (req: QuoteRequest, fees?: unknown[]) => cctpProvider(iris(fees).fetchFn, chains).getQuotes(req, 'cheapest')
+const quotesFor = (req: QuoteRequest, fees?: unknown[]) => cctpProvider(withGasNode(iris(fees).fetchFn), chains).getQuotes(req, 'cheapest')
 
 // ---- fees ----
 
@@ -62,10 +63,25 @@ test('the expected amount is in USD at a dollar per USDC', async () => {
   assert.equal(standard!.toAmountUsd, 9.942457) // 10 - 0.057543
 })
 
-test('pinning: when the source chain’s gas price cannot be read, the route’s gas cost counts as $0', async () => {
-  // The chains here have no RPC endpoints, so the estimate is unknown. Guards today's degraded mode.
+await test('the cost of a route is the gas of its approval and burn', async () => {
+  // 0.01 gwei x 300 000 gas = 0.000003 ETH x $2 000 = $0.006
   const [standard] = await quotesFor(request(10_000_000n), [STANDARD])
-  assert.equal(standard!.costUsd, 0)
+  assert.equal(standard!.costUsd, 0.006)
+})
+
+await test('when the source chain’s gas price cannot be read there is no quote, and the reason names the node', async () => {
+  const down = (async (url: string) => (url.includes('gas.node') ? new Response('slow down', { status: 429 }) : iris([STANDARD]).fetchFn(url))) as typeof fetch
+  await assert.rejects(cctpProvider(down, chains).getQuotes(request(10_000_000n), 'cheapest'), /^Error: the gas cost on bas is unknown, so there is no quote: no bas node gave a gas price \(gas\.node responded 429\)$/)
+})
+
+await test('when the source chain’s coin has no price there is no quote', async () => {
+  const unpriced = chains.map((c) => ({ ...c, nativePriceUsd: undefined }))
+  await assert.rejects(cctpProvider(withGasNode(iris([STANDARD]).fetchFn), unpriced).getQuotes(request(10_000_000n), 'cheapest'), /the price of ETH is unknown$/)
+})
+
+await test('an amount below the fee offers nothing, whether or not the gas price is known', async () => {
+  const unpriced = chains.map((c) => ({ ...c, nativePriceUsd: undefined }))
+  assert.deepEqual(await cctpProvider(iris([STANDARD]).fetchFn, unpriced).getQuotes(request(50_000n), 'cheapest'), [])
 })
 
 // ---- which transfers CCTP offers ----
@@ -86,7 +102,7 @@ test('USDC addresses are compared without regard to letter case', async () => {
 
 test('a transfer between two test networks asks Circle’s sandbox for fees', async () => {
   const api = iris([STANDARD])
-  await cctpProvider(api.fetchFn, chains).getQuotes(request(10_000_000n, BASE_SEPOLIA_USDC, ARB_SEPOLIA_USDC), 'cheapest')
+  await cctpProvider(withGasNode(api.fetchFn), chains).getQuotes(request(10_000_000n, BASE_SEPOLIA_USDC, ARB_SEPOLIA_USDC), 'cheapest')
   assert.equal(api.urls[0], 'https://iris-api-sandbox.circle.com/v2/burn/USDC/fees/6/3?forward=true')
 })
 
@@ -96,7 +112,7 @@ const burnArgs = (action: EvmTxAction) =>
   decodeFunctionData({ abi: [{ type: 'function', name: 'depositForBurnWithHook', stateMutability: 'nonpayable', inputs: [{ name: 'amount', type: 'uint256' }, { name: 'destinationDomain', type: 'uint32' }, { name: 'mintRecipient', type: 'bytes32' }, { name: 'burnToken', type: 'address' }, { name: 'destinationCaller', type: 'bytes32' }, { name: 'maxFee', type: 'uint256' }, { name: 'minFinalityThreshold', type: 'uint32' }, { name: 'hookData', type: 'bytes' }], outputs: [] }], data: action.data as Hex }).args
 
 test('the burn limits Circle’s fee to the quoted maximum and asks for the quoted finality', async () => {
-  const provider = cctpProvider(iris([FAST]).fetchFn, chains)
+  const provider = cctpProvider(withGasNode(iris([FAST]).fetchFn), chains)
   const [fast] = await provider.getQuotes(request(10_000_000n), 'cheapest')
   const [action] = (await provider.buildActions!(fast!)) as EvmTxAction[]
   // maxFee = 57 543 forwarding + 1 300 protocol
@@ -104,21 +120,21 @@ test('the burn limits Circle’s fee to the quoted maximum and asks for the quot
 })
 
 test('a burn on a test network goes to the testnet token messenger', async () => {
-  const provider = cctpProvider(iris([STANDARD]).fetchFn, chains)
+  const provider = cctpProvider(withGasNode(iris([STANDARD]).fetchFn), chains)
   const [q] = await provider.getQuotes(request(10_000_000n, BASE_SEPOLIA_USDC, ARB_SEPOLIA_USDC), 'cheapest')
   const [action] = (await provider.buildActions!(q!)) as EvmTxAction[]
   assert.equal(action!.to, '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA')
 })
 
 test('a burn on a main network goes to the mainnet token messenger', async () => {
-  const provider = cctpProvider(iris([STANDARD]).fetchFn, chains)
+  const provider = cctpProvider(withGasNode(iris([STANDARD]).fetchFn), chains)
   const [q] = await provider.getQuotes(request(10_000_000n), 'cheapest')
   const [action] = (await provider.buildActions!(q!)) as EvmTxAction[]
   assert.equal(action!.to, '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d')
 })
 
 test('a recipient that is not an EVM address is refused before anything is built', async () => {
-  const provider = cctpProvider(iris([STANDARD]).fetchFn, chains)
+  const provider = cctpProvider(withGasNode(iris([STANDARD]).fetchFn), chains)
   const [q] = await provider.getQuotes(request(10_000_000n, BASE_USDC, ARB_USDC, '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU'), 'cheapest')
   await assert.rejects(provider.buildActions!(q!), /^Error: The CCTP destination must be an EVM address$/)
 })
@@ -146,6 +162,6 @@ test('a forwarding failure is reported with how the USDC can still be recovered'
 
 test('the status of a burn on a test network is asked from Circle’s sandbox', async () => {
   const api = iris([], { messages: [] })
-  await cctpProvider(api.fetchFn, chains).getStatus('0xabc', { srcDomain: 6, testnet: 1, expected: '1' })
+  await cctpProvider(withGasNode(api.fetchFn), chains).getStatus('0xabc', { srcDomain: 6, testnet: 1, expected: '1' })
   assert.equal(api.urls[0], 'https://iris-api-sandbox.circle.com/v2/messages/6?transactionHash=0xabc')
 })

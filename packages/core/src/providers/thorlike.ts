@@ -281,7 +281,9 @@ export function thorProvider(fetchFn: FetchFn, config: ThorConfig, chains: Chain
       const out = s.out_txs?.[0]
       const finished = stages.outbound_signed ? stages.outbound_signed.completed : !!out
       if (!finished) return { state: 'pending', detail: 'Swap done, sending the payout' }
-      if (s.planned_out_txs?.some((p) => p.refund)) return { state: 'failed', detail: `${config.name} refunded the deposit to the sender` }
+      const planned = s.planned_out_txs ?? []
+      // A swap can also be refunded in part; only a full refund puts the money back in the wallet.
+      if (planned.some((p) => p.refund)) return { state: 'failed', detail: `${config.name} refunded the deposit to the sender`, returned: planned.every((p) => p.refund) }
       return {
         state: 'done',
         receivedAmount: out?.coins[0] ? rescale(BigInt(out.coins[0].amount), NORMAL, Number(ref.toDecimals)) : undefined,

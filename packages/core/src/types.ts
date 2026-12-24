@@ -99,8 +99,13 @@ export interface Quote {
   tool: string
   request: QuoteRequest
   toAmount: bigint
-  /** Worst case after slippage. */
+  /**
+   * Worst case after slippage. `buildActions` reads it when called, not from the quote's `raw`: a run may have
+   * raised it to `confirmedMin`.
+   */
   toAmountMin: bigint
+  /** The worst case the user confirmed, set by the run. A transaction that does not promise at least this is not sent. */
+  confirmedMin?: bigint
   toAmountUsd?: number
   /** Gas and fees paid on top of the amount sent (fees already deducted from toAmount are not repeated). */
   costUsd: number
@@ -121,6 +126,11 @@ export interface TransferStatus {
   detail?: string
   receivedAmount?: bigint
   destTxId?: string
+  /**
+   * Set with "failed", and only when it is certain that the money is back in the sender's wallet in the
+   * coin that was sent. Without it a failed transfer is never started again.
+   */
+  returned?: boolean
 }
 
 export interface ProviderTraits {
@@ -178,8 +188,13 @@ export interface ChainAdapter {
   getBalances(address: string, tokens: Token[]): Promise<bigint[]>
   /** Anything needed before the main transaction (token approvals). */
   prepare(action: Action, signer: Signer, onEvent: (message: string) => void): Promise<void>
-  /** Signs and broadcasts; returns the transaction id. */
+  /** Signs and broadcasts; returns the transaction id. Throws a NotSentError only when it is certain that nothing went out. */
   send(action: Action, signer: Signer): Promise<string>
+  /**
+   * What one bridge or swap transaction from `address` costs at the current fee, in smallest units of the
+   * chain's own coin, estimated on the high side. Throws when the fee cannot be read.
+   */
+  sendCost(address: string): Promise<bigint>
   /** Resolves true once confirmed, false if the transaction reverted. */
   waitForConfirmation(txId: string): Promise<boolean>
 }
