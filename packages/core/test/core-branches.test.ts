@@ -137,27 +137,34 @@ const gasNodes = (answers: Record<string, string | 'down'>) =>
 
 test('the gas estimate moves on to the next node when one fails', async () => {
   // 10 gwei x 150 000 gas = 0.0015 ETH x $3 000 = $4.50
-  assert.equal(await estimateGasUsd(evmChain(['https://a.node', 'https://b.node']), gasNodes({ 'a.node': 'down', 'b.node': '0x2540be400' })), 4.5)
+  assert.deepEqual(await estimateGasUsd(evmChain(['https://a.node', 'https://b.node']), gasNodes({ 'a.node': 'down', 'b.node': '0x2540be400' })), { usd: 4.5 })
 })
 
-test('the gas estimate is unknown when every node fails', async () => {
-  assert.equal(await estimateGasUsd(evmChain(['https://a.node', 'https://b.node']), gasNodes({ 'a.node': 'down', 'b.node': 'down' })), undefined)
+test('when every node fails the gas estimate says what each of them answered', async () => {
+  assert.deepEqual(await estimateGasUsd(evmChain(['https://a.node', 'https://b.node']), gasNodes({ 'a.node': 'down', 'b.node': 'down' })), { why: 'no Ethereum node gave a gas price (a.node responded 503; b.node responded 503)' })
+})
+
+await test('an unreachable node is named by host, without the API key in its address', async () => {
+  const unreachable = (async (url: string) => Promise.reject(new Error(`connect ECONNREFUSED ${url}`))) as typeof fetch
+  const { why } = await estimateGasUsd(evmChain(['https://a.node/v2/SECRET']), unreachable)
+  assert.match(why ?? '', /a\.node failed: /)
+  assert.doesNotMatch(why ?? '', /SECRET/)
 })
 
 test('the gas estimate is unknown without a coin price', async () => {
-  assert.equal(await estimateGasUsd({ ...evmChain(['https://a.node']), nativePriceUsd: undefined }, gasNodes({ 'a.node': '0x1' })), undefined)
+  assert.deepEqual(await estimateGasUsd({ ...evmChain(['https://a.node']), nativePriceUsd: undefined }, gasNodes({ 'a.node': '0x1' })), { why: 'the price of ETH is unknown' })
 })
 
 test('the gas estimate is unknown for a chain without endpoints', async () => {
-  assert.equal(await estimateGasUsd(evmChain([]), gasNodes({})), undefined)
+  assert.deepEqual(await estimateGasUsd(evmChain([]), gasNodes({})), { why: 'no RPC endpoint is known for Ethereum' })
 })
 
 test('the gas estimate is only made for EVM chains', async () => {
-  assert.equal(await estimateGasUsd({ ...evmChain(['https://a.node']), family: 'solana' }, gasNodes({ 'a.node': '0x1' })), undefined)
+  assert.deepEqual(await estimateGasUsd({ ...evmChain(['https://a.node']), family: 'solana' }, gasNodes({ 'a.node': '0x1' })), { why: 'gas can only be estimated on EVM chains, and Ethereum is not one' })
 })
 
 test('a top-up switched off has no value and no reason', () => {
-  assert.deepEqual(gasTopUpUsd({ ...defaultSettings.gasTopUp, mode: 'off' }, 1), {})
+  assert.deepEqual(gasTopUpUsd({ ...defaultSettings.gasTopUp, mode: 'off' }, { usd: 1 }), {})
 })
 
 // ---- ranking and chains ----
