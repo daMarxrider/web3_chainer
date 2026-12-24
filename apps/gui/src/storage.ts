@@ -4,6 +4,8 @@ import type { Store } from '@chainer/core'
 export function localStore(prefix = 'chainer/'): Store & { remove(key: string): void } {
   const all = () => Object.keys(localStorage).filter((k) => k.startsWith(prefix))
   return {
+    // Another tab may live in another process of the browser and see a write a little later.
+    settleMs: 200,
     async get(key) {
       return localStorage.getItem(prefix + key)
     },

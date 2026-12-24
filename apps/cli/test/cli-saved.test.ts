@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { decodeFunctionData, erc20Abi } from 'viem'
-import { chainer, DIAMOND, FRIEND, home, lastError, ME, standardWorld, TOKENS, ZERO } from './run.ts'
+import { chainer, DIAMOND, FRIEND, home, lastError, ME, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
 const approvedAmount = (data: `0x${string}`) => (decodeFunctionData({ abi: erc20Abi, data }).args as readonly [string, bigint])[1]
@@ -434,5 +434,46 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     await chainer(dir, standardWorld(), ['schedule', 'add', 'nightly', '--at', '2020-01-01T00:00:00Z'], { input: 'no\n' })
     const r = await chainer(dir, standardWorld({ routes: [{ from: 'USDC@arb', to: 'USDC@bas', tool: 'across', rate: 0.999 }] }), ['daemon', '--once'])
     assert.deepEqual([r.out.includes('Cancelled: the location confirmation was not given. Nothing was sent.'), r.broadcasts], [true, []])
+  })
+
+  const deposits = (r: Run) => r.broadcasts.filter((b) => b.data === '0xdeadbeef').length
+  const once = ['daemon', '--once', '--gas-topup', 'off']
+  const inFlight = ({ stdout }: { stdout: string }) => stdout.includes('waiting for the funds to arrive')
+
+  test('a scheduled transfer interrupted in flight is not sent again, and is resumed at once instead', async (t) => {
+    const dir = await home(t)
+    await saveNightly(dir)
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    const first = await chainer(dir, standardWorld({ status: 'PENDING' }), once, { signalWhen: inFlight })
+    const second = await chainer(dir, standardWorld(), once)
+    const list = await chainer(dir, standardWorld(), ['schedule', 'list'])
+    const id = /chainer resume (\w+)/.exec(first.err)?.[1] ?? 'none'
+    const resumed = await chainer(dir, standardWorld(), ['resume', id])
+    assert.deepEqual([deposits(first), deposits(second), deposits(resumed), resumed.code], [1, 0, 0, 0])
+    assert.match(list.out, /done\s.*started; if it did not finish, resume it/)
+  })
+
+  test('two daemons on one data folder send a schedule once', async (t) => {
+    const dir = await home(t)
+    await saveNightly(dir)
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    await Promise.all([chainer(dir, standardWorld(), once), chainer(dir, standardWorld(), once)])
+    // Both write to one log, which each empties at its start, so what was sent is read from the journal.
+    assert.equal(JSON.parse((await chainer(dir, standardWorld(), ['status', '--json'])).out).length, 1)
+  })
+
+  test('a transfer another process is running cannot be resumed', async (t) => {
+    const dir = await home(t)
+    let second: Promise<Run> | undefined
+    let refused = false
+    const first = await chainer(dir, standardWorld({ status: 'PENDING' }), ['send', '100', 'USDC', 'arb', 'bas', '--yes', '--gas-topup', 'off'], {
+      signalWhen: ({ stdout }) => {
+        if (!inFlight({ stdout })) return false
+        second ??= chainer(dir, standardWorld({ status: 'PENDING' }), ['resume', /Run (\w+)/.exec(stdout)![1]!]).finally(() => (refused = true))
+        return refused
+      },
+    })
+    assert.equal(first.code, 130)
+    assert.match(lastError((await second!).err) ?? '', /^Error: This transfer is already running, here or in another window, so nothing was sent\./)
   })
 })

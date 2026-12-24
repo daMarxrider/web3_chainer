@@ -164,6 +164,8 @@ CHAINER_PASSWORD=... chainer daemon                                    # carries
 
 A schedule runs a saved route (see above), so save the route first. Nobody is there to answer questions during an unattended run, so the location form is answered once when you create the schedule; a run that would need a restricted service you did not confirm is skipped. Unattended runs sign with the wallet's stored key, so the daemon needs the password (`CHAINER_PASSWORD`, or typed once at start). Times are your local time unless written with `Z`.
 
+A schedule is noted as started before its first transaction goes out, so one that is cut short (the app is closed, the laptop dies) is never sent again by the schedule: its transfer waits under the unfinished ones instead, to be resumed. The daemon and the app may run at the same time on one data folder; only one of them carries out a given run. After a crash it can take about two minutes until another start may resume it.
+
 ### Address book
 
 ```sh

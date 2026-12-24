@@ -60,6 +60,7 @@ export async function schedulesScreen(sheet: HTMLElement): Promise<void> {
       err.textContent = ''
       add.disabled = true
       try {
+        if (engine.testMode) throw new Error('Schedules run on the real networks only. Switch to them first; a saved route can be tried on test networks under Saved routes.')
         if (!route.value) throw new Error('Save a route first (Transfer or Bridge wallet, then Save as route)')
         let trigger: Trigger
         if (kind.value === 'at') {
@@ -92,7 +93,7 @@ export async function schedulesScreen(sheet: HTMLElement): Promise<void> {
   replace(
     sheet,
     h('h1', { class: 'sheet-title' }, 'Schedules'),
-    h('p', { class: 'hint' }, 'Schedules run while this app is open and the wallet is unlocked; a run that is due while the app is closed starts the next time it is open. A route that needs a restricted service you did not confirm here is skipped, never asked about later.'),
+    h('p', { class: 'hint' }, 'Schedules run while this app is open and the wallet is unlocked; a run that is due while the app is closed starts the next time it is open. While test networks are on, schedules wait. A route that needs a restricted service you did not confirm here is skipped, never asked about later.'),
     h('fieldset', { class: 'group' }, h('legend', {}, 'New schedule'), routes.length ? form : h('p', { class: 'empty' }, 'There are no saved routes to schedule yet.')),
     list,
   )

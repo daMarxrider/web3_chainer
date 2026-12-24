@@ -14,7 +14,7 @@ import { startScheduler, stopScheduler } from './scheduler.ts'
 import { settingsScreen } from './screens/settings.ts'
 import { aboutScreen } from './screens/about.ts'
 import { transferScreen } from './screens/transfer.ts'
-import { currentJob, onJob } from './status.ts'
+import { currentJob, onJob, setJob } from './status.ts'
 import { titlebar } from './firstlaunch.ts'
 
 interface Screen {
@@ -138,7 +138,12 @@ export function mainWindow(root: HTMLElement, onLock: () => void): void {
     h(
       'button',
       { class: `seg seg-button mode ${where}`, type: 'button', title: 'Switch between real and test networks', onClick: async () => {
-        await savePrefs({ testMode: !prefs().testMode })
+        try {
+          await savePrefs({ testMode: !prefs().testMode })
+        } catch (err) {
+          setJob(currentJob().state, (err as Error).message)
+          return
+        }
         mainWindow(root, onLock)
       } },
       h('span', { class: 'lamp', dataset: { state: prefs().testMode ? 'test' : 'real' }, 'aria-hidden': 'true' }),

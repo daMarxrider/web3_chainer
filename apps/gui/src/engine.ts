@@ -18,7 +18,9 @@ import {
   mayaProvider,
   TransitPool,
   addAddress,
+  carryOut,
   chooseSaved,
+  isRunning,
   estimateGasUsd,
   persistTransit,
   planGasTopUp,
@@ -46,6 +48,7 @@ import {
   type SavedSweep,
   type SavedTransfer,
   type Schedule,
+  type ScheduleRunner,
   type SweepPlan,
   type PipelineLeg,
   runPipeline,
@@ -130,12 +133,36 @@ class Engine {
   private chainList?: Promise<Chain[]>
   /** Transit wallets made for the last route search; stored when a route that uses them runs. */
   private pool?: TransitPool
+  private jobs = 0
+
+  /** True while a transfer, sweep or schedule is being carried out in this window. */
+  get busy(): boolean {
+    return this.jobs > 0
+  }
+  /** Counts `work` as a running job until it ends. */
+  async asJob<T>(work: () => Promise<T>): Promise<T> {
+    this.jobs++
+    try {
+      return await work()
+    } finally {
+      this.jobs--
+    }
+  }
+
+  /**
+   * Switches between real and test networks. Refused while a job runs: its remaining transfers would be
+   * filed under the other mode, where nobody looks for them.
+   */
+  setTestMode(on: boolean): void {
+    if (on !== this.testMode && this.busy) throw new Error('A transfer is still running. Switch networks once it has finished.')
+    this.testMode = on
+  }
 
   /** Journal and runs of test mode are kept apart from real ones. */
   get runStore(): Store {
     if (!this.testMode) return this.store
     const s = this.store
-    return { get: (k) => s.get(`testnet/${k}`), set: (k, v) => s.set(`testnet/${k}`, v), keys: async (p) => (await s.keys(`testnet/${p}`)).map((k) => k.slice('testnet/'.length)) }
+    return { settleMs: s.settleMs, get: (k) => s.get(`testnet/${k}`), set: (k, v) => s.set(`testnet/${k}`, v), keys: async (p) => (await s.keys(`testnet/${p}`)).map((k) => k.slice('testnet/'.length)) }
   }
 
   /**
@@ -356,9 +383,19 @@ class Engine {
     return [...plan.stops.map((t) => t.route), ...(plan.topUp ? [plan.topUp] : [])]
   }
 
-  /** Runs that were started and have not finished (the app was closed, crashed or a leg failed). */
+  /** Runs that were started, have not finished and are not running now (the app was closed, crashed or a leg failed). */
   async unfinished(): Promise<PipelineRecord[]> {
-    return (await listPipelines(this.runStore)).filter((r) => r.state !== 'done' && r.wallet === this.session?.walletName).reverse()
+    const runs = (await listPipelines(this.runStore)).filter((r) => r.state !== 'done' && r.wallet === this.session?.walletName).reverse()
+    const running = await this.runningNow(runs)
+    return runs.filter((r) => !running.has(r.id))
+  }
+
+  /** Ids of the runs being carried out right now, here or in another window or the command line. */
+  async runningNow(runs: PipelineRecord[]): Promise<Set<string>> {
+    const store = this.runStore
+    const open = runs.filter((r) => r.state !== 'done')
+    const flags = await Promise.all(open.map((r) => isRunning(store, r)))
+    return new Set(open.filter((_, i) => flags[i]).map((r) => r.id))
   }
 
   /** Checks the wallet matches the run, then runs it; used by new runs and resumed ones. */
@@ -370,6 +407,7 @@ class Engine {
     for (const name of new Set(record.legs.flatMap((l) => (l.wallet ? [l.wallet] : [])))) others.set(name, await unlock(this.store, name, session.password))
     for (const leg of record.legs) {
       const chain = chains.find((c) => c.key === leg.from.chainKey)
+      if (chain && chain.testnet !== this.testMode) throw new Error(`This transfer is for ${chain.testnet ? 'test' : 'real'} networks and the app is set to ${this.testMode ? 'test' : 'real'} networks; nothing was sent`)
       const legSigner = leg.wallet ? others.get(leg.wallet)! : session.signer
       if (chain && chainAddress(legSigner, chain) !== (leg.fromAddress ?? record.fromAddress)) throw new Error('The wallet no longer matches the address this run was created for')
     }
@@ -573,6 +611,10 @@ class Engine {
   }
   async saveSchedule(s: Schedule): Promise<void> {
     await saveSchedule(this.store, s)
+  }
+  /** Runs a schedule if it is due and nobody else is running it. Returns whether it was looked into. */
+  async carryOut(id: string, run: ScheduleRunner): Promise<boolean> {
+    return this.asJob(() => carryOut(this.store, id, run))
   }
   async removeSchedule(id: string): Promise<void> {
     await removeSchedule(this.store, id)

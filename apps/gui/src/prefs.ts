@@ -35,9 +35,10 @@ export async function loadPrefs(): Promise<Prefs> {
 export const prefs = (): Prefs => current
 
 export async function savePrefs(patch: Partial<Prefs>): Promise<void> {
+  // First, because it refuses while a transfer is running; nothing is changed then.
+  if (patch.testMode !== undefined) engine.setTestMode(patch.testMode)
   current = { ...current, ...patch }
   if (patch.theme) applyTheme(patch.theme)
-  if (patch.testMode !== undefined) engine.testMode = patch.testMode
   await engine.store.set(KEY, JSON.stringify(current))
 }
 

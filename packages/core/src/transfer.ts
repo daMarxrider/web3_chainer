@@ -66,6 +66,8 @@ export interface TransferDeps {
   pollMs?: number
   /** Journal id chosen by the caller, so it can be recorded before the transfer starts. */
   id?: string
+  /** Asked right before anything is signed; throws when it must not be, and then nothing is sent. */
+  beforeSign?(): Promise<void>
   /** Needed by self-driving providers, which sign several steps and may touch other chains. */
   signer?: Signer
   adapterFor?(chainKey: string): ChainAdapter
@@ -126,6 +128,7 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
 
   if (deps.provider.run) {
     try {
+      await deps.beforeSign?.()
       return await finishRun(record, await deps.provider.run(quote, runContext(record, deps)), store)
     } catch (err) {
       // Before the first checkpoint with a txId nothing left the wallet; after it the run can be resumed.
@@ -139,6 +142,7 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
   try {
     for (const action of await deps.provider.buildActions(quote)) {
       await adapter.prepare(action, signer, (message) => onEvent(record, message))
+      await deps.beforeSign?.()
       record.state = 'signing'
       await save(store, record)
       onEvent(record, 'Signing and sending the transaction')
