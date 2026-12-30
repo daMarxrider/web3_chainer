@@ -57,9 +57,9 @@ describe('remaining GUI paths', { concurrency: 6, skip: browserMissing }, () => 
     await page.waitFor('document.querySelector(".job-result .banner.ok")', 30_000)
   })
 
-  test('resuming from History a run that used a restricted bridge asks for the location first', async (t) => {
+  test('resuming from Activity a run that used a restricted bridge asks for the location first', async (t) => {
     const stuck = JSON.parse(run('stuck', 'failed')['chainer/pipelines/stuck.json']) as Record<string, unknown>
-    const page = await appAt(t, 'History', standardWorld(), { storage: { 'chainer/pipelines/stuck.json': JSON.stringify({ ...stuck, geoAccepted: ['across'] }) } })
+    const page = await appAt(t, 'Activity', standardWorld(), { storage: { 'chainer/pipelines/stuck.json': JSON.stringify({ ...stuck, geoAccepted: ['across'] }) } })
     await page.waitFor('document.querySelector("#sheet table.data button")')
     await page.click('#sheet table.data button', 'Resume')
     await page.waitFor('document.querySelector("dialog #geo-again")')
@@ -70,7 +70,7 @@ describe('remaining GUI paths', { concurrency: 6, skip: browserMissing }, () => 
   })
 
   test('a transfer that is running is shown as running, without Resume, and networks cannot be switched meanwhile', async (t) => {
-    const page = await appAt(t, 'History', standardWorld(), { storage: run('stuck', 'failed') })
+    const page = await appAt(t, 'Activity', standardWorld(), { storage: run('stuck', 'failed') })
     await page.waitFor('document.querySelector("#sheet table.data button")')
     const arrive = page.hold((url) => url.includes('/v1/status'))
     await page.click('#sheet table.data button', 'Resume')
@@ -80,7 +80,7 @@ describe('remaining GUI paths', { concurrency: 6, skip: browserMissing }, () => 
     assert.deepEqual([await page.text('.job-text'), await page.text('.mode-strip')], ['A transfer is still running. Switch networks once it has finished.', 'Real networks'])
     await page.click('.sheetlist button', 'Transfer')
     await page.waitFor('document.querySelector(".transfer-form")')
-    await page.click('.sheetlist button', 'History')
+    await page.click('.sheetlist button', 'Activity')
     await page.waitFor('document.querySelector("#sheet table.data .state")')
     assert.deepEqual([await page.text('#sheet table.data .state'), await page.has('#sheet table.data button')], ['running', false])
     arrive()
