@@ -16,9 +16,8 @@ export async function runSaved(sheet: HTMLElement, saved: SavedRoute, back: () =
   replace(sheet, h('h1', { class: 'sheet-title' }, saved.name), note)
   try {
     if (saved.kind === 'sweep') {
-      const [fc, tc] = await Promise.all([engine.resolveChain(saved.fromChain), engine.resolveChain(saved.toChain)])
-      const { plan, toAddress } = await engine.planSweep(fc, tc, saved.tokens, saved.target, saved.recipient)
-      return reviewAndRunSweep(sheet, plan, toAddress, fc, tc, back)
+      const { plan, toAddress, fromChain, toChain } = await engine.prepareSavedSweep(saved)
+      return reviewAndRunSweep(sheet, plan, toAddress, fromChain, toChain, back)
     }
     const prep = await engine.prepareSaved(saved)
     const last = prep.route.legs.at(-1)!

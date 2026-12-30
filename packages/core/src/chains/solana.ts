@@ -25,8 +25,10 @@ import {
   type Instruction,
 } from '@solana/kit'
 import { solanaSecretKey } from '../derive.ts'
+import { NotSentError } from '../errors.ts'
 import { isNative } from '../tokens.ts'
 import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
+import { signThenBroadcast } from './sending.ts'
 
 /** Token-2022 (token extensions) program; classic SPL tokens use TOKEN_PROGRAM_ADDRESS. */
 const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' as Address
@@ -36,10 +38,13 @@ interface RpcReply<T> {
   error?: { code: number; message: string }
 }
 
+/** The node ran the transaction before forwarding it, it failed there, and the node dropped it (Solana RPC error codes). */
+const PREFLIGHT_FAILED = -32002
+
 /** Minimal JSON-RPC client that tries each endpoint in turn. */
-function rpcClient(urls: string[], fetchFn: FetchFn) {
+export function solanaRpc(urls: string[], fetchFn: FetchFn) {
   return async function call<T>(method: string, params: unknown[] = []): Promise<T> {
-    let last: Error = new Error('No RPC endpoint')
+    let last: Error | undefined
     for (const url of urls) {
       try {
         const res = await fetchFn(url, {
@@ -48,9 +53,13 @@ function rpcClient(urls: string[], fetchFn: FetchFn) {
           body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
         })
         const body = (await res.json().catch(() => ({}))) as RpcReply<T>
+        // A host that turns the request away (PublicNode answers 403 to token account lookups) says nothing about the chain: ask the next one.
+        if (body.error && !res.ok) throw new Error(`${new URL(url).host} responded ${String(res.status)}: ${body.error.message}`)
         if (body.error) {
+          // A failed trial run means this node did not pass the transaction on. An endpoint asked before it still may have.
+          const refused = body.error.code === PREFLIGHT_FAILED && !last
           // A reply from the chain (bad transaction, ...) is final; another endpoint would say the same.
-          throw Object.assign(new Error(body.error.message), { final: true })
+          throw Object.assign(refused ? new NotSentError(body.error.message) : new Error(body.error.message), { final: true })
         }
         if (!res.ok || body.result === undefined) throw new Error(`${new URL(url).host} responded ${res.status}`)
         return body.result
@@ -59,16 +68,22 @@ function rpcClient(urls: string[], fetchFn: FetchFn) {
         last = err as Error
       }
     }
-    throw last
+    throw last ?? new Error('No RPC endpoint')
   }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+/**
+ * The network fee is a few thousand lamports; the rest covers opening a token account (2 039 280) and the
+ * minimum a wallet has to keep (890 880).
+ */
+const SEND_LAMPORTS = 3_000_000n
+
 export function solanaAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string }): ChainAdapter {
   const urls = opts.rpcUrl ? [opts.rpcUrl] : chain.rpcUrls
   if (urls.length === 0) throw new Error(`No RPC endpoint known for ${chain.name}; set one with "chainer config rpc ${chain.key} <url>"`)
-  const rpc = rpcClient(urls, opts.fetch)
+  const rpc = solanaRpc(urls, opts.fetch)
 
   const keyPair = async (signer: Signer) => {
     if (!signer.seed) throw new Error('This wallet has no Solana key: it was made from a single EVM private key')
@@ -78,7 +93,7 @@ export function solanaAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: str
   const broadcast = async (wire: string): Promise<string> =>
     rpc<string>('sendTransaction', [wire, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }])
 
-  return {
+  return signThenBroadcast(broadcast, {
     chain,
     validateAddress: (a) => isAddress(a),
 
@@ -94,14 +109,14 @@ export function solanaAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: str
 
     async prepare() {},
 
-    async send(action, signer) {
+    async sign(action, signer) {
       const payer = await keyPair(signer)
       if (action.kind === 'solana-tx') {
         const bytes = getBase64Encoder().encode(action.transaction)
         const tx = getTransactionDecoder().decode(bytes)
         if (!(payer.address in tx.signatures)) throw new Error('The route asks for a signature from an address that is not this wallet; refusing to sign')
         const signed = await partiallySignTransaction([payer.keyPair], tx)
-        return broadcast(getBase64EncodedWireTransaction(signed))
+        return getBase64EncodedWireTransaction(signed)
       }
       if (action.kind !== 'solana-transfer') throw new Error(`Solana cannot run a "${action.kind}" action`)
 
@@ -134,8 +149,10 @@ export function solanaAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: str
         (m) => appendTransactionMessageInstructions(instructions, m),
       )
       const signed = await signTransactionMessageWithSigners(message)
-      return broadcast(getBase64EncodedWireTransaction(signed))
+      return getBase64EncodedWireTransaction(signed)
     },
+
+    sendCost: () => Promise.resolve(SEND_LAMPORTS),
 
     async waitForConfirmation(txId) {
       // A transaction that never lands stops being valid after about 90 seconds; wait a bit longer than that.
@@ -148,7 +165,7 @@ export function solanaAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: str
       }
       throw new Error(`Transaction ${txId} was not seen on ${chain.name} after waiting; it may not have been accepted. Check an explorer before sending again.`)
     },
-  }
+  })
 
   async function tokenBalances(owner: string, programId: string): Promise<Map<string, bigint>> {
     const { value } = await rpc<{ value: { account: { data: { parsed: { info: { mint: string; tokenAmount: { amount: string } } } } } }[] }>('getTokenAccountsByOwner', [

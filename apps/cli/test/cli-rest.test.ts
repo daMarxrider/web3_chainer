@@ -24,7 +24,7 @@ const viaEthereum = (over: Partial<World> = {}) =>
   })
 const toLink = ['send', '100', 'USDC', 'arb', 'LINK', 'eth']
 
-describe('remaining paths', { concurrency: true }, () => {
+describe('remaining paths', { concurrency: 4 }, () => {
   // ---- display ----
 
   test('a route that takes hours shows its time in hours', async (t) => {

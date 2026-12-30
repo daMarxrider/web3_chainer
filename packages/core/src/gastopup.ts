@@ -18,21 +18,36 @@ export const MAX_GAS_TOP_UP_USD = 50
 /** Gas units of one onward transaction on the destination (a bridge deposit or a swap): the work the extra gas is for. */
 export const ONWARD_GAS_UNITS = 150_000n
 
+/** A gas cost in USD, or why it is not known. */
+export type GasEstimate = { usd: number; why?: undefined } | { usd?: undefined; why: string }
+
+/** What went wrong with a node, by host only: a node's full address can hold the user's API key. */
+function nodeProblem(url: string, err: unknown): string {
+  const { status, details, shortMessage, message } = err as { status?: number; details?: string; shortMessage?: string; message: string }
+  const { host } = new URL(url)
+  if (status) return `${host} responded ${String(status)}`
+  const problem = (details ?? shortMessage ?? message).replaceAll(url, 'the node').slice(0, 120)
+  return `${host} failed: ${problem}`
+}
+
 /**
  * USD cost of `gasUnits` of gas on an EVM chain at its current gas price (the node's own
- * average estimate), or undefined when the chain's price or coin price is not known.
+ * average estimate), or the reason when it cannot be worked out.
  */
-export async function estimateGasUsd(chain: Chain, fetchFn: FetchFn, gasUnits: bigint = ONWARD_GAS_UNITS): Promise<number | undefined> {
-  if (chain.family !== 'evm' || !chain.nativePriceUsd || chain.rpcUrls.length === 0) return undefined
+export async function estimateGasUsd(chain: Chain, fetchFn: FetchFn, gasUnits: bigint = ONWARD_GAS_UNITS): Promise<GasEstimate> {
+  if (chain.family !== 'evm') return { why: `gas can only be estimated on EVM chains, and ${chain.name} is not one` }
+  if (!chain.nativePriceUsd) return { why: `the price of ${chain.nativeSymbol} is unknown` }
+  if (chain.rpcUrls.length === 0) return { why: `no RPC endpoint is known for ${chain.name}` }
+  const problems: string[] = []
   for (const url of chain.rpcUrls) {
     try {
       const price = await createPublicClient({ transport: http(url, { fetchFn }) }).getGasPrice()
-      return (Number(price * gasUnits) / 1e18) * chain.nativePriceUsd
-    } catch {
-      // try the next endpoint
+      return { usd: (Number(price * gasUnits) / 1e18) * chain.nativePriceUsd }
+    } catch (err) {
+      problems.push(nodeProblem(url, err))
     }
   }
-  return undefined
+  return { why: `no ${chain.name} node gave a gas price (${problems.join('; ')})` }
 }
 
 /** Overrides from a command line or plan file: "off", "3x" (multiplier) or "$5" (fixed USD). */
@@ -67,19 +82,22 @@ export interface GasTopUpInput {
   mainAmount: bigint
   /** Amount of `source` the wallet holds. */
   sourceBalance: bigint
-  /** Estimated USD gas cost of what has to be done on the destination chain; needed for the multiplier mode. */
-  estimatedGasUsd?: number
+  /** Estimated gas cost of what has to be done on the destination chain; needed for the multiplier mode. */
+  estimatedGas?: GasEstimate
 }
 
 /**
  * The value of the extra transfer: the multiplier times the estimated gas cost, or the fixed
  * value. Undefined (with a reason) when it cannot be worked out.
  */
-export function gasTopUpUsd(setting: GasTopUpSetting, estimatedGasUsd: number | undefined): { usd?: number; why?: string } {
+export function gasTopUpUsd(setting: GasTopUpSetting, estimate: GasEstimate | undefined): { usd?: number; why?: string } {
   if (setting.mode === 'off') return {}
   if (setting.mode === 'fixed') return { usd: Math.min(setting.fixedUsd, MAX_GAS_TOP_UP_USD) }
-  if (!estimatedGasUsd) return { why: 'the gas price of the destination chain is unknown, so the amount cannot be estimated (set a fixed value with "chainer config set gasTopUpMode fixed")' }
-  return { usd: Math.min(estimatedGasUsd * setting.multiplier, MAX_GAS_TOP_UP_USD) }
+  if (!estimate?.usd) {
+    const why = estimate?.why ?? 'no gas cost was given for it'
+    return { why: `the gas price of the destination chain is unknown, so the amount cannot be estimated: ${why} (set a fixed value with "chainer config set gasTopUpMode fixed")` }
+  }
+  return { usd: Math.min(estimate.usd * setting.multiplier, MAX_GAS_TOP_UP_USD) }
 }
 
 /**
@@ -91,7 +109,7 @@ export function planGasTopUp(setting: GasTopUpSetting, input: GasTopUpInput): { 
   if (setting.mode === 'off') return {}
   if (isNative(input.destination)) return { why: 'the transfer already delivers the destination coin' }
   if (input.destNativeBalance > 0n) return { why: 'the recipient already has gas on the destination' }
-  const { usd, why } = gasTopUpUsd(setting, input.estimatedGasUsd)
+  const { usd, why } = gasTopUpUsd(setting, input.estimatedGas)
   if (!usd) return { why }
   const price = input.source.priceUsd
   if (!price) return { why: 'the price of the token is unknown, so the extra amount cannot be worked out' }
@@ -131,6 +149,6 @@ export function stopOvers(route: { legs: { request: { from: Token; to: Token; to
  * The value of the gas to send ahead for one stop-over: the multiplier (or fixed value) of the
  * next leg's own quoted cost, falling back to the node estimate when the quote carries none.
  */
-export function stopOverUsd(setting: GasTopUpSetting, stop: StopOver, estimatedGasUsd: number | undefined): { usd?: number; why?: string } {
-  return gasTopUpUsd(setting, stop.nextCostUsd > 0 ? stop.nextCostUsd : estimatedGasUsd)
+export function stopOverUsd(setting: GasTopUpSetting, stop: StopOver, estimate: GasEstimate | undefined): { usd?: number; why?: string } {
+  return gasTopUpUsd(setting, stop.nextCostUsd > 0 ? { usd: stop.nextCostUsd } : estimate)
 }

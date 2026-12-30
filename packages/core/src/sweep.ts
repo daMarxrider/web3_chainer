@@ -37,6 +37,28 @@ export interface SweepInput {
   findRoute(from: Token, to: Token, amount: bigint): Promise<Route | undefined>
 }
 
+/** Whether `wanted` (symbols or addresses) names a token; everything is wanted when it is absent. */
+export function isWanted(token: Token, wanted?: string[]): boolean {
+  return !wanted || wanted.some((w) => sameText(w, token.address) || sameText(w, token.symbol))
+}
+
+const sameText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/**
+ * The held tokens a sweep may move. One named by its address is always clear; a symbol that several held
+ * tokens share is not, and none of those is moved: one of them may be a look-alike or was left out on purpose.
+ */
+export function pickHoldings(holdings: Holding[], wanted?: string[]): { holdings: Holding[]; skipped: SweepSkip[] } {
+  const named = holdings.filter((h) => h.balance > 0n && isWanted(h.token, wanted))
+  if (!wanted) return { holdings: named, skipped: [] }
+  const byAddress = (h: Holding) => wanted.some((w) => sameText(w, h.token.address))
+  const unclear = named.filter((h) => !byAddress(h) && named.some((o) => o !== h && sameText(o.token.symbol, h.token.symbol)))
+  return {
+    holdings: named.filter((h) => !unclear.includes(h)),
+    skipped: unclear.map(({ token }) => ({ token, reason: `several tokens here are called ${token.symbol}, and this sweep names it by symbol only; name it by its address (${token.address})` })),
+  }
+}
+
 /** A route search that failed is reported with its reason, never mistaken for "no route". */
 type Search = { route?: Route; failed?: string }
 const search = (find: SweepInput['findRoute'], from: Token, to: Token, amount: bigint): Promise<Search> =>

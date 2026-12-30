@@ -64,11 +64,15 @@ test('a fixed value above the $50 cap, saved in the settings file by hand, is ca
 
 test('a multiplier whose result is above the cap is capped at $50', () => {
   // $30 estimate x 2 = $60
-  assert.equal(gasTopUpUsd(multiplier(2), 30).usd, 50)
+  assert.equal(gasTopUpUsd(multiplier(2), { usd: 30 }).usd, 50)
 })
 
 test('an estimate of exactly zero is treated as unknown in the multiplier mode', () => {
-  assert.match(gasTopUpUsd(multiplier(2), 0).why ?? '', /gas price of the destination chain is unknown/)
+  assert.match(gasTopUpUsd(multiplier(2), { usd: 0 }).why ?? '', /gas price of the destination chain is unknown/)
+})
+
+await test('an estimate that failed passes its reason on', () => {
+  assert.match(gasTopUpUsd(multiplier(2), { why: 'no Base node gave a gas price (a.node responded 429)' }).why ?? '', /cannot be estimated: no Base node gave a gas price \(a\.node responded 429\) \(set a fixed value/)
 })
 
 // ---- planning a top-up ----
@@ -76,7 +80,7 @@ test('an estimate of exactly zero is treated as unknown in the multiplier mode',
 const USDC: Token = { chainKey: 'arb', address: '0xa', symbol: 'USDC', decimals: 6, priceUsd: 1 }
 const USDC_BASE: Token = { chainKey: 'bas', address: '0xb', symbol: 'USDC', decimals: 6, priceUsd: 1 }
 const ETH_BASE: Token = { chainKey: 'bas', address: '0x0000000000000000000000000000000000000000', symbol: 'ETH', decimals: 18, priceUsd: 3000 }
-const input = (over: Partial<Parameters<typeof planGasTopUp>[1]> = {}) => ({ source: USDC, destination: USDC_BASE, destNative: ETH_BASE, destNativeBalance: 0n, mainAmount: 100_000_000n, sourceBalance: 200_000_000n, estimatedGasUsd: 0.5, ...over })
+const input = (over: Partial<Parameters<typeof planGasTopUp>[1]> = {}) => ({ source: USDC, destination: USDC_BASE, destNative: ETH_BASE, destNativeBalance: 0n, mainAmount: 100_000_000n, sourceBalance: 200_000_000n, estimatedGas: { usd: 0.5 }, ...over })
 
 test('the extra amount is rounded up to the next base unit', () => {
   // $1.0000001 at $1 with 6 decimals = 1 000 000.1 base units -> 1 000 001
@@ -138,9 +142,9 @@ test('a stop where a token arrives needs gas for the next leg, at the address it
 })
 
 test('the gas for a stop-over is the multiplier of the next leg’s quoted cost', () => {
-  assert.equal(stopOverUsd(multiplier(2), { chainKey: 'bas', address: '0x', arriving: USDC_BASE, nextCostUsd: 0.25 }, 9).usd, 0.5)
+  assert.equal(stopOverUsd(multiplier(2), { chainKey: 'bas', address: '0x', arriving: USDC_BASE, nextCostUsd: 0.25 }, { usd: 9 }).usd, 0.5)
 })
 
 test('a next leg quoted at no cost falls back to the node’s estimate', () => {
-  assert.equal(stopOverUsd(multiplier(2), { chainKey: 'bas', address: '0x', arriving: USDC_BASE, nextCostUsd: 0 }, 0.3).usd, 0.6)
+  assert.equal(stopOverUsd(multiplier(2), { chainKey: 'bas', address: '0x', arriving: USDC_BASE, nextCostUsd: 0 }, { usd: 0.3 }).usd, 0.6)
 })

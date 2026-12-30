@@ -1,0 +1,5 @@
+Source: https://oku.trade/terms-of-service (GFX Labs, Inc. d/b/a Oku Trade, last updated 2 Oct 2026). Read 24 Dec 2026 through sharp-search (first 40,000 of 67,971 characters). EXCERPTS ONLY.
+
+Preamble: "govern your access to and use of the Products provided by GFX Labs ... 'Products' include our websites, applications, interfaces, tools, extensions, APIs, and related services that reference this Agreement".
+s2.3: "Third-Party Protocols reachable through the Products include, without limitation, Uniswap v3, Morpho, and Hyperliquid".
+s4.6.2: no use of a Product by sanctioned persons or residents of comprehensively US-sanctioned territories.

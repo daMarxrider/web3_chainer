@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { solanaSecretKey } from '../derive.ts'
 import { FileStorageManager, FileUnifiedStorage } from './atomiq-storage.ts'
 import { loadSdk } from '../optional.ts'
+import { NotSentError } from '../errors.ts'
 import type { BridgeProvider, Chain, FetchFn, Quote, QuoteRequest, RunContext, Signer, TransferStatus } from '../types.ts'
 
 /**
@@ -26,6 +27,22 @@ const NETWORKS = {
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the SDK is optional, so its types are not available here */
 type Sdk = any
+
+/** Whether the swap address was paid: "sending" when the app stopped or the node's answer was lost in between. */
+type BtcPayment = 'none' | 'sending' | 'sent'
+
+/** What the journal knows about the payment. Journals of older versions noted it only afterwards, so there a missing note proves nothing. */
+function btcPaymentIn(state: { btcTx?: string; btcPayment?: BtcPayment }): BtcPayment {
+  if (state.btcTx) return 'sent'
+  return state.btcPayment ?? 'sending'
+}
+
+/** The end of a Bitcoin swap that ran out. Only if nothing was ever paid is the money certain to be in the wallet. */
+function expired(payment: BtcPayment): TransferStatus {
+  if (payment === 'none') return { state: 'failed', detail: 'The swap expired before any Bitcoin was sent', returned: true }
+  const detail = 'The swap expired or failed before the Bitcoin was confirmed'
+  return { state: 'failed', detail: payment === 'sent' ? detail : `${detail}, and it is unclear whether the Bitcoin was sent. Check the wallet's recent transactions` }
+}
 
 export interface AtomiqOptions {
   /** Where the SDK keeps its swap database; one folder per network. */
@@ -99,8 +116,32 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
     }
   }
 
-  /** Runs whatever steps of the swap are left, from its current state. Used for the first run and for resume. */
-  async function drive(swap: Sdk, dir: 'frombtc' | 'tobtc', ctx: RunContext): Promise<TransferStatus> {
+  /** Pays the swap address. The journal says so before the Bitcoin leaves, so that a lost answer or a crash can never lead to a second payment. */
+  async function payBitcoin(swap: Sdk, ctx: RunContext): Promise<string> {
+    // Exactly the quoted amount: a different amount to the swap address can lose the funds.
+    const amount: bigint = swap.getInput().rawAmount
+    ctx.say(`Sending exactly ${amount} sats to the swap address`)
+    await ctx.checkpoint({ state: { btcPayment: 'sending' } })
+    let btcTx: string
+    try {
+      btcTx = await ctx.adapterFor(net.btc).send({ kind: 'utxo-send', chainKey: net.btc, to: swap.getAddress(), amount }, ctx.signer)
+    } catch (err) {
+      const why = (err as Error).message
+      if (err instanceof NotSentError) {
+        await ctx.checkpoint({ state: { btcPayment: 'none' } })
+        throw new Error(`${why}. No Bitcoin was sent; resume before the swap address expires.`, { cause: err })
+      }
+      throw new Error(`The Bitcoin payment failed while it was being sent (${why}), so it is unclear whether it went out. Resuming waits for it and never pays again.`, { cause: err })
+    }
+    await ctx.checkpoint({ state: { step: 'btc-sent', btcPayment: 'sent', btcTx } })
+    return btcTx
+  }
+
+  /**
+   * Runs whatever steps of the swap are left, from its current state. Used for the first run and for resume.
+   * `btcPayment` is what the journal knows about the payment to the swap address; only "none" allows one.
+   */
+  async function drive(swap: Sdk, dir: 'frombtc' | 'tobtc', ctx: RunContext, btcPayment: BtcPayment): Promise<TransferStatus> {
     const { sdk } = mods
     const wallet = solanaWallet(ctx.signer)
     const state: number = swap.getState()
@@ -126,31 +167,30 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
       if (swap.isRefundable()) {
         ctx.say('The liquidity provider did not pay; refunding on Solana')
         await swap.refund(wallet)
-        return { state: 'failed', detail: 'The liquidity provider did not pay out; the SOL was refunded to the wallet' }
+        return { state: 'failed', detail: 'The liquidity provider did not pay out; the SOL was refunded to the wallet', returned: true }
       }
       return swap.isSuccessful() ? { state: 'done', destTxId: swap.getOutputTxId() ?? undefined } : { state: 'failed', detail: 'The swap ended without a payout' }
     }
 
     // Bitcoin -> SOL
     const S = sdk.FromBTCSwapState
+    let payment = btcPayment
     if (state === S.PR_CREATED) {
+      // An address that is not open yet cannot have been paid.
+      payment = 'none'
       ctx.say('Opening the swap address on Solana (takes a refundable deposit and a watchtower fee in SOL)')
       await swap.commit(wallet, undefined, undefined, beforeSend)
       await saving
       await swap.waitTillCommited()
       await ctx.checkpoint({ state: { step: 'opened' } })
     }
-    if (swap.getState() === S.CLAIM_COMMITED && !ctx.state?.btcTx) {
+    if (swap.getState() === S.CLAIM_COMMITED && payment === 'none') {
       if (Date.now() > swap.getTimeoutTime() - 5 * 60_000) throw new Error('The swap address is about to expire; no Bitcoin was sent. The deposit is released when the swap expires.')
-      const btc = ctx.adapterFor(net.btc)
-      // Exactly the quoted amount: a different amount to the swap address can lose the funds.
-      const amount: bigint = swap.getInput().rawAmount
-      ctx.say(`Sending exactly ${amount} sats to the swap address`)
-      const btcTx = await btc.send({ kind: 'utxo-send', chainKey: net.btc, to: swap.getAddress(), amount }, ctx.signer)
-      await ctx.checkpoint({ state: { step: 'btc-sent', btcTx } })
+      await payBitcoin(swap, ctx)
+      payment = 'sent'
     }
     if (swap.getState() === S.CLAIM_COMMITED) {
-      ctx.say('Waiting for the Bitcoin transaction to confirm')
+      ctx.say(payment === 'sent' ? 'Waiting for the Bitcoin transaction to confirm' : 'The app stopped while paying the swap address, so it is unclear whether the Bitcoin went out. Waiting for it; it is not sent again')
       await swap.waitForBitcoinTransaction((txId?: string, confirmations?: number, target?: number) => {
         if (txId) ctx.say(`Bitcoin transaction ${txId}: ${confirmations ?? 0}/${target ?? '?'} confirmations`)
       })
@@ -164,7 +204,7 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
       }
     }
     if (swap.isSuccessful()) return { state: 'done', destTxId: swap.getOutputTxId() ?? undefined, receivedAmount: swap.getOutput().rawAmount }
-    if (swap.getState() === S.EXPIRED || swap.getState() === S.FAILED) return { state: 'failed', detail: 'The swap expired or failed before the Bitcoin was confirmed' }
+    if (swap.getState() === S.EXPIRED || swap.getState() === S.FAILED) return expired(payment)
     return { state: 'pending', detail: 'Waiting for the swap to settle' }
   }
 
@@ -209,8 +249,8 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
     async run(quote, ctx): Promise<TransferStatus> {
       const { swap } = quote.raw as { swap: Sdk }
       const dir = quote.statusRef.dir as 'frombtc' | 'tobtc'
-      await ctx.checkpoint({ state: { swapId: swap.getId(), dir, step: 'quoted' } })
-      return drive(swap, dir, ctx)
+      await ctx.checkpoint({ state: { swapId: swap.getId(), dir, step: 'quoted', btcPayment: 'none' } })
+      return drive(swap, dir, ctx, 'none')
     },
 
     async resume(ctx): Promise<TransferStatus> {
@@ -219,7 +259,7 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
       const { swapper } = await getSwapper()
       const swap = await swapper.getSwapById(swapId)
       if (!swap) throw new Error(`Atomiq has no swap ${swapId} in its database (${opts.dir}); check it by hand before doing anything else`)
-      return drive(swap, dir, ctx)
+      return drive(swap, dir, ctx, btcPaymentIn(ctx.state ?? {}))
     },
   }
 }

@@ -94,12 +94,22 @@ export async function settingsScreen(sheet: HTMLElement): Promise<void> {
     ? h('fieldset', { class: 'group' }, h('legend', {}, 'Fingerprint'), h('p', { class: 'hint' }, 'On by default. The password is kept on this phone, encrypted with a key that only your fingerprint opens. Adding a fingerprint to the phone turns this off until you turn it on again here.'), h('label', { class: 'check block' }, fingerBox, h('span', {}, `Unlock wallet ${wallet} with a fingerprint`)))
     : null
 
+  const switchNetworks = async (box: HTMLInputElement) => {
+    try {
+      await savePrefs({ testMode: box.checked })
+      flash(prefs().testMode ? 'Test networks on. Reopen a screen to see them.' : 'Real networks on.')
+    } catch (err) {
+      box.checked = prefs().testMode
+      flash((err as Error).message)
+    }
+  }
+
   replace(
     sheet,
     h('h1', { class: 'sheet-title' }, 'Settings'),
     saved,
     h('fieldset', { class: 'group' }, h('legend', {}, 'Look'), THEMES.map((t) => themeRadio(t.id, t.label, t.blurb))),
-    h('fieldset', { class: 'group' }, h('legend', {}, 'Networks'), h('p', { class: 'hint' }, 'Test networks use test funds and keep their own run history. Switch here, or with the Real networks / Test networks button: in the status strip on a desktop, at the top on a phone.'), h('label', { class: 'check block' }, h('input', { type: 'checkbox', name: 'test', checked: prefs().testMode, onChange: async (e: Event) => { await savePrefs({ testMode: (e.target as HTMLInputElement).checked }); flash(prefs().testMode ? 'Test networks on. Reopen a screen to see them.' : 'Real networks on.') } }), h('span', {}, 'Use test networks'))),
+    h('fieldset', { class: 'group' }, h('legend', {}, 'Networks'), h('p', { class: 'hint' }, 'Test networks use test funds and keep their own run history. Switch here, or with the Real networks / Test networks button: in the status strip on a desktop, at the top on a phone.'), h('label', { class: 'check block' }, h('input', { type: 'checkbox', name: 'test', checked: prefs().testMode, onChange: (e: Event) => void switchNetworks(e.target as HTMLInputElement) }), h('span', {}, 'Use test networks'))),
     fingerGroup,
     h('fieldset', { class: 'group' }, h('legend', {}, 'Defaults'), form),
   )

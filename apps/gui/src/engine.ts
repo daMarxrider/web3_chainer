@@ -1,14 +1,15 @@
 import {
   loadTokenList,
   TokenIndex,
-  BUILTIN_CHAINS,
+  appChains,
   bitcoinAdapter,
   cctpProvider,
+  raydiumProvider,
+  directSwapProviders,
   chainAddress,
   evmAdapter,
   findChain,
   findPipelineRoutes,
-  lifiChains,
   lifiProvider,
   lifiToken,
   lifiTokens,
@@ -17,7 +18,11 @@ import {
   mayaProvider,
   TransitPool,
   addAddress,
+  assertOwnStops,
+  carryOut,
+  checkTransferLimit,
   chooseSaved,
+  isRunning,
   estimateGasUsd,
   persistTransit,
   planGasTopUp,
@@ -33,11 +38,14 @@ import {
   newPipeline,
   parseUnits,
   pipelineFromRoute,
+  isWanted,
+  pickHoldings,
   planSweep,
   removeAddress,
   removeRoute,
   removeSchedule,
   resolveRecipient,
+  savedToken,
   saveRoute,
   saveSchedule,
   isNative,
@@ -45,11 +53,13 @@ import {
   type SavedSweep,
   type SavedTransfer,
   type Schedule,
+  type ScheduleRunner,
   type SweepPlan,
   type PipelineLeg,
   runPipeline,
   saveSettings,
   solanaAdapter,
+  testnetOf,
   thorchainProvider,
   unlock,
   type AccountRecord,
@@ -67,9 +77,6 @@ import {
 } from '@chainer/core'
 import { invoke } from '@tauri-apps/api/core'
 import { localStore, moveWebviewData, tauriStore } from './storage.ts'
-
-/** Test networks standing in for each main network in test mode (same table as the CLI). */
-const TESTNET_OF: Record<string, string> = { eth: 'eths', opt: 'opst', arb: 'arbs', bas: 'bast' }
 
 /** Liquid tokens tried as stop-overs when two chains have no direct connection. */
 const HUBS: [chain: string, token: string][] = [
@@ -129,14 +136,38 @@ class Engine {
   testMode = false
   session?: Session
   private chainList?: Promise<Chain[]>
-  /** Transit wallets made for the last route search; stored when a route that uses them runs. */
-  private pool?: TransitPool
+  /** The transit wallets each found route passes through; stored when the route runs. Kept per route, so a later search cannot lose them. */
+  private readonly pools = new WeakMap<Route, TransitPool>()
+  private jobs = 0
+
+  /** True while a transfer, sweep or schedule is being carried out in this window. */
+  get busy(): boolean {
+    return this.jobs > 0
+  }
+  /** Counts `work` as a running job until it ends. */
+  async asJob<T>(work: () => Promise<T>): Promise<T> {
+    this.jobs++
+    try {
+      return await work()
+    } finally {
+      this.jobs--
+    }
+  }
+
+  /**
+   * Switches between real and test networks. Refused while a job runs: its remaining transfers would be
+   * filed under the other mode, where nobody looks for them.
+   */
+  setTestMode(on: boolean): void {
+    if (on !== this.testMode && this.busy) throw new Error('A transfer is still running. Switch networks once it has finished.')
+    this.testMode = on
+  }
 
   /** Journal and runs of test mode are kept apart from real ones. */
   get runStore(): Store {
     if (!this.testMode) return this.store
     const s = this.store
-    return { get: (k) => s.get(`testnet/${k}`), set: (k, v) => s.set(`testnet/${k}`, v), keys: async (p) => (await s.keys(`testnet/${p}`)).map((k) => k.slice('testnet/'.length)) }
+    return { settleMs: s.settleMs, get: (k) => s.get(`testnet/${k}`), set: (k, v) => s.set(`testnet/${k}`, v), keys: async (p) => (await s.keys(`testnet/${p}`)).map((k) => k.slice('testnet/'.length)) }
   }
 
   /**
@@ -173,7 +204,7 @@ class Engine {
   }
 
   chains(): Promise<Chain[]> {
-    return (this.chainList ??= lifiChains(withTimeout).then((found) => [...found, ...BUILTIN_CHAINS.filter((t) => !found.some((c) => c.key === t.key))]))
+    return (this.chainList ??= appChains(withTimeout, this.settings.rpc))
   }
 
   /** Finds a chain by key, id or name; in test mode a main network becomes its test network. */
@@ -181,7 +212,7 @@ class Engine {
     const chains = await this.chains()
     const chain = findChain(chains, query)
     if (!this.testMode || chain.testnet) return chain
-    const test = chains.find((c) => c.key === TESTNET_OF[chain.key])
+    const test = testnetOf(chain, chains)
     if (!test) throw new Error(`${chain.name} has no test network here, so it cannot be tested with test funds`)
     return test
   }
@@ -211,7 +242,7 @@ class Engine {
 
   async providers(): Promise<BridgeProvider[]> {
     const chains = await this.chains()
-    const all = [lifiProvider(withTimeout, chains, this.settings), cctpProvider(withTimeout, chains), thorchainProvider(withTimeout, chains), mayaProvider(withTimeout, chains)]
+    const all = [lifiProvider(withTimeout, chains, this.settings), cctpProvider(withTimeout, chains), ...directSwapProviders(withTimeout, chains, this.settings), thorchainProvider(withTimeout, chains), mayaProvider(withTimeout, chains), raydiumProvider(withTimeout, chains, this.settings)]
     return all.filter((p) => !this.settings.disabledProviders.includes(p.name))
   }
 
@@ -259,7 +290,7 @@ class Engine {
     const fromAddress = this.ownAddress(fromChain)
     const providers = await this.providers()
     // A wallet with no address on a stop-over chain (a single private key) gets a transit wallet for it.
-    const pool = (this.pool = new TransitPool(await this.accounts()))
+    const pool = new TransitPool(await this.accounts())
     const addressOn = (chainKey: string) => {
       const chain = chains.find((c) => c.key === chainKey)!
       return session.account.addresses[addressSlot(chain)] ?? pool.addressOn(chain)
@@ -272,6 +303,7 @@ class Engine {
     })
     const routes = found.routes.filter((r) => transitAllowed(r, pool, this.settings.gasTopUp.mode !== 'off'))
     if (routes.length === 0 && found.routes.length > 0) throw new Error("The only routes stop on a chain where this wallet has no address, with a token other than that chain's own coin. Import a seed phrase wallet, or choose another route.")
+    for (const r of routes) this.pools.set(r, pool)
     return { routes, errors: found.errors }
   }
 
@@ -303,14 +335,11 @@ class Engine {
       if (spent + amount > sourceBalance) throw new Error(`The wallet cannot pay the gas for ${chain.name} (about ${usd.toFixed(2)} USD) on top of the transfer; send a smaller amount, or turn the gas top-up off in Settings`)
       spent += amount
       // The transfer to the stop-over address has to be one leg, or it would need stop-overs of its own.
-      const keep = this.pool
       let candidates: Route[]
       try {
         candidates = (await this.findRoutes(first.from, native, amount, stop.address)).routes
       } catch (err) {
         throw new Error(`Cannot send gas ahead to ${chain.name}: ${(err as Error).message}. Turn the gas top-up off in Settings or get some ${chain.nativeSymbol} there first.`)
-      } finally {
-        this.pool = keep
       }
       const direct = candidates.find((r) => r.legs.length === 1)
       if (!direct) throw new Error(`No direct route to send gas ahead to ${chain.name}; turn the gas top-up off in Settings or use a seed phrase wallet`)
@@ -329,17 +358,14 @@ class Engine {
     const toChain = chains.find((c) => c.key === last.to.chainKey)!
     const destNative = await lifiToken(withTimeout, toChain, toChain.nativeSymbol)
     const [have] = await this.adapterFor(toChain).getBalances(last.toAddress, [destNative])
-    const estimatedGasUsd = setting.mode === 'multiplier' ? await estimateGasUsd(toChain, withTimeout) : undefined
-    const { topUp, why } = planGasTopUp(setting, { source: first.from, destination: last.to, destNative, destNativeBalance: have!, mainAmount, sourceBalance, estimatedGasUsd })
+    const estimatedGas = setting.mode === 'multiplier' ? await estimateGasUsd(toChain, withTimeout) : undefined
+    const { topUp, why } = planGasTopUp(setting, { source: first.from, destination: last.to, destNative, destNativeBalance: have!, mainAmount, sourceBalance, estimatedGas })
     if (!topUp) return { note: why }
-    const keep = this.pool
     try {
       const routes = (await this.findRoutes(first.from, destNative, topUp.amount, last.toAddress)).routes
       return { route: routes[0], note: routes[0] ? undefined : 'no route for it' }
     } catch (err) {
       return { note: `no route for it (${(err as Error).message})` }
-    } finally {
-      this.pool = keep
     }
   }
 
@@ -357,9 +383,19 @@ class Engine {
     return [...plan.stops.map((t) => t.route), ...(plan.topUp ? [plan.topUp] : [])]
   }
 
-  /** Runs that were started and have not finished (the app was closed, crashed or a leg failed). */
+  /** Runs that were started, have not finished and are not running now (the app was closed, crashed or a leg failed). */
   async unfinished(): Promise<PipelineRecord[]> {
-    return (await listPipelines(this.runStore)).filter((r) => r.state !== 'done' && r.wallet === this.session?.walletName).reverse()
+    const runs = (await listPipelines(this.runStore)).filter((r) => r.state !== 'done' && r.wallet === this.session?.walletName).reverse()
+    const running = await this.runningNow(runs)
+    return runs.filter((r) => !running.has(r.id))
+  }
+
+  /** Ids of the runs being carried out right now, here or in another window or the command line. */
+  async runningNow(runs: PipelineRecord[]): Promise<Set<string>> {
+    const store = this.runStore
+    const open = runs.filter((r) => r.state !== 'done')
+    const flags = await Promise.all(open.map((r) => isRunning(store, r)))
+    return new Set(open.filter((_, i) => flags[i]).map((r) => r.id))
   }
 
   /** Checks the wallet matches the run, then runs it; used by new runs and resumed ones. */
@@ -371,12 +407,15 @@ class Engine {
     for (const name of new Set(record.legs.flatMap((l) => (l.wallet ? [l.wallet] : [])))) others.set(name, await unlock(this.store, name, session.password))
     for (const leg of record.legs) {
       const chain = chains.find((c) => c.key === leg.from.chainKey)
+      if (chain && chain.testnet !== this.testMode) throw new Error(`This transfer is for ${chain.testnet ? 'test' : 'real'} networks and the app is set to ${this.testMode ? 'test' : 'real'} networks; nothing was sent`)
       const legSigner = leg.wallet ? others.get(leg.wallet)! : session.signer
       if (chain && chainAddress(legSigner, chain) !== (leg.fromAddress ?? record.fromAddress)) throw new Error('The wallet no longer matches the address this run was created for')
     }
+    await assertOwnStops(this.store, record.legs.slice(0, -1).map((l) => l.toAddress))
     return runPipeline(record, {
       store: this.runStore,
-      settings: this.settings,
+      // The limit is for real money.
+      settings: this.testMode ? { ...this.settings, maxUsdPerTransfer: null } : this.settings,
       signer: session.signer,
       signerFor: (name) => others.get(name)!,
       providers: await this.providers(),
@@ -391,11 +430,18 @@ class Engine {
     return this.execute(record, onEvent)
   }
 
+  /** Stores the transit wallets a route passes through and returns which wallet signs from which address. */
+  private async saveTransit(route: Route): Promise<((address: string) => string | undefined) | undefined> {
+    const { password } = this.requireSession()
+    const pool = this.pools.get(route)
+    return pool && persistTransit(this.store, pool, route, () => Promise.resolve(password))
+  }
+
   /** Starts the chosen route as a run and reports every step; resolves with the finished record. */
   async run(route: Route, geoAccepted: string[], onEvent: RunEvent, options: { wholeBalance?: boolean } = {}): Promise<PipelineRecord> {
     const session = this.requireSession()
     // Transit wallets the route passes through are stored (encrypted) before anything is sent to them.
-    const walletOf = this.pool ? await persistTransit(this.store, this.pool, route, async () => session.password) : undefined
+    const walletOf = await this.saveTransit(route)
     const record = pipelineFromRoute(route, session.walletName, geoAccepted, walletOf)
     if (options.wholeBalance) record.legs[0]!.amount = 'all'
     return this.execute(record, onEvent)
@@ -412,6 +458,7 @@ class Engine {
   /** Runs the plan's gas transfers first; the main route never starts if one of them fails. */
   private async runStops(plan: GasPlan, geo: string[], onEvent: RunEvent): Promise<void> {
     this.checkGeo(plan, geo)
+    await assertOwnStops(this.store, plan.stops.map((t) => t.stop.address))
     for (const t of plan.stops) {
       const done = await this.run(t.route, geo, (r, i, m) => onEvent(r, i, `Gas for ${t.stop.chainKey}: ${m}`))
       if (done.state !== 'done') throw new Error(`The gas for ${t.stop.chainKey} did not arrive, so the main transfer was not started`)
@@ -430,6 +477,11 @@ class Engine {
 
   /** Runs a route together with the gas transfers planned for it (see planGas). */
   async runWithGas(route: Route, geoAccepted: string[], onEvent: RunEvent, plan: GasPlan, options: { wholeBalance?: boolean } = {}): Promise<PipelineRecord> {
+    // Checked again right before signing; here so that no gas is sent ahead for a transfer that is refused then.
+    const first = route.legs[0]!
+    if (!this.testMode) checkTransferLimit(this.settings, first.request.from, first.request.amount, first.toAmountUsd)
+    // The stop-over wallets belong to this route: they are stored before gas is sent to them.
+    await this.saveTransit(route)
     await this.runStops(plan, geoAccepted, onEvent)
     const main = await this.run(route, geoAccepted, onEvent, options)
     await this.runTopUp(plan, geoAccepted, onEvent, main)
@@ -451,6 +503,8 @@ class Engine {
   /** Runs a hand-written list of legs; each leg takes the best route when it starts. */
   async runPlan(legs: Omit<PipelineLeg, 'state'>[], geoAccepted: string[], onEvent: RunEvent, plan?: GasPlan): Promise<PipelineRecord> {
     const session = this.requireSession()
+    const { from, amount } = legs[0]!
+    if (plan?.stops.length && !this.testMode && amount !== 'all') checkTransferLimit(this.settings, from, BigInt(amount))
     if (plan) await this.runStops(plan, geoAccepted, onEvent)
     const record = newPipeline(session.walletName, legs[0]!.fromAddress!, legs, geoAccepted)
     const main = await this.execute(record, onEvent)
@@ -475,14 +529,6 @@ class Engine {
   }
 
   // ---- tokens and addresses by name ----
-
-  /** "USDC@arbitrum": resolved on the current network mode. */
-  async resolveSpec(spec: string): Promise<{ chain: Chain; token: Token }> {
-    const [symbol, chainQuery] = spec.split('@')
-    if (!symbol || !chainQuery) throw new Error(`"${spec}" should look like TOKEN@chain`)
-    const chain = await this.resolveChain(chainQuery)
-    return { chain, token: await lifiToken(withTimeout, chain, symbol) }
-  }
 
   /** The recipient for a destination chain: the wallet's own address, or an address book label or address. */
   recipientOn(chain: Chain, typed?: string): string {
@@ -511,15 +557,14 @@ class Engine {
 
   // ---- sweep ----
 
-  /** Plans moving the chosen tokens of one chain to another, one transfer per token. */
-  async planSweep(fromChain: Chain, toChain: Chain, symbols: string[] | undefined, targetSymbol: string | undefined, recipient?: string): Promise<{ plan: SweepPlan; toAddress: string }> {
+  /** Plans moving the chosen tokens of one chain to another, one transfer per token. `wanted` holds addresses, or symbols where only those are known. */
+  async planSweep(fromChain: Chain, toChain: Chain, wanted: string[] | undefined, targetSymbol: string | undefined, recipient?: string): Promise<{ plan: SweepPlan; toAddress: string }> {
     const toAddress = this.recipientOn(toChain, recipient)
-    const wanted = symbols?.map((x) => x.toLowerCase())
     const index = await this.tokenIndex()
     // Tokens LI.FI's screening flags (scam airdrops, mostly) are never swept.
-    const sourceTokens = (await this.tokens(fromChain)).filter((t) => t.screening !== 'flagged' && (!wanted || wanted.includes(t.symbol.toLowerCase())))
+    const sourceTokens = (await this.tokens(fromChain)).filter((t) => t.screening !== 'flagged' && isWanted(t, wanted))
     const balances = await this.adapterFor(fromChain).getBalances(this.ownAddress(fromChain), sourceTokens)
-    const holdings = sourceTokens.map((token, i) => ({ token, balance: balances[i]! }))
+    const { holdings, skipped } = pickHoldings(sourceTokens.map((token, i) => ({ token, balance: balances[i]! })), wanted)
     const order = { listed: 0, screened: 1, unknown: 2, flagged: 3 } as const
     // Same symbol on the destination: the best-trusted one, so a look-alike with the same symbol is never picked.
     const destTokens = (await this.tokens(toChain)).filter((d) => d.screening !== 'flagged').sort((a, b) => order[index.trust(a, toChain)] - order[index.trust(b, toChain)])
@@ -538,6 +583,7 @@ class Engine {
         return routes[0]
       },
     })
+    plan.skipped.push(...skipped)
     return { plan, toAddress }
   }
 
@@ -556,9 +602,45 @@ class Engine {
     return loadRoute(this.store, name)
   }
 
+  /**
+   * Why a saved route must wait for another wallet, or undefined when the open one is right. One saved
+   * without a wallet means the first wallet, as on the command line.
+   */
+  async otherWallet(saved: SavedRoute): Promise<string | undefined> {
+    const open = this.requireSession().walletName
+    const needed = saved.wallet ?? (await this.accounts())[0]?.name
+    return needed === open ? undefined : `it was saved for wallet "${needed}" and "${open}" is open`
+  }
+  private async requireWalletOf(saved: SavedRoute): Promise<void> {
+    const other = await this.otherWallet(saved)
+    if (other) throw new Error(`"${saved.name}" cannot run now: ${other}. Nothing was sent. Lock the app and unlock the other wallet first.`)
+  }
+
+  /** Plans a saved sweep again. */
+  async prepareSavedSweep(saved: SavedSweep) {
+    await this.requireWalletOf(saved)
+    const [fromChain, toChain] = await Promise.all([this.resolveChain(saved.fromChain), this.resolveChain(saved.toChain)])
+    // On a test network standing in for the saved chain the addresses are others, so the symbols count there.
+    const wanted = (fromChain.key === saved.fromChain ? saved.tokenAddresses : undefined) ?? saved.tokens
+    const address = toChain.key === saved.toChain ? saved.targetAddress : undefined
+    const target = saved.target === undefined ? undefined : (await savedToken(saved.target, address, this.lookupOn(toChain))).address
+    return { ...(await this.planSweep(fromChain, toChain, wanted, target, saved.recipient)), fromChain, toChain }
+  }
+
+  private lookupOn(chain: Chain) {
+    return { find: (x: string) => this.token(chain, x), all: () => this.tokens(chain) }
+  }
+  /** The chain and token of one side of a saved transfer. */
+  private async resolveSaved(spec: string, address: string | undefined): Promise<{ chain: Chain; token: Token }> {
+    const [symbol = '', chainKey = ''] = spec.split('@')
+    const chain = await this.resolveChain(chainKey)
+    return { chain, token: await savedToken(symbol, chain.key === chainKey ? address : undefined, this.lookupOn(chain)) }
+  }
+
   /** Quotes a saved transfer again along its saved path (or the best route if it allows that) and checks its minimum. */
   async prepareSaved(saved: SavedTransfer) {
-    const [a, b] = await Promise.all([this.resolveSpec(saved.from), this.resolveSpec(saved.to)])
+    await this.requireWalletOf(saved)
+    const [a, b] = await Promise.all([this.resolveSaved(saved.from, saved.fromAddress), this.resolveSaved(saved.to, saved.toAddress)])
     const toAddress = this.recipientOn(b.chain, saved.recipient)
     const [balance] = await this.adapterFor(a.chain).getBalances(this.ownAddress(a.chain), [a.token])
     const amount = saved.amount === 'all' ? balance! : BigInt(saved.amount)
@@ -574,6 +656,10 @@ class Engine {
   }
   async saveSchedule(s: Schedule): Promise<void> {
     await saveSchedule(this.store, s)
+  }
+  /** Runs a schedule if it is due and nobody else is running it. Returns whether it was looked into. */
+  async carryOut(id: string, run: ScheduleRunner): Promise<boolean> {
+    return this.asJob(() => carryOut(this.store, id, run))
   }
   async removeSchedule(id: string): Promise<void> {
     await removeSchedule(this.store, id)

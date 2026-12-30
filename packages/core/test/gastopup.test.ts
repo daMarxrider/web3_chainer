@@ -5,7 +5,7 @@ import { estimateGasUsd, gasTopUpUsd, parseGasTopUp, planGasTopUp, defaultSettin
 const USDC: Token = { chainKey: 'arb', address: '0xA', symbol: 'USDC', decimals: 6, priceUsd: 1 }
 const OUT: Token = { chainKey: 'bas', address: '0xB', symbol: 'USDC', decimals: 6, priceUsd: 1 }
 const ETH: Token = { chainKey: 'bas', address: '0x0000000000000000000000000000000000000000', symbol: 'ETH', decimals: 18, priceUsd: 2000 }
-const base = { source: USDC, destination: OUT, destNative: ETH, destNativeBalance: 0n, mainAmount: 100_000_000n, sourceBalance: 200_000_000n, estimatedGasUsd: 0.5 }
+const base = { source: USDC, destination: OUT, destNative: ETH, destNativeBalance: 0n, mainAmount: 100_000_000n, sourceBalance: 200_000_000n, estimatedGas: { usd: 0.5 } }
 const mult = (multiplier: number): GasTopUpSetting => ({ mode: 'multiplier', multiplier, fixedUsd: 2 })
 const fixed = (fixedUsd: number): GasTopUpSetting => ({ mode: 'fixed', multiplier: 2, fixedUsd })
 
@@ -15,14 +15,14 @@ test('the default is twice the estimated gas cost', () => {
 })
 test('the multiplier is adjustable and the fixed mode ignores the estimate', () => {
   assert.equal(planGasTopUp(mult(3), base).topUp!.usd, 1.5)
-  assert.equal(planGasTopUp(fixed(4), { ...base, estimatedGasUsd: undefined }).topUp!.amount, 4_000_000n)
+  assert.equal(planGasTopUp(fixed(4), { ...base, estimatedGas: undefined }).topUp!.amount, 4_000_000n)
 })
 test('without a gas estimate the multiplier mode says what to do', () => {
-  assert.match(planGasTopUp(mult(2), { ...base, estimatedGasUsd: undefined }).why!, /fixed value/)
+  assert.match(planGasTopUp(mult(2), { ...base, estimatedGas: undefined }).why!, /fixed value/)
 })
 test('off does nothing; the sanity cap holds', () => {
   assert.deepEqual(planGasTopUp({ ...fixed(1), mode: 'off' }, base), {})
-  assert.equal(gasTopUpUsd(mult(20), 100).usd, 50)
+  assert.equal(gasTopUpUsd(mult(20), { usd: 100 }).usd, 50)
 })
 test('not needed or not possible: reasons given', () => {
   const s = mult(2)
@@ -48,9 +48,8 @@ test('the estimate is the node gas price times the onward gas units times the co
   const chain: Chain = { family: 'evm', key: 'bas', id: 8453, name: 'Base', nativeSymbol: 'ETH', nativePriceUsd: 2000, rpcUrls: ['http://rpc.test'], testnet: false }
   const fetchFn: typeof fetch = async (_url, init) => new Response(JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(String(init!.body)).id, result: '0x3b9aca00' }), { status: 200 })
   // 1 gwei x 150 000 gas = 0.00015 ETH = $0.30
-  const usd = await estimateGasUsd(chain, fetchFn)
+  const { usd } = await estimateGasUsd(chain, fetchFn)
   assert.ok(Math.abs(usd! - 0.3) < 1e-9)
-  assert.equal(await estimateGasUsd({ ...chain, nativePriceUsd: undefined }, fetchFn), undefined)
 })
 
 import { stopOverUsd, stopOvers, transitAllowed, TransitPool } from '../src/index.ts'
@@ -67,8 +66,8 @@ test('stop-overs are the chains between legs where something other than the coin
 })
 test('the stop-over gas is the multiplier of the next leg cost, or the estimate when the quote has none, or the fixed value', () => {
   const stop = { chainKey: 'sol', address: 'a', arriving: SPL, nextCostUsd: 0.04 }
-  assert.equal(stopOverUsd(mult(2), stop, 9).usd, 0.08)
-  assert.equal(stopOverUsd(mult(2), { ...stop, nextCostUsd: 0 }, 0.25).usd, 0.5)
+  assert.equal(stopOverUsd(mult(2), stop, { usd: 9 }).usd, 0.08)
+  assert.equal(stopOverUsd(mult(2), { ...stop, nextCostUsd: 0 }, { usd: 0.25 }).usd, 0.5)
   assert.equal(stopOverUsd(fixed(1), stop, undefined).usd, 1)
   assert.match(stopOverUsd(mult(2), { ...stop, nextCostUsd: 0 }, undefined).why!, /unknown/)
 })

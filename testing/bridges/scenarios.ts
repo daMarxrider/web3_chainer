@@ -11,7 +11,7 @@ import { entropyToMnemonic, mnemonicToSeedSync } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
 import { mnemonicToAccount } from 'viem/accounts'
 import { cctpProvider, defaultSettings, lifiChains, lifiProvider, lifiToken, lifiTokens, MAYA, THORCHAIN, thorProvider, walletAddresses, type Action, type Chain, type EvmTxAction, type FetchFn, type Quote, type QuoteRequest, type ThorConfig, type Token } from '../../packages/core/src/index.ts'
-import { must, ZERO_ADDRESS } from '../kit.ts'
+import { must, PRICED_GAS, withGasNode, ZERO_ADDRESS } from '../kit.ts'
 import type { Service } from './contracts.ts'
 
 /** The service understood the request but is not trading right now: reported, not a failed check. */
@@ -99,14 +99,14 @@ function lifiSteps(fetchFn: FetchFn): Step[] {
 // ---- Circle CCTP -------------------------------------------------------------
 
 const evm = (key: string, id: number, testnet: boolean): Chain => ({ family: 'evm', key, id, name: key, nativeSymbol: 'ETH', rpcUrls: [], testnet })
-// No RPC endpoints: the gas estimate of a quote is not the subject here, Circle's API is.
-const CCTP_CHAINS = [evm('bas', 8453, false), evm('arb', 42161, false), evm('bast', 84532, true), evm('arbt', 421614, true)]
+// A stand-in gas node: the gas estimate of a quote is not the subject here, Circle's API is.
+const CCTP_CHAINS = [evm('bas', 8453, false), evm('arb', 42161, false), evm('bast', 84532, true), evm('arbt', 421614, true)].map((c) => ({ ...c, ...PRICED_GAS }))
 const usdc = (chainKey: string, address: string): Token => ({ chainKey, address, symbol: 'USDC', decimals: 6 })
 const CCTP_MAINNET: QuoteRequest = { from: usdc('bas', BASE_USDC), to: usdc('arb', '0xaf88d065e77c8cC2239327C5EDb3A432268e5831'), amount: USDC_25, fromAddress: SENDER, toAddress: SENDER, slippage: 0 }
 const CCTP_TESTNET: QuoteRequest = { ...CCTP_MAINNET, from: usdc('bast', '0x036CbD53842c5426634e7929541eC2318f3dCF7e'), to: usdc('arbt', '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d') }
 
 function cctpSteps(fetchFn: FetchFn): Step[] {
-  const provider = cctpProvider(fetchFn, CCTP_CHAINS)
+  const provider = cctpProvider(withGasNode(fetchFn), CCTP_CHAINS)
   const step = (name: string, run: () => Promise<void>): Step => ({ service: 'Circle CCTP', name, run })
   const quotesBoth = (network: string, request: QuoteRequest) =>
     step(`quotes a fast and a standard transfer of 25 USDC (${network})`, async () => {

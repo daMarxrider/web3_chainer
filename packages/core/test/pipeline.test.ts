@@ -91,6 +91,7 @@ function world(links: [Token, Token, number][], start: [Token, bigint][]) {
       sent.push(q)
       return `0xtx${sent.length}`
     },
+    sendCost: () => Promise.resolve(50_000n),
     waitForConfirmation: async () => true,
   })
 
@@ -399,12 +400,35 @@ test('a coin balance that only covers the gas reserve stops the leg with nothing
   assert.deepEqual([result.state, result.legs[0]!.error, w.sent.length], ['failed', 'The ETH balance is too small to cover gas for this leg', 0])
 })
 
-test('pinning: all of a coin whose price is unknown is sent without a gas reserve', async () => {
-  // Without a price the reserve cannot be sized; guards today's behaviour, which leaves gas to the chain to refuse.
+await test('sending all of a coin whose price is unknown keeps twice the chain’s own fee estimate back', async () => {
+  // The chain asks 50_000 units per transaction in this world.
   const unpriced = { ...COIN, priceUsd: undefined }
   const w = world([[unpriced, Z, 1]], [[unpriced, 1_000_000n]])
   await runPipeline(allOf(unpriced, Z), w.deps(memoryStore()))
-  assert.deepEqual(w.sent.map((q) => q.request.amount), [1_000_000n])
+  assert.deepEqual(w.sent.map((q) => q.request.amount), [900_000n])
+})
+
+await test('a quote that names no cost does not count as free gas', async () => {
+  const w = world([[COIN, Z, 1]], [[COIN, 1_000_000n]])
+  const free: BridgeProvider = {
+    ...w.provider,
+    getQuotes: async (r, prefer) => {
+      const quotes = await w.provider.getQuotes(r, prefer)
+      for (const q of quotes) q.costUsd = 0
+      return quotes
+    },
+  }
+  await runPipeline(allOf(COIN, Z), { ...w.deps(memoryStore()), providers: [free] })
+  assert.deepEqual(w.sent.map((q) => q.request.amount), [900_000n])
+})
+
+await test('when the fee of an unpriced coin cannot be read, the leg stops with the reason and nothing is sent', async () => {
+  const unpriced = { ...COIN, priceUsd: undefined }
+  const w = world([[unpriced, Z, 1]], [[unpriced, 1_000_000n]])
+  const deps = w.deps(memoryStore())
+  const adapterFor = (key: string): ChainAdapter => ({ ...deps.adapterFor(key), sendCost: () => Promise.reject(new Error('a.node responded 503')) })
+  const result = await runPipeline(allOf(unpriced, Z), { ...deps, adapterFor })
+  assert.deepEqual([result.legs[0]?.error, w.sent.length], ['The gas to keep back for sending all ETH could not be worked out, so nothing was sent: a.node responded 503', 0])
 })
 
 test('sending all of a token sends every unit, as gas is paid in the coin', async () => {

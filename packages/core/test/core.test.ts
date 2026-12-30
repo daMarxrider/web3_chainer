@@ -138,7 +138,7 @@ test('LI.FI quote: gas is extra cost, included fees are not counted twice, ERC-2
     gasLimit: 21000n,
     approval: { token: usdcArb.address, spender: '0xspender', amount: 100_000_000n },
   })
-  assert.deepEqual(q.statusRef, { tool: 'across', fromChain: 42161, toChain: 8453 })
+  assert.deepEqual(q.statusRef, { tool: 'across', fromChain: 42161, toChain: 8453, toToken: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' })
   assert.throws(() => lifiAction({ ...lifi, transactionRequest: undefined }, request), /no transaction/)
 })
 
@@ -173,6 +173,7 @@ function fakeAdapter(log: string[], opts: { sendFails?: boolean; reverts?: boole
       if (opts.sendFails) throw new Error('rpc timeout')
       return '0xhash'
     },
+    sendCost: () => Promise.resolve(1n),
     waitForConfirmation: async () => !opts.reverts,
   }
 }

@@ -2,10 +2,14 @@
  * A fake world for running the real chainer command offline: the chains, tokens, balances and
  * routes that the fake network (preload.ts) answers with. Tests describe one per scenario.
  */
+import type { FakeNode } from '../dexnode.ts'
+
 export interface WorldChain {
   key: string
   id: number
   name: string
+  /** A Solana-like chain: its node answers balance questions, and every account there is empty. */
+  svm?: boolean
   coin: string
   /** USD price of the chain's coin. */
   price?: number
@@ -32,6 +36,8 @@ export interface WorldRoute {
   seconds?: number
 }
 export interface World {
+  /** Uniswap v3 style contracts and pools by chain key. */
+  dex?: Record<string, FakeNode>
   chains: WorldChain[]
   tokens: WorldToken[]
   /** address (any case) -> "chainKey:tokenAddress" (any case; the zero address for the coin) -> base units */

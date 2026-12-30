@@ -4,13 +4,13 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { decodeFunctionData, erc20Abi } from 'viem'
-import { chainer, DIAMOND, FRIEND, home, lastError, ME, standardWorld, TOKENS, ZERO } from './run.ts'
+import { chainer, DIAMOND, FRIEND, home, KEY, KEY_ADDRESS, lastError, ME, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
 const approvedAmount = (data: `0x${string}`) => (decodeFunctionData({ abi: erc20Abi, data }).args as readonly [string, bigint])[1]
 const saveNightly = (dir: string, world: World = standardWorld(), extra: string[] = []) => chainer(dir, world, ['route', 'save', 'nightly', '100', 'USDC', 'arb', 'bas', ...extra])
 
-describe('saved routes, sweeps, plans and schedules', { concurrency: true }, () => {
+describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => {
   // ---- saving routes ----
 
   test('a saved route keeps its tokens, amount and path', async (t) => {
@@ -400,7 +400,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: true }, () 
     await scheduleAt(dir, '2020-01-01T00:00:00Z')
     const r = await chainer(dir, standardWorld(), ['daemon', '--once'])
     const list = await chainer(dir, standardWorld(), ['schedule', 'list'])
-    assert.deepEqual([r.out.includes('Running "nightly"'), r.out.includes(`Done. Received 99.9 USDC at ${ME}`), /\sdone\s/.test(list.out)], [true, true, true])
+    assert.deepEqual([r.out.includes('Running "nightly"'), r.out.includes(`Done. Received 99.9 USDC at ${ME}`), /\sdone\s.*\sok\s*$/m.test(list.out)], [true, true, true])
   })
 
   test('the daemon leaves a schedule that is not due yet', async (t) => {
@@ -433,6 +433,123 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: true }, () 
     await saveNightly(dir, standardWorld({ routes: [{ from: 'USDC@arb', to: 'USDC@bas', tool: 'across', rate: 0.999 }] }))
     await chainer(dir, standardWorld(), ['schedule', 'add', 'nightly', '--at', '2020-01-01T00:00:00Z'], { input: 'no\n' })
     const r = await chainer(dir, standardWorld({ routes: [{ from: 'USDC@arb', to: 'USDC@bas', tool: 'across', rate: 0.999 }] }), ['daemon', '--once'])
+    const list = await chainer(dir, standardWorld(), ['schedule', 'list'])
     assert.deepEqual([r.out.includes('Cancelled: the location confirmation was not given. Nothing was sent.'), r.broadcasts], [true, []])
+    assert.match(list.out, /nightly\s+done\s.*skipped: a restricted service was not confirmed when this schedule was created/)
+  })
+
+  test('a scheduled sweep that finds nothing to send does not say "ok"', async (t) => {
+    const dir = await home(t)
+    await chainer(dir, standardWorld(), ['route', 'save-sweep', 'tidy', 'arbitrum', 'base'])
+    await chainer(dir, standardWorld(), ['schedule', 'add', 'tidy', '--at', '2020-01-01T00:00:00Z'], { input: 'yes\n' })
+    const r = await chainer(dir, standardWorld({ balances: {} }), ['daemon', '--once'])
+    const list = await chainer(dir, standardWorld(), ['schedule', 'list'])
+    assert.deepEqual([r.out.includes('Nothing to send.'), r.broadcasts], [true, []])
+    assert.match(list.out, /tidy\s+done\s.*nothing to send/)
+  })
+
+  const deposits = (r: Run) => r.broadcasts.filter((b) => b.data === '0xdeadbeef').length
+  const once = ['daemon', '--once', '--gas-topup', 'off']
+  const inFlight = ({ stdout }: { stdout: string }) => stdout.includes('waiting for the funds to arrive')
+
+  test('a scheduled transfer interrupted in flight is not sent again, and is resumed at once instead', async (t) => {
+    const dir = await home(t)
+    await saveNightly(dir)
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    const first = await chainer(dir, standardWorld({ status: 'PENDING' }), once, { signalWhen: inFlight })
+    const second = await chainer(dir, standardWorld(), once)
+    const list = await chainer(dir, standardWorld(), ['schedule', 'list'])
+    const id = /chainer resume (\w+)/.exec(first.err)?.[1] ?? 'none'
+    const resumed = await chainer(dir, standardWorld(), ['resume', id])
+    assert.deepEqual([deposits(first), deposits(second), deposits(resumed), resumed.code], [1, 0, 0, 0])
+    assert.match(list.out, /done\s.*started; if it did not finish, resume it/)
+  })
+
+  test('two daemons on one data folder send a schedule once', async (t) => {
+    const dir = await home(t)
+    await saveNightly(dir)
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    await Promise.all([chainer(dir, standardWorld(), once), chainer(dir, standardWorld(), once)])
+    // Both write to one log, which each empties at its start, so what was sent is read from the journal.
+    assert.equal(JSON.parse((await chainer(dir, standardWorld(), ['status', '--json'])).out).length, 1)
+  })
+
+  test('a transfer another process is running cannot be resumed', async (t) => {
+    const dir = await home(t)
+    let second: Promise<Run> | undefined
+    let refused = false
+    const first = await chainer(dir, standardWorld({ status: 'PENDING' }), ['send', '100', 'USDC', 'arb', 'bas', '--yes', '--gas-topup', 'off'], {
+      signalWhen: ({ stdout }) => {
+        if (!inFlight({ stdout })) return false
+        second ??= chainer(dir, standardWorld({ status: 'PENDING' }), ['resume', /Run (\w+)/.exec(stdout)![1]!]).finally(() => (refused = true))
+        return refused
+      },
+    })
+    assert.equal(first.code, 130)
+    assert.match(lastError((await second!).err) ?? '', /^Error: This transfer is already running, here or in another window, so nothing was sent\./)
+  })
+
+  test('the limit per transfer holds for a sweep too', async (t) => {
+    const dir = await home(t)
+    await chainer(dir, standardWorld(), ['config', 'set', 'maxUsdPerTransfer', '10'])
+    const r = await chainer(dir, standardWorld(), ['sweep', 'arb', 'bas', '--tokens', 'USDC', '--yes'])
+    assert.match(r.out, /USDC stopped: This transfer is worth about \$1000\.00, above your limit of \$10\.00/)
+    assert.deepEqual([r.code, r.broadcasts], [1, []])
+  })
+
+  // ---- the right token, the right wallet, a saved key ----
+
+  /** A second token called USDC on Arbitrum, which the wallet holds too. */
+  const other = { chain: 'arb', symbol: 'USDC', address: `0x${'9'.repeat(40)}`, decimals: 6, price: 1, name: 'Bridged USDC' }
+  const twoUsdc = () => {
+    const w = standardWorld()
+    return { ...w, tokens: [...w.tokens, other], balances: { [ME]: { ...w.balances?.[ME], [`arb:${other.address}`]: '7000000' } }, routes: [...(w.routes ?? []), { from: `${other.address}@arb`, to: 'USDC@bas', tool: 'stargate', rate: 0.999 }] }
+  }
+
+  test('a route saved for a token given by its address sends that token, not another with its symbol', async (t) => {
+    const dir = await home(t)
+    await chainer(dir, twoUsdc(), ['route', 'save', 'old', '5', other.address, 'arb', 'USDC', 'bas'])
+    const r = await chainer(dir, twoUsdc(), ['route', 'run', 'old', '--yes', '--gas-topup', 'off'])
+    assert.deepEqual([r.code, r.broadcasts[0]?.to?.toLowerCase()], [0, other.address])
+  })
+
+  test('a sweep named by a symbol that two held tokens share moves neither; by address it moves that one', async (t) => {
+    const dir = await home(t)
+    const unclear = await chainer(dir, twoUsdc(), ['sweep', 'arb', 'bas', '--tokens', 'USDC', '--yes'])
+    const clear = await chainer(dir, twoUsdc(), ['sweep', 'arb', 'bas', '--tokens', other.address, '--yes', '--gas-topup', 'off'])
+    assert.match(unclear.out, /USDC: several tokens here are called USDC/)
+    assert.deepEqual([unclear.broadcasts.length, clear.broadcasts[0]?.to?.toLowerCase()], [0, other.address])
+  })
+
+  test('saving a sweep of a symbol that two tokens share asks for the address', async (t) => {
+    const r = await chainer(await home(t), twoUsdc(), ['route', 'save-sweep', 'tidy', 'arb', 'bas', '--tokens', 'USDC'])
+    assert.match(lastError(r.err) ?? '', /^Error: Several tokens on Arbitrum are called USDC; give the address of the one you mean: /)
+  })
+
+  test('the daemon sends from the wallet a route was saved for, whatever --wallet it was started with', async (t) => {
+    const dir = await home(t, { more: [{ name: 'savings', secret: KEY }] })
+    await saveNightly(dir)
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    const r = await chainer(dir, standardWorld(), [...once, '--wallet', 'savings'])
+    assert.deepEqual([r.code, deposits(r), new Set(r.broadcasts.map((b) => b.from))], [0, 1, new Set([ME])])
+  })
+
+  test('gas sent ahead reaches a stop-over wallet whose key is saved, also when a top-up is searched afterwards', async (t) => {
+    const dir = await home(t, { secret: KEY })
+    const w = standardWorld()
+    const token = (chain: string, symbol: string, digit: string) => ({ chain, symbol, address: `0x${digit.repeat(40)}`, decimals: 6, price: 1 })
+    const x = { tool: 'x', rate: 0.99 }
+    const world: World = {
+      ...w,
+      chains: [...w.chains, { key: 'sol', id: 990020, name: 'Solana', coin: 'SOL', price: 150, svm: true }],
+      tokens: [...w.tokens, token('sol', 'USDC', '6'), token('arb', 'AAA', 'a'), token('bas', 'AAA', 'c')],
+      routes: [{ ...x, from: 'AAA@arb', to: 'USDC@sol' }, { ...x, from: 'USDC@sol', to: 'AAA@bas' }, { ...x, from: 'AAA@arb', to: 'SOL@sol', rate: 1 / 150 }, { ...x, from: 'AAA@arb', to: 'ETH@bas', rate: 1 / 3000 }],
+      balances: { [KEY_ADDRESS]: { [`arb:0x${'a'.repeat(40)}`]: '200000000' } },
+    }
+    const r = await chainer(dir, world, ['send', '100', 'AAA', 'arb', 'bas', '--to', FRIEND, '--yes'])
+    const runs = JSON.parse((await chainer(dir, world, ['status', '--json'])).out) as { legs: { to: { symbol: string }; toAddress: string }[] }[]
+    const gas = runs.find((run) => run.legs[0]?.to.symbol === 'SOL')?.legs[0]?.toAddress ?? 'no gas was sent'
+    assert.ok(deposits(r) > 0)
+    assert.ok((await chainer(dir, world, ['wallet', 'list'])).out.includes(gas), gas)
   })
 })

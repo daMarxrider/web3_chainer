@@ -129,7 +129,7 @@ function topUpCase(g: Gen): TopUpCase {
       destNativeBalance: g.bool(0.1) ? g.bigint(1n, 10n ** 18n) : 0n,
       mainAmount,
       sourceBalance: g.bool(0.2) ? mainAmount : mainAmount * 2n,
-      estimatedGasUsd: g.pick([undefined, 0, 0.02, 1, 40, 500]),
+      estimatedGas: g.pick([undefined, { why: 'every node failed' }, ...[0, 0.02, 1, 40, 500].map((usd) => ({ usd }))]),
     },
   }
 }

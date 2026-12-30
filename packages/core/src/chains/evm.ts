@@ -1,4 +1,6 @@
 import {
+  BaseError,
+  ContractFunctionExecutionError,
   createPublicClient,
   createWalletClient,
   defineChain,
@@ -6,11 +8,34 @@ import {
   fallback,
   http,
   isAddress,
+  InsufficientFundsError,
   zeroAddress,
   type Address,
   type Hex,
 } from 'viem'
+import { NotSentError } from '../errors.ts'
 import type { Chain, ChainAdapter, FetchFn } from '../types.ts'
+
+/**
+ * Passes requests on and remembers how every broadcast was answered, so a failed send can tell
+ * "did not go out" (nothing was broadcast, or each node refused it for lack of coin) from "unclear".
+ */
+function watchBroadcasts(fetchFn: FetchFn): { fetch: FetchFn; notSent: () => boolean } {
+  const refused: boolean[] = []
+  return {
+    fetch: async (input, init) => {
+      if (typeof init?.body !== 'string' || !init.body.includes('"eth_sendRawTransaction"')) return fetchFn(input, init)
+      const attempt = refused.push(false) - 1
+      const res = await fetchFn(input, init)
+      refused[attempt] = InsufficientFundsError.nodeMessage.test(await res.clone().text())
+      return res
+    },
+    notSent: () => refused.every(Boolean),
+  }
+}
+
+/** Gas units assumed for a bridge deposit or a swap paid in the chain's own coin. */
+const SEND_GAS_UNITS = 300_000n
 
 export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string }): ChainAdapter {
   const urls = opts.rpcUrl ? [opts.rpcUrl] : chain.rpcUrls
@@ -23,7 +48,8 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
     rpcUrls: { default: { http: urls } },
     contracts: chain.multicall ? { multicall3: { address: chain.multicall as Address } } : undefined,
   })
-  const transport = fallback(urls.map((url) => http(url, { fetchFn: opts.fetch })))
+  const transportOver = (fetchFn: FetchFn) => fallback(urls.map((url) => http(url, { fetchFn })))
+  const transport = transportOver(opts.fetch)
   const client = createPublicClient({ chain: viemChain, transport })
 
   return {
@@ -46,7 +72,7 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
       return tokens.map((t) => {
         if (t.address.toLowerCase() === zeroAddress) return native
         const r = results[i++]!
-        return r.status === 'success' ? (r.result as bigint) : 0n
+        return r.status === 'success' ? (r.result as bigint) : zeroIfRefused(r.error, chain)
       })
     },
 
@@ -73,9 +99,19 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
     },
 
     async send(action, signer) {
-      if (action.kind !== 'evm-tx') throw new Error(`An EVM chain cannot run a "${action.kind}" action`)
-      const wallet = createWalletClient({ account: signer.evm, chain: viemChain, transport })
-      return wallet.sendTransaction({ to: action.to as Address, data: action.data as Hex, value: action.value, gas: action.gasLimit })
+      if (action.kind !== 'evm-tx') throw new NotSentError(`An EVM chain cannot run a "${action.kind}" action`)
+      const watch = watchBroadcasts(opts.fetch)
+      const wallet = createWalletClient({ account: signer.evm, chain: viemChain, transport: transportOver(watch.fetch) })
+      try {
+        return await wallet.sendTransaction({ to: action.to as Address, data: action.data as Hex, value: action.value, gas: action.gasLimit })
+      } catch (err) {
+        if (watch.notSent()) throw new NotSentError((err as Error).message, { cause: err })
+        throw err
+      }
+    },
+
+    async sendCost() {
+      return (await client.getGasPrice()) * SEND_GAS_UNITS
     },
 
     async waitForConfirmation(txId) {
@@ -83,4 +119,14 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
       return receipt.status === 'success'
     },
   }
+}
+
+/**
+ * The balance of a token whose read failed. Only a token contract that itself refuses "balanceOf" counts as
+ * holding nothing (it cannot be moved either). When the node failed, the balance is unknown, and that is an error.
+ */
+function zeroIfRefused(error: Error, chain: Chain): bigint {
+  // viem gives the error of the whole batch ("aggregate3") to every token in it.
+  if (error instanceof ContractFunctionExecutionError && error.functionName === 'balanceOf') return 0n
+  throw new Error(`The token balances on ${chain.name} could not be read: ${error instanceof BaseError ? error.shortMessage : error.message}`, { cause: error })
 }

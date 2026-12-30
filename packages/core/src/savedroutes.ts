@@ -1,5 +1,5 @@
 import type { Route } from './pipeline.ts'
-import type { Store } from './types.ts'
+import type { Store, Token } from './types.ts'
 
 /**
  * A route kept under a name instead of being run. It stores what the user meant (wallet,
@@ -12,9 +12,12 @@ export interface SavedTransfer {
   createdAt: string
   /** Wallet name; the run falls back to the default wallet when absent. */
   wallet?: string
-  /** "SYMBOL@chainKey", resolved again at run time (this also lets test mode map them to test networks). */
+  /** "SYMBOL@chainKey", for showing and for test mode, which looks the symbol up on the test network. */
   from: string
   to: string
+  /** The tokens' addresses, which decide what is sent and received. Absent in routes saved before they were kept (see savedToken). */
+  fromAddress?: string
+  toAddress?: string
   /** Smallest units of `from`, or "all": whatever the wallet holds when it runs. */
   amount: string
   /** Address book label or address as typed; absent means the wallet's own address. */
@@ -34,12 +37,42 @@ export interface SavedSweep {
   wallet?: string
   fromChain: string
   toChain: string
+  /** Symbols, for showing and for test mode. */
   tokens?: string[]
   target?: string
+  /** The addresses of `tokens` and `target`, which decide. Absent in sweeps saved before they were kept. */
+  tokenAddresses?: string[]
+  targetAddress?: string
   recipient?: string
 }
 
 export type SavedRoute = SavedTransfer | SavedSweep
+
+/** How a saved token is looked up on its chain. */
+export interface TokenLookup {
+  /** One token, by symbol or address. */
+  find(symbolOrAddress: string): Promise<Token>
+  /** Every token of the chain. */
+  all(): Promise<Token[]>
+}
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/**
+ * The token a saved route means. Its address decides. With only a symbol (a route saved by an earlier
+ * version, or test mode) the symbol must belong to one token: several tokens can share one, for
+ * example native and bridged USDC, and guessing could move the wrong one.
+ */
+export async function savedToken(symbol: string, address: string | undefined, lookup: TokenLookup): Promise<Token> {
+  const token = await lookup.find(address ?? symbol)
+  if (address !== undefined) {
+    if (same(token.address, address)) return token
+    throw new Error(`The saved token ${symbol} (${address}) was not found; nothing was sent`)
+  }
+  const namesakes = (await lookup.all()).filter((t) => t.screening !== 'flagged' && same(t.symbol, symbol) && !same(t.address, token.address))
+  if (namesakes.length === 0) return token
+  throw new Error(`This route was saved with the symbol ${symbol} only, and several tokens on that chain are called that, so nothing was sent. Remove it and save it again.`)
+}
 
 const PREFIX = 'routes/'
 const valid = (name: string) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)

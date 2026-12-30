@@ -94,6 +94,18 @@ describe('the GUI shell', { concurrency: 6, skip: browserMissing }, () => {
     await page.waitFor('document.querySelector("#u1")')
   })
 
+  test('closing the app before the seed phrase was written down leaves no wallet without a backup', async (t) => {
+    const page = await pageFor(t)
+    await walletStep(page)
+    await page.fill('input[name=password]', PASSWORD)
+    await page.fill('input[name=password2]', PASSWORD)
+    await submitWallet(page)
+    await page.waitFor('document.querySelectorAll(".phrase li").length === 12', 30_000)
+    await page.evaluate('window.closedOnce = true; location.reload()')
+    await page.waitFor('!window.closedOnce && document.querySelector("#w2, #u1")')
+    assert.deepEqual([await page.has('#w2'), await page.evaluate('localStorage.getItem("chainer/keystore.json")')], [true, null])
+  })
+
   test('importing asks for the seed phrase, and an empty one is refused', async (t) => {
     const page = await pageFor(t)
     await walletStep(page)

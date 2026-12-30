@@ -1,4 +1,4 @@
-import { addAccount, newMnemonic } from '@chainer/core'
+import { addAccount, checkNewPassword, newMnemonic } from '@chainer/core'
 import { append, h, replace } from './dom.ts'
 import { engine } from './engine.ts'
 import { disableFingerprint, fingerprintByDefault, fingerprintPassword, fingerprintStatus } from './fingerprint.ts'
@@ -96,9 +96,8 @@ export function firstLaunch(root: HTMLElement): Promise<void> {
               done()
               return
             }
-            const phrase = newMnemonic()
-            await addAccount(engine.store, 'main', phrase, pw.value)
-            showPhrase(phrase)
+            checkNewPassword(pw.value)
+            showPhrase(newMnemonic(), pw.value)
           } catch (err) {
             msg.textContent = (err as Error).message
             submit.disabled = false
@@ -117,9 +116,23 @@ export function firstLaunch(root: HTMLElement): Promise<void> {
       pw.focus()
     }
 
-    const showPhrase = (phrase: string) => {
+    // The wallet is saved only once the words are written down: closing the app on this screen starts over
+    // with new words, instead of leaving a wallet that nobody has a backup of.
+    const showPhrase = (phrase: string, password: string) => {
+      const msg = h('p', { class: 'form-error', role: 'alert' })
+      const save = async () => {
+        go.disabled = ok.disabled = true
+        msg.textContent = ''
+        try {
+          await addAccount(engine.store, 'main', phrase, password)
+          done()
+        } catch (err) {
+          msg.textContent = `The wallet could not be saved: ${(err as Error).message}`
+          go.disabled = ok.disabled = false
+        }
+      }
       const ok = h('input', { type: 'checkbox', id: 'wrote', onChange: () => (go.disabled = !ok.checked) })
-      const go = h('button', { class: 'btn primary', type: 'button', disabled: true, onClick: () => done() }, 'Open the wallet')
+      const go = h('button', { class: 'btn primary', type: 'button', disabled: true, onClick: () => void save() }, 'Open the wallet')
       replace(
         root,
         h(
@@ -130,6 +143,7 @@ export function firstLaunch(root: HTMLElement): Promise<void> {
             h('p', { class: 'lede' }, 'It is the only backup of this wallet and is not shown again. Anyone who has these words can take everything in the wallet.'),
             h('ol', { class: 'phrase' }, phrase.split(' ').map((w) => h('li', {}, h('span', {}, w)))),
             h('label', { class: 'check', for: 'wrote' }, ok, h('span', {}, 'I have written the words down somewhere safe.')),
+            msg,
             h('div', { class: 'actions' }, go),
           )),
         ),
