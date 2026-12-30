@@ -19,7 +19,7 @@ async function screen(t: { after: (fn: () => Promise<void>) => void }, label: st
   await page.open({ ...(await setUpApp({ lastChain: 'arb', ...prefs })), ...storage })
   await unlock(page)
   await page.click('.sheetlist button', label)
-  await page.waitFor(`document.querySelector("#sheet .sheet-title")?.textContent.length > 0 && document.querySelector(".sheetlist [aria-current]")?.textContent === ${JSON.stringify(label)}`)
+  await page.waitFor(`document.querySelector("#sheet .sheet-title")?.textContent.length > 0 && document.querySelector(".sheetlist [aria-current]:not(.tab-only)")?.textContent === ${JSON.stringify(label)}`)
   return page
 }
 const sweepWorld = (over: Partial<World> = {}) =>

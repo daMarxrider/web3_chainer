@@ -59,7 +59,7 @@ const skippedText = (plan: SweepPlan) => plan.skipped.map((x) => `; skipped ${x.
 function failIfStopped(record: PipelineRecord): PipelineRecord {
   if (record.state === 'done') return record
   const bad = record.legs.find((l) => l.state === 'failed')
-  throw new Error(`The transfer stopped${bad?.error ? `: ${bad.error}` : ''}. Resume it from History.`)
+  throw new Error(`The transfer stopped${bad?.error ? `: ${bad.error}` : ''}. Resume it from Activity.`)
 }
 
 /** Quotes the schedule's saved route and, if its conditions hold, runs it. */

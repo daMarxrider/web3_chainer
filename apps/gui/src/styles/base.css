@@ -913,27 +913,22 @@ h2 > .help {
 /*
  * A desktop shows the workstation: a window with a sheet list on the left and a status strip.
  * A phone gets its own shell from the same DOM: a title bar with the network switch, the sheet
- * filling the screen, a one-line job strip, and a tab strip at the bottom (Balances, Transfer,
- * History, More) within reach of a thumb; the other screens and Lock open from More as a sheet
- * that rises from the bottom. Tables become stacks of "heading: value" lines, dialogs become
+ * filling the screen, a one-line job strip, and a tab strip at the bottom (Balances, Move,
+ * Activity, Settings) within reach of a thumb; Move and Settings list the screens behind them. Tables become stacks of "heading: value" lines, dialogs become
  * bottom sheets, and the main actions span the width.
  */
 
-.more-tab,
+.tab-only,
 .mode-top {
   display: none;
 }
 
-.more-sheet .more-list {
-  display: flex;
-  flex-direction: column;
-  padding: 6px 8px 10px;
-}
-.more-item {
+.hub-item {
   display: flex;
   align-items: center;
   gap: 14px;
-  min-height: 52px;
+  width: 100%;
+  min-height: 56px;
   padding: 0 14px;
   font: inherit;
   color: inherit;
@@ -943,14 +938,28 @@ h2 > .help {
   border-radius: var(--item-radius, 6px);
   cursor: pointer;
 }
-.more-item[aria-current] {
-  background: var(--select);
-  color: var(--select-text);
-  font-weight: 700;
-}
-.more-item .icon {
+.hub-item .icon {
   width: 20px;
   height: 20px;
+}
+.hub-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hub-note {
+  color: var(--text-dim);
+  font-size: 0.86em;
+}
+.hub-group + .hub-group {
+  margin-top: 16px;
+}
+.hub-title {
+  margin: 0;
+  padding: 6px 14px 4px;
+  color: var(--text-dim);
+  font-size: 0.86em;
+  font-weight: 600;
 }
 
 /* Touch screens, whatever their width: controls a finger can hit. */
@@ -1041,7 +1050,7 @@ h2 > .help {
     padding: 4px 6px calc(6px + env(safe-area-inset-bottom));
     overflow: visible;
   }
-  .sheetlist .in-more {
+  .sheetlist .list-only {
     display: none;
   }
   /* while the on-screen keyboard is open the field being typed in gets the room */
@@ -1049,7 +1058,7 @@ h2 > .help {
   .keyboard .window.main > .statusbar {
     display: none;
   }
-  .sheet-item.more-tab {
+  .sheet-item.tab-only {
     display: flex;
   }
   .sheet-item {
