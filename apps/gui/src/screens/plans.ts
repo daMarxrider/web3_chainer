@@ -142,6 +142,7 @@ export async function plansScreen(sheet: HTMLElement): Promise<void> {
       })
       if (!ok) return
       const geo = await askLocation(sheet, 'This plan picks its bridges while it runs and may use any of these:')
+      if (!geo) return
       const name = (key: string) => byKey(key)?.name ?? key
       await showJob(sheet, 'Plan in progress', name, (onEvent) => engine.runPlan(legs, geo, onEvent, gas), () => void plansScreen(sheet))
     } catch (e) {
