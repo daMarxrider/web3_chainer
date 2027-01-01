@@ -1,3 +1,4 @@
+import { changedSettings } from '@chainer/core'
 import { h, replace } from '../dom.ts'
 import { engine } from '../engine.ts'
 import { disableFingerprint, enableFingerprint, fingerprintStatus } from '../fingerprint.ts'
@@ -15,7 +16,8 @@ const HELP_GAS = 'Multiple: that many times the estimated gas cost of the next s
 
 /** Look, network mode and defaults. Everything here is stored on this device. */
 export async function settingsScreen(sheet: HTMLElement): Promise<void> {
-  const s = engine.settings
+  await engine.load()
+  let s = engine.settings
   const saved = h('p', { class: 'hint', role: 'status' })
   const flash = (text: string) => {
     saved.textContent = text
@@ -51,7 +53,11 @@ export async function settingsScreen(sheet: HTMLElement): Promise<void> {
         if (!(gm >= 0.5 && gm <= 20)) throw new Error('The gas multiplier must be between 0.5 and 20')
         const gf = Number(gasFixed.value)
         if (!(gf >= 0.1 && gf <= 50)) throw new Error('The fixed gas value must be between $0.10 and $50')
-        await engine.saveSettings({ ...engine.settings, prefer: prefer.value as 'cheapest' | 'fastest', slippage: sl, maxHops: mh, maxUsdPerTransfer: lim, avoidTokens: avoid.value.split(',').map((x) => x.trim()).filter(Boolean), gasTopUp: { mode: gasMode.value as 'off' | 'multiplier' | 'fixed', multiplier: gm, fixedUsd: gf } })
+        const form = { prefer: prefer.value as 'cheapest' | 'fastest', slippage: sl, maxHops: mh, maxUsdPerTransfer: lim, avoidTokens: avoid.value.split(',').map((x) => x.trim()).filter(Boolean), gasTopUp: { mode: gasMode.value as 'off' | 'multiplier' | 'fixed', multiplier: gm, fixedUsd: gf } }
+        // Only what was changed here; the rest may have been changed elsewhere since this screen was opened.
+        const changed = changedSettings(s, form)
+        await engine.changeSettings((saved) => ({ ...saved, ...changed }))
+        s = { ...s, ...changed }
         flash('Saved')
       } catch (e2) {
         err.textContent = (e2 as Error).message

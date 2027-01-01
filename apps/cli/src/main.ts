@@ -82,7 +82,8 @@ import {
   routeEta,
   routeNetUsd,
   runPipeline,
-  saveSettings,
+  changedSettings,
+  changeSettings,
   solanaAdapter,
   testnetOf,
   thorchainProvider,
@@ -218,6 +219,8 @@ const { values: opts, positionals } = parsed
 
 const store = fileStore(dataDir())
 const settings = await loadSettings(store).catch(fail)
+/** Reads them again, for a process that has been running for a while: the app may have changed them since. */
+const refreshSettings = async () => void Object.assign(settings, await loadSettings(store))
 
 /** Runs on test networks are journalled apart from real ones; the wallet is shared. */
 const runStore: Store = opts.testnet
@@ -888,6 +891,7 @@ async function runSchedule(s: Schedule, mode: 'run' | 'check', begin: () => Prom
   let result = 'ok'
   try {
     out(`[${stamp()}] ${mode === 'check' ? 'Checking' : 'Running'} "${s.route}"`)
+    await refreshSettings()
     await routeCommand(['run', s.route])
     if (process.exitCode) result = 'a transfer stopped; see "chainer status"'
     // Only a run that got as far as sending can be "ok".
@@ -1098,6 +1102,7 @@ function printPipeline(record: PipelineRecord): void {
 
 /** Unlocks the wallet and runs (or continues) a pipeline to the end, showing live status. */
 async function execute(record: PipelineRecord): Promise<void> {
+  await refreshSettings()
   const signer = await unlock(store, record.wallet, await askPassword())
   // Legs that start on a stop-over chain are signed by that chain's transit wallet.
   const others = new Map<string, Signer>()
@@ -1279,13 +1284,12 @@ async function bookCommand(args: string[]): Promise<void> {
   }
   if (sub === 'add' && label && chainQuery && address) {
     const chain = findChain(await allChains(), chainQuery)
-    const next = addAddress(settings, { label, chainKey: chain.key, address }, (a) => adapterFor(chain).validateAddress(a))
-    await saveSettings(store, next)
+    await changeSettings(store, (saved) => addAddress(saved, { label, chainKey: chain.key, address }, (a) => adapterFor(chain).validateAddress(a)))
     return out(`Saved "${label}" on ${chain.name}.`)
   }
   if (sub === 'remove' && label) {
     const chain = chainQuery ? findChain(await allChains(), chainQuery) : undefined
-    await saveSettings(store, removeAddress(settings, label, chain?.key))
+    await changeSettings(store, (saved) => removeAddress(saved, label, chain?.key))
     return out(`Removed "${label}"${chain ? ` on ${chain.name}` : ''}.`)
   }
   throw new Error('Use: chainer book list | add <label> <chain> <address> | remove <label> [<chain>]')
@@ -1334,8 +1338,7 @@ async function configCommand(args: string[]): Promise<void> {
   } else {
     throw new Error('Use: chainer config show | set <key> <value> | rpc <chain> <url|default> | avoid <add|remove> <token>')
   }
-  await saveSettings(store, next)
-  printJson(next)
+  printJson(await changeSettings(store, (saved) => ({ ...saved, ...changedSettings(settings, next) })))
 }
 
 // ---- entry --------------------------------------------------------------

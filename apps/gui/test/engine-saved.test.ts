@@ -1,6 +1,7 @@
 // Saved routes, schedules and sweeps in the GUI send from the right wallet, the right token, and never to a lost key.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { loadSettings, saveSettings, type Settings } from '@chainer/core'
 import { must } from '../../../testing/kit.ts'
 import { standardWorld, TOKENS } from '../../../testing/fakenet/worlds.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
@@ -101,7 +102,7 @@ await test('gas sent ahead goes to a wallet whose key is saved, also after anoth
   Object.assign(engine, { chainList: undefined })
   await addKey('keyonly', KEY)
   await engine.unlock('keyonly', PASSWORD)
-  engine.settings = { ...engine.settings, gasTopUp: { ...engine.settings.gasTopUp, mode: 'multiplier' } }
+  await engine.changeSettings((s) => ({ ...s, gasTopUp: { ...s.gasTopUp, mode: 'multiplier' } }))
   const find = async (symbol: string) => {
     const [from, to] = [await engine.token(await chain('arb'), symbol), await engine.token(await chain('bas'), symbol)]
     return must((await engine.findRoutes(from, to, 100_000_000n, KEY_ADDRESS)).routes[0], 'a route')
@@ -119,7 +120,7 @@ await test('gas sent ahead goes to a wallet whose key is saved, also after anoth
 
 await test('the limit per transfer holds for saved routes, sweeps and plans', async () => {
   await freshApp()
-  engine.settings = { ...engine.settings, maxUsdPerTransfer: 10 }
+  await engine.changeSettings((s) => ({ ...s, maxUsdPerTransfer: 10 }))
   const { route } = await engine.prepareSaved(rent())
   const problem = /worth about \$100\.00, above your limit of \$10\.00; nothing was sent/
   await assert.rejects(engine.runAuto(route, [], quiet), problem)
@@ -127,4 +128,27 @@ await test('the limit per transfer holds for saved routes, sweeps and plans', as
   const plan = await engine.runPlan([{ from, to, amount: '100000000', fromAddress: ME, toAddress: ME }], [], quiet)
   assert.match(plan.legs[0]?.error ?? '', problem)
   assert.equal(deposits().length, 0)
+})
+
+/** What the command line does while the app is open: it changes the file, the app's own copy stays. */
+async function changeElsewhere(change: Partial<Settings>): Promise<void> {
+  await saveSettings(engine.store, { ...(await loadSettings(engine.store)), ...change })
+}
+
+await test('a limit set on the command line while the app is open is kept, and holds', async () => {
+  await freshApp()
+  const { route } = await engine.prepareSaved(rent())
+  await changeElsewhere({ maxUsdPerTransfer: 10 })
+  await engine.addAddress('friend', 'bas', KEY_ADDRESS)
+  assert.equal((await loadSettings(engine.store)).maxUsdPerTransfer, 10)
+  await changeElsewhere({ maxUsdPerTransfer: 20 })
+  await assert.rejects(engine.runAuto(route, [], quiet), /above your limit of \$20\.00; nothing was sent/)
+  assert.equal(deposits().length, 0)
+})
+
+await test('a saved route goes to the address its label has now, also when it was changed on the command line', async () => {
+  await freshApp()
+  await engine.addAddress('friend', 'bas', ME)
+  await changeElsewhere({ addressBook: [{ label: 'friend', chainKey: 'bas', address: KEY_ADDRESS }] })
+  assert.equal((await engine.prepareSaved(rent({ recipient: 'friend' }))).toAddress, KEY_ADDRESS)
 })

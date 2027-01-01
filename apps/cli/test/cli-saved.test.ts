@@ -4,6 +4,8 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { decodeFunctionData, erc20Abi } from 'viem'
+import { defaultSettings, saveSettings, type Settings } from '@chainer/core'
+import { fileStore } from '../src/env.ts'
 import { chainer, DIAMOND, FRIEND, home, KEY, KEY_ADDRESS, lastError, ME, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
@@ -401,6 +403,41 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     const r = await chainer(dir, standardWorld(), ['daemon', '--once'])
     const list = await chainer(dir, standardWorld(), ['schedule', 'list'])
     assert.deepEqual([r.out.includes('Running "nightly"'), r.out.includes(`Done. Received 99.9 USDC at ${ME}`), /\sdone\s.*\sok\s*$/m.test(list.out)], [true, true, true])
+  })
+
+  /**
+   * A daemon with two schedules due for a route that pays the label "rent" (ME). The settings change while
+   * the first one runs; returns what the daemon printed from the second one on.
+   */
+  async function secondRunAfter(t: Parameters<typeof home>[0], change: Partial<Settings>): Promise<string> {
+    const dir = await home(t)
+    const store = fileStore(dir)
+    const before = { ...defaultSettings, addressBook: [{ label: 'rent', chainKey: 'bas', address: ME }] }
+    await saveSettings(store, before)
+    await saveNightly(dir, standardWorld(), ['--to', 'rent'])
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    let changed = false
+    const r = await chainer(dir, standardWorld(), ['daemon', '--once'], {
+      signalWhen: ({ stdout }) => {
+        if (!changed && stdout.includes('Running "nightly"')) {
+          changed = true
+          writeFileSync(join(dir, 'settings.json'), JSON.stringify({ ...before, ...change }))
+        }
+        return false
+      },
+    })
+    return r.out.split('Running "nightly"')[2] ?? ''
+  }
+
+  test('a running daemon pays the address a label was changed to since it started', async (t) => {
+    const second = await secondRunAfter(t, { addressBook: [{ label: 'rent', chainKey: 'bas', address: FRIEND }] })
+    assert.match(second, new RegExp(`Done\\. Received 99\\.9 USDC at ${FRIEND}`))
+  })
+
+  test('a running daemon holds to a limit set since it started', async (t) => {
+    const second = await secondRunAfter(t, { maxUsdPerTransfer: 50 })
+    assert.match(second, /"nightly" did not run: .*above your limit of \$50\.00/)
   })
 
   test('the daemon leaves a schedule that is not due yet', async (t) => {

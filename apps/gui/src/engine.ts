@@ -57,7 +57,7 @@ import {
   type SweepPlan,
   type PipelineLeg,
   runPipeline,
-  saveSettings,
+  changeSettings,
   solanaAdapter,
   testnetOf,
   thorchainProvider,
@@ -179,12 +179,12 @@ class Engine {
     return inTauri ? moveWebviewData(localStore(), this.store) : []
   }
 
+  /** Reads the saved settings; also before every transfer, as the command line may have changed them since. */
   async load(): Promise<void> {
     this.settings = await loadSettings(this.store)
   }
-  async saveSettings(next: Settings): Promise<void> {
-    this.settings = next
-    await saveSettings(this.store, next)
+  async changeSettings(change: (saved: Settings) => Settings): Promise<void> {
+    this.settings = await changeSettings(this.store, change)
   }
 
   async accounts(): Promise<AccountRecord[]> {
@@ -401,6 +401,7 @@ class Engine {
   /** Checks the wallet matches the run, then runs it; used by new runs and resumed ones. */
   private async execute(record: PipelineRecord, onEvent: (record: PipelineRecord, legIndex: number, message: string) => void): Promise<PipelineRecord> {
     const session = this.requireSession()
+    await this.load()
     const chains = await this.chains()
     // Legs that start on a stop-over chain are signed by that chain's transit wallet.
     const others = new Map<string, Signer>()
@@ -477,6 +478,7 @@ class Engine {
 
   /** Runs a route together with the gas transfers planned for it (see planGas). */
   async runWithGas(route: Route, geoAccepted: string[], onEvent: RunEvent, plan: GasPlan, options: { wholeBalance?: boolean } = {}): Promise<PipelineRecord> {
+    await this.load()
     // Checked again right before signing; here so that no gas is sent ahead for a transfer that is refused then.
     const first = route.legs[0]!
     if (!this.testMode) checkTransferLimit(this.settings, first.request.from, first.request.amount, first.toAmountUsd)
@@ -504,6 +506,7 @@ class Engine {
   async runPlan(legs: Omit<PipelineLeg, 'state'>[], geoAccepted: string[], onEvent: RunEvent, plan?: GasPlan): Promise<PipelineRecord> {
     const session = this.requireSession()
     const { from, amount } = legs[0]!
+    await this.load()
     if (plan?.stops.length && !this.testMode && amount !== 'all') checkTransferLimit(this.settings, from, BigInt(amount))
     if (plan) await this.runStops(plan, geoAccepted, onEvent)
     const record = newPipeline(session.walletName, legs[0]!.fromAddress!, legs, geoAccepted)
@@ -543,10 +546,10 @@ class Engine {
   }
   async addAddress(label: string, chainKey: string, address: string): Promise<void> {
     const chain = (await this.chains()).find((c) => c.key === chainKey)!
-    await this.saveSettings(addAddress(this.settings, { label, chainKey, address }, (a) => this.adapterFor(chain).validateAddress(a)))
+    await this.changeSettings((saved) => addAddress(saved, { label, chainKey, address }, (a) => this.adapterFor(chain).validateAddress(a)))
   }
   async removeAddress(label: string, chainKey?: string): Promise<void> {
-    await this.saveSettings(removeAddress(this.settings, label, chainKey))
+    await this.changeSettings((saved) => removeAddress(saved, label, chainKey))
   }
 
   // ---- history ----
@@ -618,6 +621,7 @@ class Engine {
 
   /** Plans a saved sweep again. */
   async prepareSavedSweep(saved: SavedSweep) {
+    await this.load()
     await this.requireWalletOf(saved)
     const [fromChain, toChain] = await Promise.all([this.resolveChain(saved.fromChain), this.resolveChain(saved.toChain)])
     // On a test network standing in for the saved chain the addresses are others, so the symbols count there.
@@ -639,6 +643,7 @@ class Engine {
 
   /** Quotes a saved transfer again along its saved path (or the best route if it allows that) and checks its minimum. */
   async prepareSaved(saved: SavedTransfer) {
+    await this.load()
     await this.requireWalletOf(saved)
     const [a, b] = await Promise.all([this.resolveSaved(saved.from, saved.fromAddress), this.resolveSaved(saved.to, saved.toAddress)])
     const toAddress = this.recipientOn(b.chain, saved.recipient)

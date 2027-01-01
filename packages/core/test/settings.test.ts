@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { defaultSettings, isAvoided, isSymbolAvoided, loadSettings, saveSettings, type Settings, type Store } from '../src/index.ts'
+import { changedSettings, changeSettings, defaultSettings, isAvoided, isSymbolAvoided, loadSettings, saveSettings, type Settings, type Store } from '../src/index.ts'
 
 /** A store holding one settings file with the given text, or none. */
 function storeWith(settingsJson?: string): Store {
@@ -113,4 +113,26 @@ test('a symbol is avoided when listed, in any letter case', () => {
 
 test('a symbol is not avoided because of an address entry', () => {
   assert.equal(isSymbolAvoided(avoiding('eth:0xdAC17F958D2ee523a2206206994597C13D831ec7'), 'USDT'), false)
+})
+
+// ---- changing ----
+
+test('a change keeps what was saved elsewhere since the settings were read', async () => {
+  const store = storeWith('{"maxUsdPerTransfer":null}')
+  await loadSettings(store)
+  await saveSettings(store, { ...defaultSettings, maxUsdPerTransfer: 50 })
+  const now = await changeSettings(store, (saved) => ({ ...saved, slippage: 0.01 }))
+  assert.deepEqual([now.maxUsdPerTransfer, now.slippage], [50, 0.01])
+  assert.deepEqual(await loadSettings(store), now)
+})
+
+test('a change that is refused leaves the file as it was', async () => {
+  const store = storeWith('{"maxUsdPerTransfer":50}')
+  await assert.rejects(changeSettings(store, () => { throw new Error('no such label') }), /no such label/)
+  assert.equal(await store.get('settings.json'), '{"maxUsdPerTransfer":50}')
+})
+
+test('of a form only the fields that differ from what it was filled with count as changed', () => {
+  const form = { slippage: 0.01, maxUsdPerTransfer: null, avoidTokens: [], gasTopUp: { ...defaultSettings.gasTopUp } }
+  assert.deepEqual(changedSettings(defaultSettings, form), { slippage: 0.01 })
 })
