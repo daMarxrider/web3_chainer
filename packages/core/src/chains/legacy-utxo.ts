@@ -2,7 +2,7 @@ import { utxoKey } from '../derive.ts'
 import { NotSentError } from '../errors.ts'
 import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
 import { waitUntilConfirmed } from './confirmation.ts'
-import { addressCodec, bytesToHex, dataScript, hexToBytes, isDashSpecial, outputScript, previousOutput, signLegacyTx, WrongTransactionError, type LegacyInput, type LegacyOutput } from './legacy-tx.ts'
+import { addressCodec, bytesToHex, dataScript, hexToBytes, isDashSpecial, outputScript, previousOutput, signLegacyTx, txIdOf, WrongTransactionError, type LegacyInput, type LegacyOutput } from './legacy-tx.ts'
 import { signThenBroadcast } from './sending.ts'
 import { sendAllCost, type UtxoCoin } from './utxo-coins.ts'
 
@@ -279,6 +279,8 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
       const raw = signLegacyTx({ inputs, outputs, privateKey: key.privateKey, publicKey: key.publicKey, forkId })
       return bytesToHex(raw)
     },
+
+    identify: (raw) => ({ txId: txIdOf(hexToBytes(raw)) }),
 
     async waitForConfirmation(txId) {
       // A setting that is off does not fix itself, so it is reported at once instead of after the retries.

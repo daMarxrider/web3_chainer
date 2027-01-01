@@ -7,8 +7,10 @@ import type { BridgeProvider, ChainAdapter, Quote, RunContext, SentDetails, Sign
  * never leaves funds in flight without a record.
  *
  * created -> signing -> submitted -> done | failed
- * "signing" without a txId means the app stopped while broadcasting: the transaction may or
- * may not have gone out, so it is never re-sent automatically.
+ * The txId is written while still "signing", before the broadcast. An entry that stayed "signing" means the
+ * app stopped around the broadcast: the transaction may or may not have gone out. With a txId it is looked
+ * for on the chain; without one (the app stopped before signing was finished, or an older version wrote the
+ * entry) nothing can be found out. Either way it is never re-sent just because it was not found.
  * "failed" alone does not say where the money is: see nothingLeftWallet.
  */
 export interface TransferRecord {
@@ -26,6 +28,8 @@ export interface TransferRecord {
   statusRef: Quote['statusRef']
   state: 'created' | 'signing' | 'submitted' | 'done' | 'failed'
   txId?: string
+  /** The last token approval sent ahead of the transfer. It moves no money, so it decides nothing. */
+  approvalTxId?: string
   /** What the chain adapter kept about the sent transaction (see ChainAdapter.send). Absent in entries of older versions. */
   sentDetails?: SentDetails
   destTxId?: string
@@ -159,15 +163,27 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
     })
   }
 
+  /** What the action before this one left in the record. */
+  let before: Pick<TransferRecord, 'txId' | 'sentDetails'> = {}
   try {
     for (const action of await deps.provider.buildActions(quote)) {
-      await adapter.prepare(action, signer, (message) => onEvent(record, message))
+      const say = (message: string) => onEvent(record, message)
+      await adapter.prepare(action, signer, say, async ({ txId }) => {
+        record.approvalTxId = txId
+        await save(store, record)
+      })
       await deps.beforeSign?.()
+      before = { txId: record.txId, sentDetails: record.sentDetails }
       record.state = 'signing'
+      record.txId = undefined
       record.sentDetails = undefined
       await save(store, record)
-      onEvent(record, 'Signing and sending the transaction')
-      record.txId = await adapter.send(action, signer, (details) => (record.sentDetails = details))
+      say('Signing and sending the transaction')
+      record.txId = await adapter.send(action, signer, async ({ txId, details }) => {
+        record.txId = txId
+        record.sentDetails = details
+        await save(store, record)
+      })
       record.state = 'submitted'
       await save(store, record)
       onEvent(record, `Submitted: ${record.txId}`)
@@ -176,7 +192,8 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
     // A failure before signing means nothing moved. A failure while sending is ambiguous
     // (the node may have accepted it before the error), so the record stays "signing", unless
     // the adapter is certain that the transaction did not go out.
-    if (record.state !== 'signing' || err instanceof NotSentError) record.state = 'failed'
+    if (record.state === 'signing' && err instanceof NotSentError) Object.assign(record, before, { state: 'failed' })
+    else if (record.state !== 'signing') record.state = 'failed'
     record.error = (err as Error).message
     await save(store, record)
     throw err
@@ -226,10 +243,27 @@ async function whyNothingMoved(record: TransferRecord, txId: string, deps: Trans
   }
 }
 
-/** Follows a submitted transfer to its end. Safe to call again after a restart. */
+/** What is known of a transfer that stayed "signing". */
+function stoppedSending({ error, txId }: TransferRecord): string {
+  return `The app stopped while sending this leg${error ? ` (${error})` : ''}, so it is unclear whether the transaction ${txId ? `${txId} ` : ''}went out.`
+}
+
+/** Looks for the transaction of a transfer that stayed "signing". Throws when its fate stays open. */
+async function lookFor(record: TransferRecord, deps: TransferDeps): Promise<TransferRecord> {
+  const unclear = stoppedSending(record)
+  try {
+    return await trackTransfer(record, deps)
+  } catch (err) {
+    // Once it is found on the chain the record is "submitted", and the error is about the bridge.
+    if (record.state !== 'signing') throw err
+    throw new Error(`${unclear} ${(err as Error).message}`, { cause: err })
+  }
+}
+
+/** Follows a transfer whose transaction was sent, or may have been, to its end. Safe to call again after a restart. */
 export async function trackTransfer(record: TransferRecord, deps: TransferDeps): Promise<TransferRecord> {
   const { store, provider, onEvent, pollMs = 10_000 } = deps
-  if (record.state !== 'submitted' || !record.txId) return record
+  if ((record.state !== 'submitted' && record.state !== 'signing') || !record.txId) return record
 
   const { resume } = provider
   if (resume && record.providerState) {
@@ -237,7 +271,7 @@ export async function trackTransfer(record: TransferRecord, deps: TransferDeps):
     return driveSwap(record, deps, (ctx) => resume.call(provider, ctx))
   }
 
-  onEvent(record, 'Waiting for confirmation on the source chain')
+  onEvent(record, record.state === 'signing' ? `${stoppedSending(record)} Looking for it; it is not sent again` : 'Waiting for confirmation on the source chain')
   const nothingMoved = await whyNothingMoved(record, record.txId, deps)
   if (nothingMoved) {
     record.state = 'failed'
@@ -245,6 +279,11 @@ export async function trackTransfer(record: TransferRecord, deps: TransferDeps):
     record.returned = true
     await save(store, record)
     return record
+  }
+  if (record.state === 'signing') {
+    record.state = 'submitted'
+    record.error = undefined
+    await save(store, record)
   }
   onEvent(record, 'Confirmed; waiting for the funds to arrive')
 
@@ -291,9 +330,9 @@ export async function pickUpTransfer(id: string, store: Store, depsFor: (provide
   if (!t || nothingLeftWallet(t)) return undefined
   if (t.state === 'submitted') t = await trackTransfer(t, depsFor(t.provider))
   else if (t.state === 'failed') t = await askAgain(t, depsFor(t.provider))
+  else if (t.state === 'signing' && t.txId) t = await lookFor(t, depsFor(t.provider))
   if (t.state === 'signing') {
-    const why = t.error ? ` (${t.error})` : ''
-    throw new Error(`The app stopped while sending this leg${why}, so it is unclear whether the transaction went out. Check the recent transactions of ${t.fromAddress}; it is not re-sent automatically.`)
+    throw new Error(`${stoppedSending(t)} Check the recent transactions of ${t.fromAddress}; it is not re-sent automatically.`)
   }
   // Still under way after tracking (a swap that settles later): funds already left, so it must never start again.
   if (t.state === 'submitted') throw new Error(`This leg's transfer is still under way (${t.txId ?? 'sent'}); resume again later. It is not sent a second time.`)

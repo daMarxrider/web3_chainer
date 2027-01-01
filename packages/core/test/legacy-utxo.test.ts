@@ -144,6 +144,9 @@ function decodeBroadcast(rawHex: string) {
   return { inputs: tx.inputs, outputs: tx.outputs }
 }
 
+/** The id of a raw transaction, worked out by the other library. */
+const idOf = (raw: string) => btc.Transaction.fromRaw(hex.decode(raw), { allowUnknownOutputs: true }).id
+
 test('Dogecoin: BlockCypher balance, a deposit with memo, and the broadcast transaction', async () => {
   const me = chainAddress(signer, chainOf('doge'))
   const vault = dogeCodec.encode(hash160(secp256k1.getPublicKey(Uint8Array.from({ length: 32 }, (_, i) => i + 9), true)))
@@ -162,7 +165,7 @@ test('Dogecoin: BlockCypher balance, a deposit with memo, and the broadcast tran
   const adapter = bitcoinAdapter(chainOf('doge'), { fetch: node.fetchFn, blockcypher: true, pauseMs: 0 })
   assert.deepEqual(await adapter.getBalances(me, [{ chainKey: 'doge', address: 'dogecoin', symbol: 'DOGE', decimals: 8 }]), [1_000_000_000n])
   const id = await adapter.send({ kind: 'utxo-send', chainKey: 'doge', to: vault, amount: 500_000_000n, memo: '=:ETH.ETH:0xabc:100' }, signer)
-  assert.equal(id, 'dd'.repeat(32))
+  assert.equal(id, idOf(pushed))
   const { outputs: outs } = decodeBroadcast(pushed)
   assert.equal(outs.length, 3)
   assert.equal(outs[0]!.amount, 500_000_000n)
@@ -197,7 +200,8 @@ test('Dash: BlockCypher coins and broadcast, unconfirmed coins are not spent', a
   })
   const adapter = bitcoinAdapter(chainOf('dash'), { fetch: node.fetchFn, blockcypher: true, pauseMs: 0 })
   await assert.rejects(adapter.send({ kind: 'utxo-send', chainKey: 'dash', to: vault, amount: 100_000_000n }, signer), /Not enough DASH/)
-  assert.equal(await adapter.send({ kind: 'utxo-send', chainKey: 'dash', to: vault, amount: 20_000_000n }, signer), '11'.repeat(32))
+  const id = await adapter.send({ kind: 'utxo-send', chainKey: 'dash', to: vault, amount: 20_000_000n }, signer)
+  assert.equal(id, idOf(pushed))
   const { inputs: ins, outputs: outs } = decodeBroadcast(pushed)
   assert.equal(ins.length, 1)
   assert.equal(hex.encode(ins[0]!.txid), coin.txid)
@@ -227,7 +231,8 @@ test('Bitcoin Cash: REST coins, CashAddr recipient and a fork-id signed broadcas
   assert.equal(adapter.validateAddress(vault), true)
   assert.equal(adapter.validateAddress('bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6b'), false)
   assert.deepEqual(await adapter.getBalances(me, [{ chainKey: 'bch', address: 'bitcoincash', symbol: 'BCH', decimals: 8 }]), [10_000_500n])
-  assert.equal(await adapter.send({ kind: 'utxo-send', chainKey: 'bch', to: vault, amount: 4_000_000n }, signer), '33'.repeat(32))
+  const id = await adapter.send({ kind: 'utxo-send', chainKey: 'bch', to: vault, amount: 4_000_000n }, signer)
+  assert.equal(id, idOf(pushed))
 
   const raw = hex.decode(pushed)
   const tx = btc.RawTx.decode(raw)

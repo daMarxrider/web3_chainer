@@ -19,7 +19,7 @@ interface MinedMove extends Move {
 }
 
 /** What the journal keeps of a transaction, so that another one with its nonce is recognised later. */
-export function evmSentDetails(action: EvmTxAction, from: Address, signed: Hex): SentDetails {
+export function evmSentDetails(action: Pick<EvmTxAction, 'to' | 'data' | 'value'>, from: Address, signed: Hex): SentDetails {
   return { from, nonce: parseTransaction(signed).nonce ?? 0, to: action.to, data: action.data, value: action.value.toString() }
 }
 
@@ -162,5 +162,5 @@ export async function confirmEvmTransaction(client: PublicClient, hash: Hex, det
     await new Promise((r) => setTimeout(r, client.pollingInterval))
   } while (Date.now() < end)
   if (found.reverted) throw new Error(`Transaction ${hash} reverted, but that is not certain to stay so: ${why}. Resume later to check again; until it is certain, nothing is sent again.`)
-  throw new Error(`Transaction ${hash} was sent, but is not confirmed: ${why}. Resume later to go on waiting; it is not sent again.`)
+  throw new Error(`Transaction ${hash} is not confirmed: ${why}. Resume later to go on waiting; it is not sent again.`)
 }
