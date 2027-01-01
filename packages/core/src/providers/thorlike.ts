@@ -89,24 +89,51 @@ const routerAbi = [
 /** Wei (or smallest unit) per gas unit for the rate units the nodes report. */
 const GAS_UNIT: Record<string, number> = { gwei: 1e9, nAVAX: 1e9, mwei: 1e6, centigwei: 1e7, satsperbyte: 1, lamport: 1 }
 
-/** Rough cost of the deposit transaction in USD; 0 when the coin's price or the rate is unknown. */
-function depositGasUsd(chain: Chain | undefined, family: Chain['family'], native: boolean, q: NodeQuote): number {
-  const price = chain?.nativePriceUsd
+interface Pool {
+  asset: string
+  status: string
+  /** THORChain only: price in USD with 8 decimals. */
+  asset_tor_price?: string
+  /** Maya only: both sides of the pool. */
+  balance_cacao?: string
+  balance_asset?: string
+}
+
+/** CACAO per unit of the asset, as the pool's two sides give it. */
+const cacaoPrice = (p: Pool) => Number(p.balance_cacao ?? 0) / Number(p.balance_asset ?? 0)
+
+/**
+ * USD price of each pool's asset, where the network's own numbers give one. THORChain states it. Maya does
+ * not, so the asset is compared with the deepest USDC or USDT pool there.
+ */
+function poolPrices(pools: Pool[]): Map<string, number> {
+  const depth = (p: Pool) => Number(p.balance_cacao ?? 0)
+  const dollars = pools.filter((p) => /\.USD[CT]-/.test(p.asset) && depth(p) > 0).sort((a, b) => depth(b) - depth(a))[0]
+  const priceOf = (p: Pool) => (p.asset_tor_price !== undefined ? Number(p.asset_tor_price) / 1e8 : dollars && cacaoPrice(p) / cacaoPrice(dollars))
+  return new Map(pools.flatMap((p): [string, number][] => {
+    const price = priceOf(p)
+    return price !== undefined && Number.isFinite(price) && price > 0 ? [[p.asset, price]] : []
+  }))
+}
+
+/** Rough cost of the deposit transaction in USD. Unknown is an error: as 0 it would make the swap look free and win the ranking. */
+function depositGasUsd(name: string, family: Chain['family'], price: number | undefined, native: boolean, q: NodeQuote): number {
   const unit = q.gas_rate_units ? GAS_UNIT[q.gas_rate_units] : undefined
-  if (!price || !unit || !q.recommended_gas_rate) return 0
   const rate = Number(q.recommended_gas_rate)
+  if (!price) throw new Error(`What the ${name} deposit costs is unknown, as its coin has no price; the swap is not offered`)
+  if (!unit || !(rate > 0)) throw new Error(`What the ${name} deposit costs is unknown, as the network gives no usable fee rate (${q.recommended_gas_rate ?? 'none'} ${q.gas_rate_units ?? ''}); the swap is not offered`)
   if (family === 'bitcoin') return ((rate * 220) / 1e8) * price
   if (family === 'solana') return ((rate * unit) / 1e9) * price
   return ((rate * unit * (native ? 45_000 : 110_000)) / 1e18) * price
 }
 
 export function thorProvider(fetchFn: FetchFn, config: ThorConfig, chains: Chain[] = []): BridgeProvider {
-  let poolCache: { at: number; assets: string[] } | undefined
+  let poolCache: { at: number; assets: string[]; prices: Map<string, number> } | undefined
   const pools = async () => {
-    if (poolCache && Date.now() - poolCache.at < 5 * 60_000) return poolCache.assets
-    const list = await fetchJson<{ asset: string; status: string }[]>(fetchFn, `${config.api}/pools`)
-    poolCache = { at: Date.now(), assets: list.filter((p) => p.status === 'Available').map((p) => p.asset) }
-    return poolCache.assets
+    if (poolCache && Date.now() - poolCache.at < 5 * 60_000) return poolCache
+    const list = (await fetchJson<Pool[]>(fetchFn, `${config.api}/pools`)).filter((p) => p.status === 'Available')
+    poolCache = { at: Date.now(), assets: list.map((p) => p.asset), prices: poolPrices(list) }
+    return poolCache
   }
 
   let inboundCache: { at: number; list: Inbound[] } | undefined
@@ -182,7 +209,7 @@ export function thorProvider(fetchFn: FetchFn, config: ThorConfig, chains: Chain
     traits: { nonCustodial: true, needsApiKey: false },
 
     async getQuotes(request) {
-      const available = await pools()
+      const { assets: available, prices } = await pools()
       const [fromAsset, toAsset] = [assetOf(request.from, available), assetOf(request.to, available)]
       if (!fromAsset || !toAsset || fromAsset === toAsset) return []
       // A halted chain gives no quote, so it is never ranked, chosen or saved as a route.
@@ -210,7 +237,11 @@ export function thorProvider(fetchFn: FetchFn, config: ThorConfig, chains: Chain
       if (impactBps > MAX_IMPACT_BPS) throw new Error(`The ${config.name} pool is too thin for this amount (${(impactBps / 100).toFixed(1)} % price impact)`)
       const riskBps = Math.ceil(impactBps / 10)
       const bps = BigInt(Math.round(request.slippage * 10_000) + riskBps)
-      const outUsd = request.to.priceUsd === undefined ? 0 : (Number(toAmount) / 10 ** request.to.decimals) * request.to.priceUsd
+      const outPrice = request.to.priceUsd ?? prices.get(toAsset) ?? 0
+      const outUsd = (Number(toAmount) / 10 ** request.to.decimals) * outPrice
+      const chain = chains.find((c) => c.key === request.from.chainKey)
+      // Litecoin, Dogecoin, Dash and Bitcoin Cash have no price in the chain list; the network's pools have one.
+      const coinPrice = chain?.nativePriceUsd ?? prices.get(config.nativeAssets[request.from.chainKey]!)
       return [
         {
           provider: config.name,
@@ -220,7 +251,7 @@ export function thorProvider(fetchFn: FetchFn, config: ThorConfig, chains: Chain
           toAmountMin: (toAmount * (10_000n - bps)) / 10_000n,
           // Pool and outbound fees are already taken from the output; this is the fee for the deposit transaction itself.
           riskUsd: (outUsd * riskBps) / 10_000,
-          costUsd: depositGasUsd(chains.find((c) => c.key === request.from.chainKey), chains.find((c) => c.key === request.from.chainKey)?.family ?? 'evm', isNative(request.from), q),
+          costUsd: depositGasUsd(config.name, UTXO_COINS[request.from.chainKey] ? 'bitcoin' : (chain?.family ?? 'evm'), coinPrice, isNative(request.from), q),
           etaSeconds: q.total_swap_seconds ?? (q.inbound_confirmation_seconds ?? 0) + (q.outbound_delay_seconds ?? 0) + 6,
           viaSymbols: [request.from.symbol, request.to.symbol],
           raw: { fromAsset, toAsset },

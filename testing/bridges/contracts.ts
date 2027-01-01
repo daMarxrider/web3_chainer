@@ -188,7 +188,8 @@ const node = (service: Service, host: string, root: string): Endpoint[] => [
     host,
     path: new RegExp(`^${root}/pools$`),
     query: {},
-    answers: { 200: list(fields({ asset, status: text })) },
+    // THORChain states a price; for Maya it is worked out from both sides of the pool.
+    answers: { 200: list(fields({ asset, status: text, ...(service === 'THORChain' ? { asset_tor_price: digits } : { balance_cacao: digits, balance_asset: digits }) })) },
     keep: only('asset', POOLS_KEPT),
   },
   {
@@ -199,7 +200,7 @@ const node = (service: Service, host: string, root: string): Endpoint[] => [
     path: new RegExp(`^${root}/quote/swap$`),
     query: { from_asset: asset, to_asset: asset, amount: digits, destination: matching(/^[^\s:]+$/, 'an address without a prefix'), refund_address: opt(text) },
     answers: {
-      200: fields({ inbound_address: opt(text), router: opt(text), expiry: number, memo: text, expected_amount_out: digits, recommended_min_amount_in: opt(digits), fees: fields({ total: digits, slippage_bps: opt(number) }) }),
+      200: fields({ inbound_address: opt(text), router: opt(text), expiry: number, memo: text, expected_amount_out: digits, recommended_min_amount_in: opt(digits), recommended_gas_rate: digits, gas_rate_units: text, fees: fields({ total: digits, slippage_bps: opt(number) }) }),
       // The request was understood, but the network has stopped trading for now.
       400: fields({ message: matching(/halted|paused/i, 'a trading halt') }),
     },
