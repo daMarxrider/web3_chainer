@@ -56,9 +56,8 @@ Say 'Running the tests'
 Invoke-Checked 'npm test' { npm test }
 
 Say 'Adding the chainer command'
-# This folder is on every user's PATH by default.
+Invoke-Checked 'Adding the command' { node scripts\windows-command.ts }
 $Shim = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\chainer.cmd'
-Set-Content -Path $Shim -Encoding ASCII -Value "@echo off`r`nnode `"$Repo\apps\cli\src\main.ts`" %*"
 Invoke-Checked 'chainer --help' { & $Shim --help | Out-Null }
 
 Say 'Done. chainer is installed. Try it: chainer --help'
