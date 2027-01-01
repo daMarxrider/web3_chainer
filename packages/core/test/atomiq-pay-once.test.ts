@@ -73,7 +73,7 @@ async function setup(t: TestContext, opts: { state?: number; seesPayment?: boole
   const deps = { store: memoryStore(), provider, adapter, signer, adapterFor: () => adapter, onEvent: (_: TransferRecord, m: string) => said.push(m), id: 't' }
   const quote: Quote = { ...quoteOf(requestOf(coin('btc', 'BTC'), coin('sol', 'SOL'), 50_000n)), provider: 'atomiq', raw: { swap }, statusRef: { dir: 'frombtc', swapId: 'swap-1' } }
   const saved = async () => must(await getTransfer(deps.store, 't'), 'a journal entry')
-  return { deps, paid, said, saved, start: () => executeQuote(quote, 'main', signer, deps), resume: async () => trackTransfer(await saved(), deps) }
+  return { swap, deps, paid, said, saved, start: () => executeQuote(quote, 'main', signer, deps), resume: async () => trackTransfer(await saved(), deps) }
 }
 
 /** A journal entry of a swap whose address is open, as some version of the app left it. */
@@ -182,4 +182,40 @@ await test('a resumed run that was taken over does not pay', async (t) => {
   takenOverAfter(s, 0)
   await assert.rejects(s.resume(), RunBusyError)
   assert.deepEqual([s.paid.length, (await s.saved()).providerState?.btcTx], [0, 'theirs'])
+})
+
+for (const where of ['commit', 'waitTillCommited'] as const) {
+  await test(`a run taken over while asleep, whose ${where} then fails, keeps the other side's note of the payment`, async (t) => {
+    const s = await setup(t)
+    let taken = false
+    Object.assign(s.deps, { beforeSign: () => (taken ? Promise.reject(new RunBusyError('taken over')) : Promise.resolve()) })
+    const commit = s.swap.commit
+    const othersPay = async () => {
+      taken = true
+      const now = await s.saved()
+      await s.deps.store.set('journal/t.json', JSON.stringify({ ...now, state: 'submitted', txId: 'commit-tx', providerState: { ...now.providerState, btcPayment: 'sent', btcTx: 'theirs' } }))
+      throw new Error('fetch failed')
+    }
+    if (where === 'commit') s.swap.commit = async (...args) => { await commit(...args); return othersPay() }
+    else s.swap.waitTillCommited = othersPay
+    await assert.rejects(s.start(), RunBusyError)
+    assert.equal((await s.saved()).providerState?.btcPayment, 'sent')
+    Object.assign(s.deps, { beforeSign: undefined })
+    await s.resume()
+    assert.equal(s.paid.length, 0)
+  })
+}
+
+await test('a commit that is only ready long after the run was last known to be ours is not sent', async (t) => {
+  const s = await setup(t)
+  let sent = false
+  const commit = s.swap.commit
+  s.swap.commit = async (...args) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 61_000 })
+    const result = await commit(...args)
+    sent = true
+    return result
+  }
+  await assert.rejects(s.start(), /took too long; nothing was sent/)
+  assert.deepEqual([sent, (await s.saved()).state], [false, 'failed'])
 })

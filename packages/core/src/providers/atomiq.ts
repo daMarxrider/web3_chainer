@@ -59,6 +59,9 @@ interface Modules {
   web3: Sdk
 }
 
+/** Longest time between asking whether the run is still ours and sending the commit. Shorter than the 90 s after which another side may take it over (claims.ts). */
+const COMMIT_WITHIN_MS = 60_000
+
 async function loadModules(load: (pkg: string) => Promise<unknown>): Promise<Modules | undefined> {
   const [sdk, solana, web3] = await Promise.all(['@atomiqlabs/sdk', '@atomiqlabs/chain-solana', '@solana/web3.js'].map((p) => loadSdk(p, load)))
   return sdk && solana && web3 ? { sdk, solana, web3 } : undefined
@@ -149,13 +152,18 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
     // Written when the transaction is about to be sent, so a crash cannot lose track of it. The SDK does not
     // wait for it, so it is awaited after the commit; until then a failed write must not end the process.
     let saving: Promise<void> | undefined
+    let asked = 0
     const beforeSend = (txId: string) => {
+      // The journal says "nothing sent" until now, so after a long sleep another side may have started over.
+      // The SDK gives no time to ask, but what is thrown here stops it before it sends.
+      if (Date.now() - asked > COMMIT_WITHIN_MS) throw new NotSentError('Preparing the swap on Solana took too long; nothing was sent. Start it again.')
       saving = ctx.checkpoint({ txId, state: { step: 'committing' } })
       saving.catch(() => undefined)
     }
     /** Commits the swap on Solana and notes it, unless another side took the run over during the wait. */
     const commit = async (step: string) => {
       await ctx.beforeSign()
+      asked = Date.now()
       await swap.commit(wallet, undefined, undefined, beforeSend)
       await saving
       await swap.waitTillCommited()

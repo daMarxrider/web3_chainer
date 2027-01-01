@@ -94,6 +94,27 @@ function runContext(record: TransferRecord, deps: TransferDeps): RunContext {
   }
 }
 
+/**
+ * Lets a provider drive its swap and writes how it ended into the record, unless another side has taken the
+ * run over by then: that side writes the journal now, and this older copy could undo its note of a payment.
+ */
+async function driveSwap(record: TransferRecord, deps: TransferDeps, drive: (ctx: RunContext) => Promise<TransferStatus>): Promise<TransferRecord> {
+  try {
+    const status = await drive(runContext(record, deps))
+    await deps.beforeSign?.()
+    return await finishRun(record, status, deps.store)
+  } catch (err) {
+    if (err instanceof RunBusyError) throw err
+    // The error may be from a connection that broke while this side was asleep, so it says nothing about who runs it.
+    await deps.beforeSign?.()
+    // Before the first checkpoint with a txId nothing left the wallet; after it the run can be resumed.
+    if (record.state === 'created') record.state = 'failed'
+    record.error = (err as Error).message
+    await save(deps.store, record)
+    throw err
+  }
+}
+
 /** Writes the end state of a self-driving run into the record. */
 async function finishRun(record: TransferRecord, status: TransferStatus, store: Store): Promise<TransferRecord> {
   record.state = status.state === 'pending' ? 'submitted' : status.state
@@ -127,19 +148,12 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
   }
   await save(store, record)
 
-  if (deps.provider.run) {
-    try {
-      await deps.beforeSign?.()
-      return await finishRun(record, await deps.provider.run(quote, runContext(record, deps)), store)
-    } catch (err) {
-      // The side that took over writes the journal now; this older copy could undo its note of a payment.
-      if (err instanceof RunBusyError) throw err
-      // Before the first checkpoint with a txId nothing left the wallet; after it the run can be resumed.
-      if (record.state === 'created') record.state = 'failed'
-      record.error = (err as Error).message
-      await save(store, record)
-      throw err
-    }
+  const { run } = deps.provider
+  if (run) {
+    return driveSwap(record, deps, async (ctx) => {
+      await ctx.beforeSign()
+      return run.call(deps.provider, quote, ctx)
+    })
   }
 
   try {
@@ -171,16 +185,10 @@ export async function trackTransfer(record: TransferRecord, deps: TransferDeps):
   const { store, provider, adapter, onEvent, pollMs = 10_000 } = deps
   if (record.state !== 'submitted' || !record.txId) return record
 
-  if (provider.resume && record.providerState) {
+  const { resume } = provider
+  if (resume && record.providerState) {
     onEvent(record, 'Resuming the swap')
-    try {
-      return await finishRun(record, await provider.resume(runContext(record, deps)), store)
-    } catch (err) {
-      if (err instanceof RunBusyError) throw err
-      record.error = (err as Error).message
-      await save(store, record)
-      throw err
-    }
+    return driveSwap(record, deps, (ctx) => resume.call(provider, ctx))
   }
 
   onEvent(record, 'Waiting for confirmation on the source chain')
