@@ -60,7 +60,8 @@ function parseEntry(key: string, raw: string): Entry {
 
 /** The files of others under a claim's name. The Store has no delete: an empty value is a file that was given up. */
 async function others(store: Store, name: string, own?: string): Promise<Entry[]> {
-  const keys = (await store.keys(folder(name))).filter((k) => k !== own)
+  // Checked here too: what this returns may be emptied, which must never happen to another file of the store.
+  const keys = (await store.keys(folder(name))).filter((k) => k.startsWith(folder(name)) && k !== own)
   const raws = await Promise.all(keys.map(async (key) => ({ key, raw: await store.get(key) })))
   return raws.flatMap(({ key, raw }) => (raw ? [parseEntry(key, raw)] : []))
 }

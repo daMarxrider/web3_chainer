@@ -18,11 +18,11 @@ const PASSWORD = 'correct horse'
  */
 function fastStore(): Store & { raw: () => string } {
   const data = new Map<string, string>([['keystore.json', JSON.stringify({ version: 1, salt: '0x00112233445566778899aabbccddeeff', iterations: 1000, accounts: [] })]])
-  return { get: async (k) => data.get(k) ?? null, set: async (k, v) => void data.set(k, v), keys: async () => [...data.keys()], raw: () => data.get('keystore.json')! }
+  return { get: async (k) => data.get(k) ?? null, set: async (k, v) => void data.set(k, v), keys: async (p) => [...data.keys()].filter((k) => k.startsWith(p)), raw: () => data.get('keystore.json')! }
 }
 const emptyStore = (): Store => {
   const data = new Map<string, string>()
-  return { get: async (k) => data.get(k) ?? null, set: async (k, v) => void data.set(k, v), keys: async () => [...data.keys()] }
+  return { get: async (k) => data.get(k) ?? null, set: async (k, v) => void data.set(k, v), keys: async (p) => [...data.keys()].filter((k) => k.startsWith(p)) }
 }
 
 // ---- normalising what the user pastes ----

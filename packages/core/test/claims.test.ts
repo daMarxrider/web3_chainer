@@ -93,3 +93,11 @@ await test('after releaseClaims nothing is held, so a restart does not have to w
   await releaseClaims()
   assert.deepEqual([await held.isOurs(), await isClaimed(store, 'x')], [false, false])
 })
+
+await test('a store that lists more files than asked for does not get the others emptied', async () => {
+  const store = memoryStore({ 'keystore.json': '{"accounts":[]}' })
+  const careless = { ...store, keys: () => Promise.resolve([...store.data.keys()]) }
+  const mine = must(await claim(careless, 'x', FAST), 'the claim')
+  await mine.release()
+  assert.equal(store.data.get('keystore.json'), '{"accounts":[]}')
+})
