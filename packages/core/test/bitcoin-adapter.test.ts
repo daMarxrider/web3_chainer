@@ -128,6 +128,17 @@ test('without any estimate 2 sat/vB is used', async () => {
   assert.equal(node.sent().fee, 282n) // 141 x 2
 })
 
+await test('a node without the Esplora estimates, like Litecoin’s, is asked for its recommended fees', async () => {
+  const missing = () => new Response('endpoint does not exist', { status: 404 })
+  const recommended = (fees: unknown) => esplora({ routes: { '/fee-estimates': missing, '/v1/fees/recommended': () => new Response(JSON.stringify(fees)) } })
+  const node = recommended({ fastestFee: 9, halfHourFee: 3, hourFee: 1 })
+  await send(node, 10_000n)
+  assert.equal(node.sent().fee, 423n) // 141 x 3
+  const empty = recommended({})
+  await assert.rejects(send(empty, 10_000n), /gave no fee estimate/)
+  assert.deepEqual(empty.broadcasts, [])
+})
+
 test('the fee rate is never below 1 sat/vB', async () => {
   const node = esplora({ fees: { '3': 0.2 } })
   await send(node, 10_000n)

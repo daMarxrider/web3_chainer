@@ -62,7 +62,15 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
 
   /** Fee rate in sats per vbyte for confirmation within about three blocks. */
   async function feeRate(): Promise<number> {
-    const estimates = await getJson<Record<string, number>>('/fee-estimates')
+    const res = await api('/fee-estimates')
+    if (res.status === 404) {
+      // litecoinspace.org does not have the Esplora estimates, only those of the mempool software it runs.
+      const { halfHourFee } = await getJson<{ halfHourFee?: number }>('/v1/fees/recommended')
+      if (typeof halfHourFee !== 'number') throw new Error(`The ${chain.name} node gave no fee estimate`)
+      return Math.max(1, Math.ceil(halfHourFee))
+    }
+    if (!res.ok) throw new Error(`${chain.name} node responded ${res.status} for /fee-estimates: ${(await res.text()).slice(0, 200)}`)
+    const estimates = (await res.json()) as Record<string, number>
     return Math.max(1, Math.ceil(estimates['3'] ?? estimates['6'] ?? 2))
   }
 
