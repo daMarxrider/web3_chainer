@@ -534,7 +534,8 @@ class Engine {
   // ---- tokens and addresses by name ----
 
   /** The recipient for a destination chain: the wallet's own address, or an address book label or address. */
-  recipientOn(chain: Chain, typed?: string): string {
+  async recipientOn(chain: Chain, typed?: string): Promise<string> {
+    await this.load()
     const own = this.ownAddress(chain)
     const to = typed?.trim() ? resolveRecipient(this.settings, typed.trim(), chain.key) : own
     if (!this.adapterFor(chain).validateAddress(to)) throw new Error(`"${to}" is not a valid address on ${chain.name}`)
@@ -562,7 +563,7 @@ class Engine {
 
   /** Plans moving the chosen tokens of one chain to another, one transfer per token. `wanted` holds addresses, or symbols where only those are known. */
   async planSweep(fromChain: Chain, toChain: Chain, wanted: string[] | undefined, targetSymbol: string | undefined, recipient?: string): Promise<{ plan: SweepPlan; toAddress: string }> {
-    const toAddress = this.recipientOn(toChain, recipient)
+    const toAddress = await this.recipientOn(toChain, recipient)
     const index = await this.tokenIndex()
     // Tokens LI.FI's screening flags (scam airdrops, mostly) are never swept.
     const sourceTokens = (await this.tokens(fromChain)).filter((t) => t.screening !== 'flagged' && isWanted(t, wanted))
@@ -646,7 +647,7 @@ class Engine {
     await this.load()
     await this.requireWalletOf(saved)
     const [a, b] = await Promise.all([this.resolveSaved(saved.from, saved.fromAddress), this.resolveSaved(saved.to, saved.toAddress)])
-    const toAddress = this.recipientOn(b.chain, saved.recipient)
+    const toAddress = await this.recipientOn(b.chain, saved.recipient)
     const [balance] = await this.adapterFor(a.chain).getBalances(this.ownAddress(a.chain), [a.token])
     const amount = saved.amount === 'all' ? balance! : BigInt(saved.amount)
     if (amount <= 0n || amount > balance!) throw new Error(`The wallet holds ${balance} (smallest units) of ${a.token.symbol} on ${a.chain.name}, not enough for this saved route`)

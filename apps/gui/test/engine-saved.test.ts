@@ -152,3 +152,14 @@ await test('a saved route goes to the address its label has now, also when it wa
   await changeElsewhere({ addressBook: [{ label: 'friend', chainKey: 'bas', address: KEY_ADDRESS }] })
   assert.equal((await engine.prepareSaved(rent({ recipient: 'friend' }))).toAddress, KEY_ADDRESS)
 })
+
+await test('transfers, plans and sweeps use the address a label has now', async () => {
+  await freshApp()
+  await engine.addAddress('friend', 'bas', ME)
+  await changeElsewhere({ addressBook: [{ label: 'friend', chainKey: 'bas', address: KEY_ADDRESS }] })
+  const to = await chain('bas')
+  const { toAddress } = await engine.planSweep(await chain('arb'), to, [], undefined, 'friend')
+  assert.equal(toAddress, KEY_ADDRESS)
+  await changeElsewhere({ addressBook: [{ label: 'friend', chainKey: 'bas', address: ME }] })
+  assert.equal(await engine.recipientOn(to, ' friend '), ME)
+})

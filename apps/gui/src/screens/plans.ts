@@ -88,7 +88,7 @@ export async function plansScreen(sheet: HTMLElement): Promise<void> {
       if (i > 0 && a !== 'all' && a !== '') throw new Error(`Leg ${i + 1} must send "all": it continues with what the previous leg delivered`)
       const last = i === draft.length - 1
       if (i > 0 && draft[i - 1]!.toChain !== l.fromChain) throw new Error(`Leg ${i + 1} must start on the chain leg ${i} ends on`)
-      legs.push({ from, to, amount: i === 0 ? engine.parseAmount(l.amount, from).toString() : 'all', fromAddress: engine.ownAddress(fc), toAddress: last ? engine.recipientOn(tc, recipient.value) : engine.ownAddress(tc) })
+      legs.push({ from, to, amount: i === 0 ? engine.parseAmount(l.amount, from).toString() : 'all', fromAddress: engine.ownAddress(fc), toAddress: last ? await engine.recipientOn(tc, recipient.value) : engine.ownAddress(tc) })
       tokens.push({ from, to, fromChain: fc, toChain: tc })
     }
     return { legs, tokens, tokenNotes }

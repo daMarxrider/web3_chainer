@@ -1,4 +1,4 @@
-import { freezeNote, geoKeys, geoNotices, parseUnits, resolveRecipient, routeEta, routeNetUsd, type Chain, type Route, type Token } from '@chainer/core'
+import { freezeNote, geoKeys, geoNotices, parseUnits, routeEta, routeNetUsd, type Chain, type Route, type Token } from '@chainer/core'
 import { amount, duration, h, replace, shortAddress, usd } from '../dom.ts'
 import { engine, type GasPlan } from '../engine.ts'
 import { help, type HelpText } from '../help.ts'
@@ -133,10 +133,7 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
       value = parseUnits(amountText, from.decimals)
       if (value === 0n) throw new Error('The amount must be greater than zero')
     }
-    const own = engine.ownAddress(tc)
-    const typed = recipient.value.trim()
-    const toAddress = typed ? resolveRecipient(engine.settings, typed, tc.key) : own
-    if (!engine.adapterFor(tc).validateAddress(toAddress)) throw new Error(`"${toAddress}" is not a valid address on ${tc.name}`)
+    const toAddress = await engine.recipientOn(tc, recipient.value)
     const { maxUsdPerTransfer } = engine.settings
     const valueUsd = from.priceUsd === undefined ? undefined : (Number(value) / 10 ** from.decimals) * from.priceUsd
     if (!engine.testMode && maxUsdPerTransfer !== null && valueUsd !== undefined && valueUsd > maxUsdPerTransfer) {
