@@ -294,6 +294,10 @@ export class Page {
   async key(selector: string, key: string): Promise<void> {
     await this.evaluate(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true }))`)
   }
+  /** Presses Escape as a user does, which closes an open dialog. */
+  async escape(): Promise<void> {
+    for (const type of ['rawKeyDown', 'keyUp']) await this.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  }
 
   async close(): Promise<void> {
     if (process.env.GUI_COV_FILE) {
