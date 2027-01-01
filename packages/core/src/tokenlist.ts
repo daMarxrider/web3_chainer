@@ -28,7 +28,8 @@ export interface TokenList {
 }
 
 /** EVM addresses compare without case; Solana's base58 addresses are case-sensitive. */
-const addressKey = (address: string) => (address.startsWith('0x') ? address.toLowerCase() : address)
+/** An address as a map key: EVM addresses are the same in any case, those of other chains are not. */
+export const addressKey = (address: string) => (address.startsWith('0x') ? address.toLowerCase() : address)
 
 function parseList(raw: unknown): ListedToken[] {
   const tokens = (raw as { tokens?: unknown })?.tokens

@@ -107,6 +107,8 @@ legs:
     to: ETH@optimism
 ```
 
+Each leg has to start with the token and on the chain the leg before ends with; a plan that does not is refused before anything is sent.
+
 ```sh
 chainer pipeline run plan.yaml --dry-run   # check it first
 chainer pipeline run plan.yaml

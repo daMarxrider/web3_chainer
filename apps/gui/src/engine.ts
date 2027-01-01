@@ -1,4 +1,5 @@
 import {
+  checkLegsConnect,
   loadTokenList,
   TokenIndex,
   appChains,
@@ -503,6 +504,7 @@ class Engine {
   /** Runs a hand-written list of legs; each leg takes the best route when it starts. */
   async runPlan(legs: Omit<PipelineLeg, 'state'>[], geoAccepted: string[], onEvent: RunEvent, plan?: GasPlan): Promise<PipelineRecord> {
     const session = this.requireSession()
+    checkLegsConnect(legs)
     const { from, amount } = legs[0]!
     if (plan?.stops.length && !this.testMode && amount !== 'all') checkTransferLimit(this.settings, from, BigInt(amount))
     if (plan) await this.runStops(plan, geoAccepted, onEvent)

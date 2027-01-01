@@ -4,6 +4,7 @@ import { geoAllowed } from './geo.ts'
 import { checkTransferLimit } from './limit.ts'
 import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
+import { addressKey } from './tokenlist.ts'
 import { isNative } from './tokens.ts'
 import { executeQuote, pickUpTransfer, whyStopped, type TransferRecord } from './transfer.ts'
 import type { BridgeProvider, ChainAdapter, Prefer, Quote, QuoteRequest, Signer, Store, Token } from './types.ts'
@@ -15,7 +16,7 @@ export interface Route {
   legs: Quote[]
 }
 
-const sameToken = (a: Token, b: Token) => a.chainKey === b.chainKey && a.address.toLowerCase() === b.address.toLowerCase()
+const sameToken = (a: Token, b: Token) => a.chainKey === b.chainKey && addressKey(a.address) === addressKey(b.address)
 
 /** USD value at the end of the route minus the gas and fees of every leg. */
 export function routeNetUsd(route: Route): number | undefined {
@@ -169,7 +170,27 @@ const claimName = (record: PipelineRecord) => `run-${record.id}`
 /** Whether this window or another one is carrying the run out right now; it must not be offered for resuming then. */
 export const isRunning = (store: Store, record: PipelineRecord) => isClaimed(store, claimName(record))
 
+/**
+ * Why a plan cannot run as written, or undefined when each leg from index `first` on continues with the token
+ * and chain the leg before ends with. Only then does what one leg delivered say anything about the next one's amount.
+ */
+function brokenChain(legs: Pick<PipelineLeg, 'from' | 'to'>[], first = 1): string | undefined {
+  for (let i = Math.max(first, 1); i < legs.length; i++) {
+    const [before, leg] = [legs[i - 1]!.to, legs[i]!.from]
+    if (before.chainKey !== leg.chainKey) return `Leg ${i + 1} must start on the chain leg ${i} ends on`
+    if (!sameToken(before, leg)) return `Leg ${i + 1} must send the token leg ${i} delivers, ${before.symbol} (${before.address}), not ${leg.symbol} (${leg.address})`
+  }
+  return undefined
+}
+
+/** Throws when a leg does not continue with what the leg before delivers; to be asked before anything is sent. */
+export function checkLegsConnect(legs: Pick<PipelineLeg, 'from' | 'to'>[]): void {
+  const problem = brokenChain(legs)
+  if (problem) throw new Error(problem)
+}
+
 export function newPipeline(wallet: string, fromAddress: string, legs: Omit<PipelineLeg, 'state'>[], geoAccepted: string[] = []): PipelineRecord {
+  checkLegsConnect(legs)
   return { id: crypto.randomUUID(), createdAt: new Date().toISOString(), wallet, fromAddress, state: 'running', geoAccepted, legs: legs.map((l) => ({ ...l, state: 'waiting' })) }
 }
 
@@ -271,6 +292,10 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
   // Pick up a transfer that was already under way when the app last stopped.
   const earlier = leg.transferId ? await pickUpTransfer(leg.transferId, store, transferDeps) : undefined
   if (earlier) return finish(earlier)
+
+  // Runs saved before plans were checked may not connect. A transfer already under way was followed above.
+  const broken = brokenChain(record.legs, i)
+  if (broken) throw new Error(`${broken}. Nothing was sent${i === 0 ? '' : ' for this leg; what the legs before delivered is in the wallet'}.`)
 
   const fromAddress = leg.fromAddress ?? record.fromAddress
   const balanceNow = async () => (await adapter.getBalances(fromAddress, [leg.from]))[0]!

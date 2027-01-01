@@ -301,6 +301,15 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     assert.equal(lastError((await chainer(dir, planWorld(), ['pipeline', 'run', planFile(dir, yaml)])).err), 'Error: Leg 1 sends to another address, so the next leg would have nothing to continue with')
   })
 
+  test('a plan leg that does not continue with what the leg before delivers is refused, also on a dry run', async (t) => {
+    const dir = await home(t)
+    const run = (second: string, ...more: string[]) => chainer(dir, planWorld(), ['pipeline', 'run', planFile(dir, `legs:\n  - { amount: 100, from: USDC@arb, to: USDC@bas }\n  - { amount: all, from: ${second}, to: ETH@eth }\n`), ...more], { input: 'y\nyes\n' })
+    const [token, chain] = [await run('ETH@bas'), await run('USDC@eth', '--dry-run')]
+    assert.match(lastError(token.err) ?? '', /^Error: Leg 2 must send the token leg 1 delivers, USDC \(0x3{40}\), not ETH \(0x0{40}\)$/)
+    assert.equal(lastError(chain.err), 'Error: Leg 2 must start on the chain leg 1 ends on')
+    assert.deepEqual([token.broadcasts, chain.broadcasts], [[], []])
+  })
+
   test('a plan token written without its chain is refused with an example', async (t) => {
     const dir = await home(t)
     assert.equal(lastError((await chainer(dir, planWorld(), ['pipeline', 'run', planFile(dir, 'legs:\n  - { amount: 1, from: USDC, to: USDC@bas }\n')])).err), 'Error: "USDC" should look like TOKEN@chain, e.g. USDC@arbitrum')

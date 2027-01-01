@@ -271,6 +271,15 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await errorIs(page, 'Leg 1 needs a token to send and a token to receive')
   })
 
+  test('a leg that sends another token than the one before delivers is refused', async (t) => {
+    const page = await screen(t, 'Pipelines')
+    await page.fill(legField(1, 'amount'), '100')
+    await page.click('#sheet button', 'Add a leg')
+    await page.fill(legField(2, 'token to send'), 'ETH')
+    await page.click('#sheet button', 'Review and run')
+    await errorIs(page, `Leg 2 must send the token leg 1 delivers, USDC (${TOKENS.usdcBas.address}), not ETH (0x${'0'.repeat(40)})`)
+  })
+
   test('a leg without any route is reported by number', async (t) => {
     const page = await screen(t, 'Pipelines', standardWorld({ routes: [] }))
     await page.fill(legField(1, 'amount'), '100')
