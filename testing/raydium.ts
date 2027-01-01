@@ -130,7 +130,7 @@ export interface Sent {
   body: string
 }
 
-/** Raydium's API and a Solana node that both play the given swap. */
+/** Raydium's API and a Solana node that both play the given swap. `quote` and `built` replace its answers, as they are or worked out from the request. */
 export function raydiumWorld(swap: Swap, over: { quote?: unknown; built?: unknown; avoidTokens?: string[]; chain?: Partial<Chain> } = {}) {
   const sent: Sent[] = []
   const transaction = () => unsignedTransaction(swap.payer, swap.steps, swap.tables)
@@ -140,8 +140,8 @@ export function raydiumWorld(swap: Swap, over: { quote?: unknown; built?: unknow
     const url = urlOf(input)
     const body = bodyText(init)
     sent.push({ url, body })
-    if (url.pathname.startsWith('/compute/')) return Promise.resolve(jsonResponse(over.quote ?? { id: 'q', success: true, data: swap.route }))
-    if (url.pathname.startsWith('/transaction/')) return Promise.resolve(jsonResponse(over.built ?? { success: true, data: [{ transaction: transaction() }] }))
+    if (url.pathname.startsWith('/compute/')) return Promise.resolve(jsonResponse((typeof over.quote === 'function' ? (over.quote as (url: URL) => unknown)(url) : over.quote) ?? { id: 'q', success: true, data: swap.route }))
+    if (url.pathname.startsWith('/transaction/')) return Promise.resolve(jsonResponse((typeof over.built === 'function' ? (over.built as (body: string) => unknown)(body) : over.built) ?? { success: true, data: [{ transaction: transaction() }] }))
     const call = JSON.parse(body) as { method: string; params: unknown[] }
     return Promise.resolve(jsonResponse({ result: solanaAnswer(node, call.method, call.params) }))
   }
