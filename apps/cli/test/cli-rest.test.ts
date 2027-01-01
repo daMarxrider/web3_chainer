@@ -94,6 +94,17 @@ describe('remaining paths', { concurrency: 4 }, () => {
 
   // ---- stop-over gas ----
 
+  test('a limit lowered while the confirmation is open stops the command before any gas is sent', async (t) => {
+    const dir = await home(t)
+    const lowerThenAgree = () => {
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify({ maxUsdPerTransfer: 50 }))
+      return 'y\r'
+    }
+    const r = await chainer(dir, viaEthereum(), toLink, { tty: true, answers: [[/\[y\/N\] /, lowerThenAgree]] })
+    assert.match(r.out, /above your limit of \$50\.00; nothing was sent/)
+    assert.equal(r.broadcasts.length, 0)
+  })
+
   test('gas for a stop-over is sent first, then the route', async (t) => {
     const r = await chainer(await home(t), viaEthereum(), [...toLink, '--yes'])
     const at = (s: string) => r.out.indexOf(s)

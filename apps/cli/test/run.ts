@@ -70,7 +70,7 @@ export async function chainer(
     /** Run on a pseudo-terminal (through util-linux "script"), so the program sees a terminal. */
     tty?: boolean
     /** On a terminal: each answer is typed once its prompt has appeared in the output, in order. */
-    answers?: [prompt: RegExp, keys: string][]
+    answers?: [prompt: RegExp, keys: string | (() => string)][]
     /** Sends Ctrl-C (SIGINT) as soon as this holds for what the program has done and printed so far. */
     signalWhen?: (soFar: { stdout: string; log: LogLine[] }) => boolean
   } = {},
@@ -115,7 +115,7 @@ export async function chainer(
         if (at < 0) return
         seenUpTo += at + 1
         pending.shift()
-        child.stdin.write(next[1])
+        child.stdin.write(typeof next[1] === 'string' ? next[1] : next[1]())
       }, 20)
       child.on('close', () => clearInterval(typist))
     } else child.stdin.end(opts.input ?? '')

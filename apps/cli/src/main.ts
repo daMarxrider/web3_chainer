@@ -11,6 +11,7 @@ import {
   bitcoinAdapter,
   appChains,
   chainAddress,
+  checkTransferLimit,
   evmAdapter,
   findAccount,
   freezeNote,
@@ -696,7 +697,11 @@ function printStopOvers(stops: StopTopUp[]): void {
 }
 
 /** Sends the stop-over gas before the main route starts; if one fails the main route is never started. */
-async function runStopOverTopUps(stops: StopTopUp[], wallet: string, accepted: string[]): Promise<void> {
+async function runStopOverTopUps(stops: StopTopUp[], wallet: string, accepted: string[], main: { request: Pick<QuoteRequest, 'from' | 'amount'>; toAmountUsd?: number }): Promise<void> {
+  if (stops.length === 0) return
+  // The main transfer reads the limit again when it starts; here so that no gas is sent ahead for a transfer that is refused then.
+  await refreshSettings()
+  if (!opts.testnet) checkTransferLimit(settings, main.request.from, main.request.amount, main.toAmountUsd)
   await assertOwnStops(store, stops.map((s) => s.stop.address))
   for (const s of stops) {
     out()
@@ -733,7 +738,7 @@ async function sendCommand(args: string[]): Promise<void> {
   if (!accepted) return out('Cancelled: the location confirmation was not given. Nothing was sent.')
   // The stop-over wallets belong to the main route: they are stored before gas is sent to them.
   await saveTransit(routes[0]!)
-  await runStopOverTopUps(stops, plan.wallet, accepted)
+  await runStopOverTopUps(stops, plan.wallet, accepted, routes[0]!.legs[0]!)
   await execute(await buildPipeline(routes[0]!, plan.wallet, accepted))
   await runGasTopUp(topUp, plan.wallet)
 }
@@ -822,7 +827,7 @@ async function sweepCommand(args: string[]): Promise<void> {
       checkLimit(item.amount, item.from)
       const stops = await stopOverTopUps(item.route, holdingOf(item.from), item.amount)
       printStopOvers(stops)
-      await runStopOverTopUps(stops, account.name, accepted)
+      await runStopOverTopUps(stops, account.name, accepted, item.route.legs[0]!)
       await execute(await buildPipeline(item.route, account.name, accepted))
     } catch (err) {
       out(`${item.from.symbol} stopped: ${(err as Error).message}`)
@@ -1057,7 +1062,7 @@ async function routeCommand(args: string[]): Promise<void> {
     if (!accepted) return out('Cancelled: the location confirmation was not given. Nothing was sent.')
     await unattended?.begin()
     await saveTransit(choice.route)
-    await runStopOverTopUps(stops, account.name, accepted)
+    await runStopOverTopUps(stops, account.name, accepted, choice.route.legs[0]!)
     const record = await buildPipeline(choice.route, account.name, accepted)
     if (saved.amount === 'all') record.legs[0]!.amount = 'all'
     await execute(record)
@@ -1221,7 +1226,8 @@ async function pipelineCommand(sub: string | undefined, file: string | undefined
   if (!opts.yes && !(await confirm(`Run this plan${stops.length ? ' and send the gas for the stop-overs first' : ''}? Each leg starts by itself once the previous one has arrived.`))) return out('Cancelled.')
   // The bridges are picked while the plan runs, so the form covers every geo-restricted bridge it might use.
   record.geoAccepted = await askGeoForPlan()
-  await runStopOverTopUps(stops, account.name, record.geoAccepted)
+  // Gas is only sent ahead for a fixed first amount.
+  await runStopOverTopUps(stops, account.name, record.geoAccepted, { request: { from: firstLeg.from, amount: firstLeg.amount === 'all' ? 0n : BigInt(firstLeg.amount) } })
   // Gas for the last chain: only when the first leg has a fixed amount to base it on.
   const [first, last] = [record.legs[0]!, record.legs.at(-1)!]
   let topUp: Route | undefined
