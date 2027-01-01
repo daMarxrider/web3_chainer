@@ -15,14 +15,19 @@ await test('wallets added at the same moment are all kept', async () => {
   assert.deepEqual(await names(store), ['a', 'b', 'c'])
 })
 
-await test('a wallet added while another one is refreshed is kept, whoever goes first', async () => {
+await test('a wallet added while another one is refreshed is kept, and so are the refreshed addresses, whoever goes first', async () => {
   for (const addFirst of [true, false]) {
     const store = walletFile()
     await addAccount(store, 'main', newMnemonic(), PASSWORD)
+    // As an older version left it: without an address on Litecoin, which the refresh adds.
+    const older = await loadKeystore(store)
+    delete older.accounts[0]!.addresses.ltc
+    await store.set('keystore.json', JSON.stringify(older))
     const add = () => addAccount(store, 'new', newMnemonic(), PASSWORD)
     const refresh = () => refreshAddresses(store, 'main', PASSWORD)
     await Promise.all(addFirst ? [add(), refresh()] : [refresh(), add()])
     assert.deepEqual(await names(store), ['main', 'new'])
+    assert.ok((await loadKeystore(store)).accounts.find((a) => a.name === 'main')?.addresses.ltc)
   }
 })
 
