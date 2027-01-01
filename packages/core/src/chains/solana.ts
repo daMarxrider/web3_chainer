@@ -25,10 +25,11 @@ import {
   type Instruction,
 } from '@solana/kit'
 import { solanaSecretKey } from '../derive.ts'
-import { NotSentError } from '../errors.ts'
+import { NeverLandedError, NotSentError } from '../errors.ts'
 import { isNative } from '../tokens.ts'
 import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
 import { signThenBroadcast } from './sending.ts'
+import { askEveryNode, outcomeOf, solanaSentDetails, type SignatureStatus } from './solana-confirmation.ts'
 
 /** Token-2022 (token extensions) program; classic SPL tokens use TOKEN_PROGRAM_ADDRESS. */
 const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' as Address
@@ -152,15 +153,23 @@ export function solanaAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: str
       return getBase64EncodedWireTransaction(signed)
     },
 
+    detailsOf: (transaction) => solanaSentDetails(rpc, transaction),
+
     sendCost: () => Promise.resolve(SEND_LAMPORTS),
 
-    async waitForConfirmation(txId) {
+    async waitForConfirmation(txId, details) {
       // A transaction that never lands stops being valid after about 90 seconds; wait a bit longer than that.
       for (let i = 0; i < 80; i++) {
-        const { value } = await rpc<{ value: ({ err: unknown; confirmationStatus?: string } | null)[] }>('getSignatureStatuses', [[txId], { searchTransactionHistory: true }])
+        const { value } = await rpc<{ value: SignatureStatus[] }>('getSignatureStatuses', [[txId], { searchTransactionHistory: true }])
         const status = value[0]
-        if (status?.err) return false
-        if (status && (status.confirmationStatus === 'confirmed' || status.confirmationStatus === 'finalized')) return true
+        const outcome = outcomeOf(status)
+        if (outcome !== undefined) return outcome
+        // Every 20 seconds only, as it takes several requests.
+        const elsewhere = !status && i % 10 === 0 ? await askEveryNode(urls, opts.fetch, txId, details) : 'unclear'
+        if (typeof elsewhere === 'boolean') return elsewhere
+        if (elsewhere === 'gone') {
+          throw new NeverLandedError(`The transaction ${txId} never landed on ${chain.name} and no longer can, as its blockhash has expired. The funds did not leave the wallet`)
+        }
         await sleep(2000)
       }
       throw new Error(`Transaction ${txId} was not seen on ${chain.name} after waiting; it may not have been accepted. Check an explorer before sending again.`)

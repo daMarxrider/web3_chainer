@@ -332,7 +332,8 @@ through three small interfaces in `packages/core/src/types.ts`:
 
 **The journal.** Every step of a transfer is recorded under `journal/` in the store before it is acted on. A run that is
 interrupted (crash, closed laptop) resumes from the journal and never broadcasts a transaction twice; an invariant test
-checks that for interruptions at every step.
+checks that for interruptions at every step. A Solana transfer starts again only once its transaction can no longer land: its
+blockhash has expired at a finalized block, and a node that kept every block since the sending does not know it.
 
 **No build step for the core.** The TypeScript runs directly on Node.js 24; only the GUI is bundled (Vite) and packaged
 (Tauri). Tests run the real CLI and GUI against a fake network (`testing/fakenet`), so `npm test` never leaves the machine.
