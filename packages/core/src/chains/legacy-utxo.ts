@@ -42,8 +42,19 @@ const blockcypher = (call: Call): Backend => ({
     return sat((await json<{ final_balance: number }>(call, `/addrs/${a}/balance`)).final_balance)
   },
   async coins(a) {
-    const r = await json<{ txrefs?: { tx_hash: string; tx_output_n: number; value: number; double_spend: boolean }[] }>(call, `/addrs/${a}?unspentOnly=true&limit=200`)
-    return (r.txrefs ?? []).filter((t) => !t.double_spend).map((t) => ({ txid: t.tx_hash, vout: t.tx_output_n, value: sat(t.value) }))
+    type Page = { txrefs?: { tx_hash: string; tx_output_n: number; block_height: number; value: number; double_spend: boolean }[]; hasMore?: boolean }
+    const coins: Coin[] = []
+    let path = `/addrs/${a}?unspentOnly=true&limit=200`
+    for (let before = Infinity; ; ) {
+      const { txrefs = [], hasMore } = await json<Page>(call, path)
+      coins.push(...txrefs.filter((t) => !t.double_spend).map((t) => ({ txid: t.tx_hash, vout: t.tx_output_n, value: sat(t.value) })))
+      if (!hasMore) return coins
+      // Newest block first, and a page never ends within a block. 2000 is the most one answer holds.
+      const lowest = txrefs.at(-1)?.block_height
+      if (lowest === undefined || !(lowest < before)) throw new Error('The node did not give all coins of this wallet; try again later')
+      before = lowest
+      path = `/addrs/${a}?unspentOnly=true&limit=2000&before=${before}`
+    }
   },
   async feeRate() {
     const r = await json<{ medium_fee_per_kb?: number }>(call, '')

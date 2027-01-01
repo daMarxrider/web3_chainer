@@ -303,3 +303,27 @@ await test('a whole Dogecoin balance less the cost of a send can be sent with a 
   assert.equal(cost, 317_000n)
   assert.equal(await sendDoge(n, 10_000_000_000n - cost, { memo: 'x'.repeat(80) }), 'pushed-hash')
 })
+
+// ---- wallets with more coins than one answer holds ----
+
+/** One page of coins, newest block first. */
+const page = (values: number[], topBlock: number, hasMore?: boolean) =>
+  ok({ txrefs: values.map((value, i) => ({ tx_hash: String(topBlock - i).padStart(64, '0'), tx_output_n: 0, block_height: topBlock - i, value, double_spend: false })), hasMore })
+const coinPath = `/addrs/${myDoge}?unspentOnly=true&limit=`
+
+await test('coins beyond the first page are found, and count for the cost of sending everything', async () => {
+  const n = dogeNode({
+    [`${coinPath}200`]: page([1_000_000_000, 1_000_000_000], 900, true),
+    [`${coinPath}2000&before=899`]: page([2_000_000_000], 700, true),
+    [`${coinPath}2000&before=700`]: page([3_000_000_000], 500),
+  })
+  // (10 + 4 x 148 + 68 + 91) bytes x 1 000 koinu: all four coins
+  assert.equal(await legacyUtxoAdapter(doge, must(UTXO_COINS.doge, 'Dogecoin'), { fetch: n.fetchFn, blockcypher: true }).sendCost(myDoge), 761_000n)
+})
+
+await test('a source that says there are more coins but does not give them is an error, not a shorter list', async () => {
+  const cost = (pages: Record<string, Handler>) => legacyUtxoAdapter(doge, must(UTXO_COINS.doge, 'Dogecoin'), { fetch: dogeNode(pages).fetchFn, blockcypher: true }).sendCost(myDoge)
+  const first = { [`${coinPath}200`]: page([1_000_000_000], 900, true) }
+  await assert.rejects(cost({ ...first, [`${coinPath}2000&before=900`]: page([], 0, true) }), /did not give all coins/)
+  await assert.rejects(cost({ ...first, [`${coinPath}2000&before=900`]: page([1_000_000_000], 900, true) }), /did not give all coins/)
+})
