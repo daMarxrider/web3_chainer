@@ -3,6 +3,7 @@ import { UTXO_COINS } from '../chains/utxo-coins.ts'
 import { fetchJson } from '../http.ts'
 import { isNative } from '../tokens.ts'
 import type { Action, BridgeProvider, Chain, FetchFn, Quote, QuoteRequest, Token, TransferStatus } from '../types.ts'
+import { swapMemo } from './thor-memo.ts'
 
 /** What differs between THORChain and Maya Protocol, which share one node API. */
 export interface ThorConfig {
@@ -13,6 +14,8 @@ export interface ThorConfig {
   chainCodes: Record<string, string>
   /** LI.FI chain key -> the native asset on that chain. */
   nativeAssets: Record<string, string>
+  /** The network's short codes for assets in memos, each for one asset. */
+  shortAssets: Record<string, string>
 }
 
 // Public node run for public use (THORChain developer docs name this gateway); no key, 50 000 requests per day per IP.
@@ -21,12 +24,35 @@ export const THORCHAIN: ThorConfig = {
   api: 'https://gateway.liquify.com/chain/thorchain_api/thorchain',
   chainCodes: { eth: 'ETH', bas: 'BASE', ava: 'AVAX', bsc: 'BSC', btc: 'BTC', ltc: 'LTC', doge: 'DOGE', bch: 'BCH', sol: 'SOL' },
   nativeAssets: { eth: 'ETH.ETH', bas: 'BASE.ETH', ava: 'AVAX.AVAX', bsc: 'BSC.BNB', btc: 'BTC.BTC', ltc: 'LTC.LTC', doge: 'DOGE.DOGE', bch: 'BCH.BCH', sol: 'SOL.SOL' },
+  // From ShortCode() in the network's common/asset.go.
+  shortAssets: { e: 'ETH.ETH', f: 'BASE.ETH', a: 'AVAX.AVAX', s: 'BSC.BNB', b: 'BTC.BTC', l: 'LTC.LTC', d: 'DOGE.DOGE', c: 'BCH.BCH', o: 'SOL.SOL' },
 }
 export const MAYA: ThorConfig = {
   name: 'maya',
   api: 'https://mayanode.mayachain.info/mayachain',
   chainCodes: { eth: 'ETH', arb: 'ARB', btc: 'BTC', dash: 'DASH' },
   nativeAssets: { eth: 'ETH.ETH', arb: 'ARB.ETH', btc: 'BTC.BTC', dash: 'DASH.DASH' },
+  // From ShortCode() and TwoLetterShortCode() in the network's common/asset.go.
+  shortAssets: {
+    e: 'ETH.ETH',
+    ee: 'ETH.ETH',
+    a: 'ARB.ETH',
+    ae: 'ARB.ETH',
+    b: 'BTC.BTC',
+    bb: 'BTC.BTC',
+    d: 'DASH.DASH',
+    dd: 'DASH.DASH',
+    et: 'ETH.USDT-0XDAC17F958D2EE523A2206206994597C13D831EC7',
+    ec: 'ETH.USDC-0XA0B86991C6218B36C1D19D4A2E9EB0CE3606EB48',
+    ep: 'ETH.PEPE-0X6982508145454CE325DDBE47A25D4EC3D2311933',
+    ew: 'ETH.WSTETH-0X7F39C581F595B53C5CB19BD0B3F8DA6C935E2CA0',
+    at: 'ARB.USDT-0XFD086BC7CD5C481DCC9C85EBE478A1C0B69FCBB9',
+    ac: 'ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831',
+    ad: 'ARB.DAI-0XDA10009CBD5D07DD0CECC66161FC93D7C9000DA1',
+    ap: 'ARB.PEPE-0X25D887CE7A35172C62FEBFD67A1856F20FAEBB00',
+    aw: 'ARB.WSTETH-0X5979D7B546E38E414F7E9822514BE443A4800529',
+    ab: 'ARB.WBTC-0X2F2A2543B76A4166549F7AAB2E75BEF0AEFC5B0F',
+  },
 }
 
 /** Quotes whose own price impact exceeds this are not offered at all. */
@@ -34,6 +60,10 @@ const MAX_IMPACT_BPS = 1500
 
 /** Both networks count every asset with 8 decimals. */
 const NORMAL = 8
+/** The networks write Bitcoin Cash addresses without the "bitcoincash:" prefix, whose colon would also break the memo. */
+const destinationOf = (request: QuoteRequest) => request.toAddress.replace(/^bitcoincash:/i, '')
+/** Room for a memo in a Bitcoin-family transaction. */
+const UTXO_MEMO_BYTES = 80
 const rescale = (amount: bigint, from: number, to: number) => (to >= from ? amount * 10n ** BigInt(to - from) : amount / 10n ** BigInt(from - to))
 
 interface NodeQuote {
@@ -152,8 +182,7 @@ export function thorProvider(fetchFn: FetchFn, config: ThorConfig, chains: Chain
       from_asset: fromAsset,
       to_asset: toAsset,
       amount: rescale(request.amount, request.from.decimals, NORMAL).toString(),
-      // The networks write Bitcoin Cash addresses without the "bitcoincash:" prefix, whose colon would also break the memo.
-      destination: request.toAddress.replace(/^bitcoincash:/i, ''),
+      destination: destinationOf(request),
     })
     // A refund address goes into the memo, which Bitcoin-family deposits have only 80 bytes for; their vaults refund to the sending address anyway.
     if (!UTXO_COINS[request.from.chainKey]) params.set('refund_address', request.fromAddress)
@@ -164,17 +193,6 @@ export function thorProvider(fetchFn: FetchFn, config: ThorConfig, chains: Chain
     // The node answers without an amount when the swap would pay out less than the outbound fee.
     if (!q.expected_amount_out) throw new Error('This amount is too small to swap: the payout would not cover the network fee')
     return rescale(BigInt(q.expected_amount_out), NORMAL, to.decimals)
-  }
-
-  /**
-   * Adds the minimum payout to the memo, so the network refunds the deposit instead of paying
-   * less. The node's own tolerance parameter is not used: it rejects small tolerances that
-   * are fine in practice.
-   */
-  const memoWithLimit = (memo: string, minOut: bigint, to: Token) => {
-    const parts = memo.split(':')
-    if (parts.length !== 3) throw new Error(`Unexpected ${config.name} memo "${memo}"; refusing to send`)
-    return `${memo}:${rescale(minOut, to.decimals, NORMAL)}`
   }
 
   return {
@@ -247,8 +265,17 @@ export function thorProvider(fetchFn: FetchFn, config: ThorConfig, chains: Chain
       const inbound = list.find((i) => i.chain === code)!
       if (!q.inbound_address || q.inbound_address !== inbound.address) throw new Error(`${config.name} returned inconsistent deposit addresses; refusing to send`)
 
-      const memo = memoWithLimit(q.memo, quote.toAmountMin, request.to)
       const chainKey = request.from.chainKey
+      // The node's own tolerance parameter is not used for the limit: it rejects small tolerances that are fine in practice.
+      const memo = swapMemo(q.memo, {
+        network: config.name,
+        shortAssets: config.shortAssets,
+        asset: toAsset,
+        destination: destinationOf(request),
+        refund: request.fromAddress,
+        limit: rescale(quote.toAmountMin, request.to.decimals, NORMAL),
+        maxBytes: UTXO_COINS[chainKey] ? UTXO_MEMO_BYTES : undefined,
+      })
       const vault = inbound.address
       const native = isNative(request.from)
       if (UTXO_COINS[chainKey]) return [{ kind: 'utxo-send', chainKey, to: vault, amount: request.amount, memo }]
