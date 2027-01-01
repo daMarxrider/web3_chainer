@@ -69,7 +69,7 @@ test('status follows the forwarded mint', async () => {
   const ref = { srcDomain: 6, testnet: 0, expected: '1' }
   const wait = await cctpProvider(fakeIris({ messages: [{ status: 'pending_confirmations' }] }).fetchFn, chains).getStatus('0xabc', ref)
   assert.equal(wait.state, 'pending')
-  const done = await cctpProvider(fakeIris({ messages: [{ status: 'complete', forwardTxHash: '0xdef' }] }).fetchFn, chains).getStatus('0xabc', ref)
+  const done = await cctpProvider(fakeIris({ messages: [{ status: 'complete', forwardState: 'COMPLETE', forwardTxHash: '0xdef' }] }).fetchFn, chains).getStatus('0xabc', ref)
   assert.deepEqual([done.state, done.destTxId], ['done', '0xdef'])
 })
 

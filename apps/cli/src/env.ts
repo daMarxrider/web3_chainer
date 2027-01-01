@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { FetchFn, Store } from '@chainer/core'
@@ -8,6 +8,17 @@ export function dataDir(): string {
   if (process.env.CHAINER_HOME) return process.env.CHAINER_HOME
   if (process.platform === 'win32' && process.env.APPDATA) return join(process.env.APPDATA, 'chainer')
   return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'chainer')
+}
+
+/** Writes a new file and waits until it is on the disk, so that renaming it can never put an empty file in place. */
+async function writeNew(path: string, value: string): Promise<void> {
+  const file = await open(path, 'wx', 0o600)
+  try {
+    await file.writeFile(value)
+    await file.sync()
+  } finally {
+    await file.close()
+  }
 }
 
 export function fileStore(dir: string): Store {
@@ -31,9 +42,16 @@ export function fileStore(dir: string): Store {
     async set(key, value) {
       const path = pathOf(key)
       await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-      // Write-then-rename so a crash mid-write cannot corrupt the keystore or journal.
-      await writeFile(`${path}.tmp`, value, { mode: 0o600 })
-      await rename(`${path}.tmp`, path)
+      // Write-then-rename so a crash mid-write cannot corrupt the keystore or journal. Each write has a
+      // temporary file of its own, so two processes writing one key cannot mix.
+      const tmp = `${path}.${crypto.randomUUID()}.tmp`
+      try {
+        await writeNew(tmp, value)
+        await rename(tmp, path)
+      } catch (err) {
+        await rm(tmp, { force: true })
+        throw err
+      }
     },
     async keys(prefix) {
       try {

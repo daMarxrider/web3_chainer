@@ -77,6 +77,21 @@ export async function saveSettings(store: Store, settings: Settings): Promise<vo
   await store.set(KEY, JSON.stringify(settings, null, 2))
 }
 
+/**
+ * Changes the saved settings and returns them. `change` gets what is saved now, not what was read at the
+ * start: another window or the command line may have changed something since, such as the limit per transfer.
+ */
+export async function changeSettings(store: Store, change: (saved: Settings) => Settings): Promise<Settings> {
+  const next = change(await loadSettings(store))
+  await saveSettings(store, next)
+  return next
+}
+
+/** Only what differs between the settings a form was filled with and what it holds now. */
+export function changedSettings<T extends Partial<Settings>>(shown: Settings, form: T): Partial<T> {
+  return Object.fromEntries(Object.entries(form).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(shown[key as keyof Settings]))) as Partial<T>
+}
+
 export function isAvoided(settings: Pick<Settings, 'avoidTokens'>, token: Pick<Token, 'symbol' | 'chainKey' | 'address'>): boolean {
   const symbol = token.symbol.toLowerCase()
   const id = `${token.chainKey}:${token.address}`.toLowerCase()

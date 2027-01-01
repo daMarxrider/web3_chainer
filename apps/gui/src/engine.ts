@@ -1,4 +1,5 @@
 import {
+  checkLegsConnect,
   loadTokenList,
   TokenIndex,
   appChains,
@@ -10,6 +11,7 @@ import {
   evmAdapter,
   findChain,
   findPipelineRoutes,
+  gasReserve,
   lifiProvider,
   lifiToken,
   lifiTokens,
@@ -41,6 +43,7 @@ import {
   isWanted,
   pickHoldings,
   planSweep,
+  sweepTarget,
   removeAddress,
   removeRoute,
   removeSchedule,
@@ -48,6 +51,7 @@ import {
   savedToken,
   saveRoute,
   saveSchedule,
+  isGasCoin,
   isNative,
   type SavedRoute,
   type SavedSweep,
@@ -57,7 +61,7 @@ import {
   type SweepPlan,
   type PipelineLeg,
   runPipeline,
-  saveSettings,
+  changeSettings,
   solanaAdapter,
   testnetOf,
   thorchainProvider,
@@ -179,12 +183,12 @@ class Engine {
     return inTauri ? moveWebviewData(localStore(), this.store) : []
   }
 
+  /** Reads the saved settings; also before every transfer, as the command line may have changed them since. */
   async load(): Promise<void> {
     this.settings = await loadSettings(this.store)
   }
-  async saveSettings(next: Settings): Promise<void> {
-    this.settings = next
-    await saveSettings(this.store, next)
+  async changeSettings(change: (saved: Settings) => Settings): Promise<void> {
+    this.settings = await changeSettings(this.store, change)
   }
 
   async accounts(): Promise<AccountRecord[]> {
@@ -401,6 +405,7 @@ class Engine {
   /** Checks the wallet matches the run, then runs it; used by new runs and resumed ones. */
   private async execute(record: PipelineRecord, onEvent: (record: PipelineRecord, legIndex: number, message: string) => void): Promise<PipelineRecord> {
     const session = this.requireSession()
+    await this.load()
     const chains = await this.chains()
     // Legs that start on a stop-over chain are signed by that chain's transit wallet.
     const others = new Map<string, Signer>()
@@ -477,6 +482,7 @@ class Engine {
 
   /** Runs a route together with the gas transfers planned for it (see planGas). */
   async runWithGas(route: Route, geoAccepted: string[], onEvent: RunEvent, plan: GasPlan, options: { wholeBalance?: boolean } = {}): Promise<PipelineRecord> {
+    await this.load()
     // Checked again right before signing; here so that no gas is sent ahead for a transfer that is refused then.
     const first = route.legs[0]!
     if (!this.testMode) checkTransferLimit(this.settings, first.request.from, first.request.amount, first.toAmountUsd)
@@ -503,7 +509,9 @@ class Engine {
   /** Runs a hand-written list of legs; each leg takes the best route when it starts. */
   async runPlan(legs: Omit<PipelineLeg, 'state'>[], geoAccepted: string[], onEvent: RunEvent, plan?: GasPlan): Promise<PipelineRecord> {
     const session = this.requireSession()
+    checkLegsConnect(legs)
     const { from, amount } = legs[0]!
+    await this.load()
     if (plan?.stops.length && !this.testMode && amount !== 'all') checkTransferLimit(this.settings, from, BigInt(amount))
     if (plan) await this.runStops(plan, geoAccepted, onEvent)
     const record = newPipeline(session.walletName, legs[0]!.fromAddress!, legs, geoAccepted)
@@ -531,7 +539,8 @@ class Engine {
   // ---- tokens and addresses by name ----
 
   /** The recipient for a destination chain: the wallet's own address, or an address book label or address. */
-  recipientOn(chain: Chain, typed?: string): string {
+  async recipientOn(chain: Chain, typed?: string): Promise<string> {
+    await this.load()
     const own = this.ownAddress(chain)
     const to = typed?.trim() ? resolveRecipient(this.settings, typed.trim(), chain.key) : own
     if (!this.adapterFor(chain).validateAddress(to)) throw new Error(`"${to}" is not a valid address on ${chain.name}`)
@@ -543,10 +552,10 @@ class Engine {
   }
   async addAddress(label: string, chainKey: string, address: string): Promise<void> {
     const chain = (await this.chains()).find((c) => c.key === chainKey)!
-    await this.saveSettings(addAddress(this.settings, { label, chainKey, address }, (a) => this.adapterFor(chain).validateAddress(a)))
+    await this.changeSettings((saved) => addAddress(saved, { label, chainKey, address }, (a) => this.adapterFor(chain).validateAddress(a)))
   }
   async removeAddress(label: string, chainKey?: string): Promise<void> {
-    await this.saveSettings(removeAddress(this.settings, label, chainKey))
+    await this.changeSettings((saved) => removeAddress(saved, label, chainKey))
   }
 
   // ---- history ----
@@ -559,23 +568,20 @@ class Engine {
 
   /** Plans moving the chosen tokens of one chain to another, one transfer per token. `wanted` holds addresses, or symbols where only those are known. */
   async planSweep(fromChain: Chain, toChain: Chain, wanted: string[] | undefined, targetSymbol: string | undefined, recipient?: string): Promise<{ plan: SweepPlan; toAddress: string }> {
-    const toAddress = this.recipientOn(toChain, recipient)
+    const toAddress = await this.recipientOn(toChain, recipient)
     const index = await this.tokenIndex()
     // Tokens LI.FI's screening flags (scam airdrops, mostly) are never swept.
     const sourceTokens = (await this.tokens(fromChain)).filter((t) => t.screening !== 'flagged' && isWanted(t, wanted))
     const balances = await this.adapterFor(fromChain).getBalances(this.ownAddress(fromChain), sourceTokens)
     const { holdings, skipped } = pickHoldings(sourceTokens.map((token, i) => ({ token, balance: balances[i]! })), wanted)
-    const order = { listed: 0, screened: 1, unknown: 2, flagged: 3 } as const
-    // Same symbol on the destination: the best-trusted one, so a look-alike with the same symbol is never picked.
-    const destTokens = (await this.tokens(toChain)).filter((d) => d.screening !== 'flagged').sort((a, b) => order[index.trust(a, toChain)] - order[index.trust(b, toChain)])
     const chosen = targetSymbol ? await lifiToken(withTimeout, toChain, targetSymbol) : undefined
-    if (chosen?.screening === 'flagged') throw new Error(`${chosen.symbol} on ${toChain.name} is flagged by LI.FI’s token screening as a likely scam`)
-    const target = (t: Token): Token | undefined => chosen ?? destTokens.find((d) => (isNative(t) ? isNative(d) : d.symbol.toLowerCase() === t.symbol.toLowerCase()))
+    const target = sweepTarget(await this.tokens(toChain), toChain, index, chosen)
     const plan = await planSweep({
       holdings,
       target,
       // On chains like Arc the gas coin is also a token; it must keep some back like the native coin does.
-      isGasCoin: (t) => isNative(t) || t.symbol.toLowerCase() === fromChain.nativeSymbol.toLowerCase(),
+      isGasCoin: (t) => isGasCoin(t, fromChain),
+      keepBack: (q) => gasReserve(q, this.adapterFor(fromChain)),
       findRoute: async (from, to, amount) => {
         const { routes, errors } = await this.findRoutes(from, to, amount, toAddress)
         // Nothing found because sources failed is not the same as no route: the planner shows why.
@@ -618,6 +624,7 @@ class Engine {
 
   /** Plans a saved sweep again. */
   async prepareSavedSweep(saved: SavedSweep) {
+    await this.load()
     await this.requireWalletOf(saved)
     const [fromChain, toChain] = await Promise.all([this.resolveChain(saved.fromChain), this.resolveChain(saved.toChain)])
     // On a test network standing in for the saved chain the addresses are others, so the symbols count there.
@@ -639,9 +646,10 @@ class Engine {
 
   /** Quotes a saved transfer again along its saved path (or the best route if it allows that) and checks its minimum. */
   async prepareSaved(saved: SavedTransfer) {
+    await this.load()
     await this.requireWalletOf(saved)
     const [a, b] = await Promise.all([this.resolveSaved(saved.from, saved.fromAddress), this.resolveSaved(saved.to, saved.toAddress)])
-    const toAddress = this.recipientOn(b.chain, saved.recipient)
+    const toAddress = await this.recipientOn(b.chain, saved.recipient)
     const [balance] = await this.adapterFor(a.chain).getBalances(this.ownAddress(a.chain), [a.token])
     const amount = saved.amount === 'all' ? balance! : BigInt(saved.amount)
     if (amount <= 0n || amount > balance!) throw new Error(`The wallet holds ${balance} (smallest units) of ${a.token.symbol} on ${a.chain.name}, not enough for this saved route`)

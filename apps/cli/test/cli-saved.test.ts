@@ -4,6 +4,8 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { decodeFunctionData, erc20Abi } from 'viem'
+import { defaultSettings, saveSettings, type Settings } from '@chainer/core'
+import { fileStore } from '../src/env.ts'
 import { chainer, DIAMOND, FRIEND, home, KEY, KEY_ADDRESS, lastError, ME, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
@@ -226,6 +228,21 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     assert.equal(lastError((await chainer(await home(t), world, ['sweep', 'arb', 'bas', '--target', 'FREE'])).err), 'Error: FREE on Base is flagged by LI.FI\'s token screening as a likely scam')
   })
 
+  /** Base's USDC is neither on a token list nor checked by LI.FI. */
+  const uncheckedUsdc = () => sweepWorld({ tokens: Object.values(TOKENS).map((t) => (t === TOKENS.usdcBas ? { ...t, status: 'unverified' as const } : t)) })
+
+  test('a sweep does not pick a destination token nobody has checked, and says to name one', async (t) => {
+    const r = await chainer(await home(t), uncheckedUsdc(), ['sweep', 'arb', 'bas', '--yes'])
+    assert.match(r.out, /^Skipped:\n {2}USDC: USDC on Base could not be checked: .*; name the token to receive to use it$/m)
+    assert.equal(r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).length, 1)
+  })
+
+  test('a destination token named by hand is used, with its address and a note when nobody has checked it', async (t) => {
+    const r = await chainer(await home(t), uncheckedUsdc(), ['sweep', 'arb', 'bas', '--tokens', 'USDC', '--target', 'USDC', '--dry-run'])
+    assert.match(r.out, /^USDC\s+1000 USDC\s+999 USDC\s/m)
+    assert.ok(r.out.includes(`Warning:   USDC on Base (${TOKENS.usdcBas.address}) is neither on the token list nor checked by LI.FI. Make sure it is the token you mean.`), r.out)
+  })
+
   test('a sweep plan as JSON lists items and skipped tokens', async (t) => {
     // Nothing but the JSON on stdout, so it can be piped into another program.
     const plan = JSON.parse((await chainer(await home(t), sweepWorld(), ['sweep', 'arb', 'bas', '--json'])).out)
@@ -299,6 +316,15 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     const dir = await home(t)
     const yaml = `legs:\n  - { amount: 100, from: USDC@arb, to: USDC@bas, recipient: "${FRIEND}" }\n  - { amount: all, from: USDC@bas, to: ETH@bas }\n`
     assert.equal(lastError((await chainer(dir, planWorld(), ['pipeline', 'run', planFile(dir, yaml)])).err), 'Error: Leg 1 sends to another address, so the next leg would have nothing to continue with')
+  })
+
+  test('a plan leg that does not continue with what the leg before delivers is refused, also on a dry run', async (t) => {
+    const dir = await home(t)
+    const run = (second: string, ...more: string[]) => chainer(dir, planWorld(), ['pipeline', 'run', planFile(dir, `legs:\n  - { amount: 100, from: USDC@arb, to: USDC@bas }\n  - { amount: all, from: ${second}, to: ETH@eth }\n`), ...more], { input: 'y\nyes\n' })
+    const [token, chain] = [await run('ETH@bas'), await run('USDC@eth', '--dry-run')]
+    assert.match(lastError(token.err) ?? '', /^Error: Leg 2 must send the token leg 1 delivers, USDC \(0x3{40}\), not ETH \(0x0{40}\)$/)
+    assert.equal(lastError(chain.err), 'Error: Leg 2 must start on the chain leg 1 ends on')
+    assert.deepEqual([token.broadcasts, chain.broadcasts], [[], []])
   })
 
   test('a plan token written without its chain is refused with an example', async (t) => {
@@ -403,6 +429,41 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     assert.deepEqual([r.out.includes('Running "nightly"'), r.out.includes(`Done. Received 99.9 USDC at ${ME}`), /\sdone\s.*\sok\s*$/m.test(list.out)], [true, true, true])
   })
 
+  /**
+   * A daemon with two schedules due for a route that pays the label "rent" (ME). The settings change while
+   * the first one runs; returns what the daemon printed from the second one on.
+   */
+  async function secondRunAfter(t: Parameters<typeof home>[0], change: Partial<Settings>): Promise<string> {
+    const dir = await home(t)
+    const store = fileStore(dir)
+    const before = { ...defaultSettings, addressBook: [{ label: 'rent', chainKey: 'bas', address: ME }] }
+    await saveSettings(store, before)
+    await saveNightly(dir, standardWorld(), ['--to', 'rent'])
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    let changed = false
+    const r = await chainer(dir, standardWorld(), ['daemon', '--once'], {
+      signalWhen: ({ stdout }) => {
+        if (!changed && stdout.includes('Running "nightly"')) {
+          changed = true
+          writeFileSync(join(dir, 'settings.json'), JSON.stringify({ ...before, ...change }))
+        }
+        return false
+      },
+    })
+    return r.out.split('Running "nightly"')[2] ?? ''
+  }
+
+  test('a running daemon pays the address a label was changed to since it started', async (t) => {
+    const second = await secondRunAfter(t, { addressBook: [{ label: 'rent', chainKey: 'bas', address: FRIEND }] })
+    assert.match(second, new RegExp(`Done\\. Received 99\\.9 USDC at ${FRIEND}`))
+  })
+
+  test('a running daemon holds to a limit set since it started', async (t) => {
+    const second = await secondRunAfter(t, { maxUsdPerTransfer: 50 })
+    assert.match(second, /"nightly" did not run: .*above your limit of \$50\.00/)
+  })
+
   test('the daemon leaves a schedule that is not due yet', async (t) => {
     const dir = await home(t)
     await saveNightly(dir)
@@ -463,6 +524,14 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     const resumed = await chainer(dir, standardWorld(), ['resume', id])
     assert.deepEqual([deposits(first), deposits(second), deposits(resumed), resumed.code], [1, 0, 0, 0])
     assert.match(list.out, /done\s.*started; if it did not finish, resume it/)
+  })
+
+  test('Ctrl-C after a scheduled run has finished ends the daemon normally', async (t) => {
+    const dir = await home(t)
+    await saveNightly(dir)
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    const r = await chainer(dir, standardWorld(), ['daemon', '--gas-topup', 'off'], { signalWhen: ({ stdout }) => stdout.includes('Done. Received') })
+    assert.deepEqual([r.code, r.err.includes('Stopped. A transaction already submitted'), /Daemon stopped/.test(r.out)], [0, false, true])
   })
 
   test('two daemons on one data folder send a schedule once', async (t) => {

@@ -1,5 +1,5 @@
-import { NotSentError } from './errors.ts'
-import type { BridgeProvider, ChainAdapter, Quote, RunContext, Signer, Store, Token, TransferStatus } from './types.ts'
+import { NeverLandedError, NotSentError, ReplacedError, RunBusyError } from './errors.ts'
+import type { BridgeProvider, ChainAdapter, Quote, RunContext, SentDetails, Signer, Store, Token, TransferStatus } from './types.ts'
 
 /**
  * Journal entry for one transfer. Written before and after every on-chain step so a crash
@@ -25,10 +25,12 @@ export interface TransferRecord {
   statusRef: Quote['statusRef']
   state: 'created' | 'signing' | 'submitted' | 'done' | 'failed'
   txId?: string
+  /** What the chain adapter kept about the sent transaction (see ChainAdapter.send). Absent in entries of older versions. */
+  sentDetails?: SentDetails
   destTxId?: string
   receivedAmount?: string
   error?: string
-  /** "failed" only: the money is known to be back in the wallet (the transaction reverted, or the bridge refunded it). */
+  /** "failed" only: the money is known to be back in the wallet (the transaction reverted or never landed, or the bridge refunded it). */
   returned?: boolean
   /** What a self-driving provider saved so it can resume (see RunContext). */
   providerState?: Record<string, unknown>
@@ -82,6 +84,7 @@ function runContext(record: TransferRecord, deps: TransferDeps): RunContext {
       return record.providerState
     },
     say: (message) => deps.onEvent(record, message),
+    beforeSign: async () => deps.beforeSign?.(),
     async checkpoint(patch) {
       if (patch.state) record.providerState = { ...record.providerState, ...patch.state }
       if (patch.txId) {
@@ -90,6 +93,27 @@ function runContext(record: TransferRecord, deps: TransferDeps): RunContext {
       }
       await save(deps.store, record)
     },
+  }
+}
+
+/**
+ * Lets a provider drive its swap and writes how it ended into the record, unless another side has taken the
+ * run over by then: that side writes the journal now, and this older copy could undo its note of a payment.
+ */
+async function driveSwap(record: TransferRecord, deps: TransferDeps, drive: (ctx: RunContext) => Promise<TransferStatus>): Promise<TransferRecord> {
+  try {
+    const status = await drive(runContext(record, deps))
+    await deps.beforeSign?.()
+    return await finishRun(record, status, deps.store)
+  } catch (err) {
+    if (err instanceof RunBusyError) throw err
+    // The error may be from a connection that broke while this side was asleep, so it says nothing about who runs it.
+    await deps.beforeSign?.()
+    // Before the first checkpoint with a txId nothing left the wallet; after it the run can be resumed.
+    if (record.state === 'created') record.state = 'failed'
+    record.error = (err as Error).message
+    await save(deps.store, record)
+    throw err
   }
 }
 
@@ -126,17 +150,12 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
   }
   await save(store, record)
 
-  if (deps.provider.run) {
-    try {
-      await deps.beforeSign?.()
-      return await finishRun(record, await deps.provider.run(quote, runContext(record, deps)), store)
-    } catch (err) {
-      // Before the first checkpoint with a txId nothing left the wallet; after it the run can be resumed.
-      if (record.state === 'created') record.state = 'failed'
-      record.error = (err as Error).message
-      await save(store, record)
-      throw err
-    }
+  const { run } = deps.provider
+  if (run) {
+    return driveSwap(record, deps, async (ctx) => {
+      await ctx.beforeSign()
+      return run.call(deps.provider, quote, ctx)
+    })
   }
 
   try {
@@ -144,9 +163,10 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
       await adapter.prepare(action, signer, (message) => onEvent(record, message))
       await deps.beforeSign?.()
       record.state = 'signing'
+      record.sentDetails = undefined
       await save(store, record)
       onEvent(record, 'Signing and sending the transaction')
-      record.txId = await adapter.send(action, signer)
+      record.txId = await adapter.send(action, signer, (details) => (record.sentDetails = details))
       record.state = 'submitted'
       await save(store, record)
       onEvent(record, `Submitted: ${record.txId}`)
@@ -163,26 +183,39 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
   return trackTransfer(record, deps)
 }
 
+/**
+ * Waits for the transaction on the source chain. Gives the reason when it moved nothing, and undefined once it
+ * is confirmed. When a speed-up took its place, the record goes on with that one.
+ */
+async function whyNothingMoved(record: TransferRecord, txId: string, deps: TransferDeps): Promise<string | undefined> {
+  try {
+    return (await deps.adapter.waitForConfirmation(txId, record.sentDetails)) ? undefined : 'The transaction reverted on the source chain; the funds did not leave the wallet'
+  } catch (err) {
+    if (err instanceof NeverLandedError) return err.message
+    if (!(err instanceof ReplacedError)) throw err
+    record.txId = err.txId
+    await save(deps.store, record)
+    deps.onEvent(record, `Replaced in the wallet by a transaction that does the same: ${err.txId}`)
+    return whyNothingMoved(record, err.txId, deps)
+  }
+}
+
 /** Follows a submitted transfer to its end. Safe to call again after a restart. */
 export async function trackTransfer(record: TransferRecord, deps: TransferDeps): Promise<TransferRecord> {
-  const { store, provider, adapter, onEvent, pollMs = 10_000 } = deps
+  const { store, provider, onEvent, pollMs = 10_000 } = deps
   if (record.state !== 'submitted' || !record.txId) return record
 
-  if (provider.resume && record.providerState) {
+  const { resume } = provider
+  if (resume && record.providerState) {
     onEvent(record, 'Resuming the swap')
-    try {
-      return await finishRun(record, await provider.resume(runContext(record, deps)), store)
-    } catch (err) {
-      record.error = (err as Error).message
-      await save(store, record)
-      throw err
-    }
+    return driveSwap(record, deps, (ctx) => resume.call(provider, ctx))
   }
 
   onEvent(record, 'Waiting for confirmation on the source chain')
-  if (!(await adapter.waitForConfirmation(record.txId))) {
+  const nothingMoved = await whyNothingMoved(record, record.txId, deps)
+  if (nothingMoved) {
     record.state = 'failed'
-    record.error = 'The transaction reverted on the source chain; the funds did not leave the wallet'
+    record.error = nothingMoved
     record.returned = true
     await save(store, record)
     return record

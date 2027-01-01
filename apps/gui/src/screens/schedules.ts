@@ -75,6 +75,7 @@ export async function schedulesScreen(sheet: HTMLElement): Promise<void> {
         }
         // Nobody can answer questions during an unattended run, so the location form is answered now.
         const geo = await askLocation(sheet, 'Scheduled runs pick their bridges when they start and cannot ask you then. These may be used:')
+        if (!geo) return
         await engine.saveSchedule(newSchedule(route.value, trigger, geo))
         void draw()
       } catch (e2) {

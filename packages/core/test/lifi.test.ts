@@ -161,9 +161,29 @@ test('pinning: a fee without an "included" flag is assumed to be taken out of th
   assert.equal(q.costUsd, 0)
 })
 
-test('a cost without a USD amount counts as zero rather than breaking the sum', () => {
-  const q = normalizeLifiStep(step({ estimate: { gasCosts: [{}, { amountUSD: '0.02' }] } }), request())
+test('a cost without a USD amount is refused, as it would count as free', () => {
+  assert.throws(() => normalizeLifiStep(step({ estimate: { gasCosts: [{}, { amountUSD: '0.02' }] } }), request()), /gives no USD value for a cost of the route over/)
+})
+
+test('a cost of nothing needs no USD amount', () => {
+  const q = normalizeLifiStep(step({ estimate: { gasCosts: [{ amount: '0' }, { amountUSD: '0.02' }] } }), request())
   assert.equal(q.costUsd, 0.02)
+})
+
+test('a fee already taken out of the amount needs no USD amount', () => {
+  const q = normalizeLifiStep(step({ estimate: { feeCosts: [{ included: true }] } }), request())
+  assert.equal(q.costUsd, 0)
+})
+
+test('a route with an unknown cost is left out, and is an error only when no other route remains', async () => {
+  const [known, unknown] = [step({ estimate: { gasCosts: [{ amountUSD: '0.02' }] } }), step({ estimate: { gasCosts: [{}] } })]
+  const quotesFor = (steps: unknown[]) => {
+    const fetchFn: typeof fetch = () => Promise.resolve(new Response(JSON.stringify({ routes: steps.map((s) => ({ steps: [s] })) })))
+    const chains = [request().from, request().to].map((t, i) => ({ key: t.chainKey, id: i + 1 }) as Chain)
+    return lifiProvider(fetchFn, chains, { lifi: { allowBridges: [], denyBridges: [] } }).getQuotes(request(), 'cheapest')
+  }
+  assert.deepEqual((await quotesFor([unknown, known])).map((q) => q.costUsd), [0.02])
+  await assert.rejects(quotesFor([unknown]), /so the route is not offered/)
 })
 
 test('amounts too large for a JavaScript number are kept exact', () => {

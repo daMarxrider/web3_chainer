@@ -210,7 +210,7 @@ await test('test SOL has no price and costs nothing, so a transfer from Solana D
 })
 
 await test('a transfer from Solana is signed by the wallet, sent once and followed to the mint', async () => {
-  const s = services({ messages: { messages: [{ status: 'complete', forwardTxHash: '0xminted' }] } })
+  const s = services({ messages: { messages: [{ status: 'complete', forwardState: 'COMPLETE', forwardTxHash: '0xminted' }] } })
   const files = new Map<string, string>()
   const store: Store = {
     get: (k) => Promise.resolve(files.get(k) ?? null),
@@ -253,4 +253,10 @@ await test('Solana Devnet offers SOL and Circle’s test USDC without asking LI.
   assert.deepEqual((await lifiTokens(noNetwork, devnet)).map((t) => t.symbol), ['SOL', 'USDC'])
   assert.equal((await lifiToken(noNetwork, devnet, 'usdc')).address, '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU')
   await assert.rejects(lifiToken(noNetwork, devnet, 'BONK'), /^Error: Solana Devnet only has SOL and USDC here$/)
+})
+
+await test('a mint on Solana in a state not known here is looked up on Solana', async () => {
+  const messages = { messages: [{ status: 'complete', forwardState: 'SOMETHING_NEW', forwardTxHash: 'MintSignature', decodedMessage: { destinationDomain: '5' } }] }
+  const status = await services({ messages }).provider.getStatus('0xabc', { srcDomain: 6, testnet: 0, expected: '1' })
+  assert.deepEqual([status.state, status.destTxId], ['done', 'MintSignature'])
 })

@@ -28,6 +28,8 @@ interface LifiChain {
   metamask: { rpcUrls: string[] }
 }
 interface LifiCost {
+  name?: string
+  amount?: string
   amountUSD?: string
   included?: boolean
 }
@@ -120,8 +122,14 @@ export async function lifiTokens(fetchFn: FetchFn, chain: Chain): Promise<Token[
   return (tokens[chain.id] ?? []).map((t) => toToken(t, chain.key))
 }
 
-const sumUsd = (costs: LifiCost[] | undefined, filter: (c: LifiCost) => boolean) =>
-  (costs ?? []).filter(filter).reduce((sum, c) => sum + Number(c.amountUSD ?? 0), 0)
+/** A cost without a USD value is an error: as 0 it would make the route look cheaper than it is and win the ranking. */
+function costUsd(cost: LifiCost, tool: string): number {
+  const usd = Number(cost.amountUSD ?? Number.NaN)
+  if (Number.isFinite(usd)) return usd
+  if (cost.amount === '0') return 0
+  throw new Error(`LI.FI gives no USD value for a cost of the route over ${tool}${cost.name ? ` (${cost.name})` : ''}, so the route is not offered`)
+}
+const sumUsd = (costs: LifiCost[] | undefined, tool: string) => (costs ?? []).reduce((sum, c) => sum + costUsd(c, tool), 0)
 
 /** Converts a LI.FI step into the common Quote shape. Exported for tests. */
 export function normalizeLifiStep(step: LifiStep, request: QuoteRequest): Quote {
@@ -138,7 +146,7 @@ export function normalizeLifiStep(step: LifiStep, request: QuoteRequest): Quote 
     toAmountMin: BigInt(step.estimate.toAmountMin),
     toAmountUsd: step.estimate.toAmountUSD ? Number(step.estimate.toAmountUSD) : undefined,
     // Gas is always extra; fees marked "included" are already taken out of toAmount.
-    costUsd: sumUsd(step.estimate.gasCosts, () => true) + sumUsd(step.estimate.feeCosts, (c) => c.included === false),
+    costUsd: sumUsd(step.estimate.gasCosts, step.tool) + sumUsd(step.estimate.feeCosts?.filter((c) => c.included === false), step.tool),
     etaSeconds: step.estimate.executionDuration,
     viaSymbols: [...via],
     raw: step,
@@ -291,7 +299,18 @@ export function lifiProvider(fetchFn: FetchFn, chains: Chain[], settings: Pick<S
           },
         }),
       )
-      return routes.filter((r) => r.steps.length === 1).map((r) => normalizeLifiStep(r.steps[0]!, request))
+      // A route that cannot be used is left out; the reason is only told when no other one remains.
+      const problems: Error[] = []
+      const quotes = routes.filter((r) => r.steps.length === 1).flatMap((r) => {
+        try {
+          return [normalizeLifiStep(r.steps[0]!, request)]
+        } catch (err) {
+          problems.push(err as Error)
+          return []
+        }
+      })
+      if (quotes.length === 0 && problems[0]) throw problems[0]
+      return quotes
     },
 
     async buildActions(quote) {

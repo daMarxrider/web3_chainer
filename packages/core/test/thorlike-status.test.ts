@@ -101,7 +101,7 @@ test('a token deposit on a chain the node lists no router for is refused', async
     const path = new URL(url).pathname
     if (path.endsWith('/pools')) return new Response(JSON.stringify([{ asset: `ETH.USDC-${USDC.address.toUpperCase()}`, status: 'Available' }, { asset: 'BTC.BTC', status: 'Available' }]))
     if (path.endsWith('/inbound_addresses')) return new Response(JSON.stringify([{ chain: 'ETH', address: VAULT, halted: false }, { chain: 'BTC', address: 'bc1qvault', halted: false }]))
-    return new Response(JSON.stringify({ inbound_address: VAULT, expiry: 0, memo: '=:b:bc1q', expected_amount_out: '1000', recommended_min_amount_in: '1', fees: { total: '1' } }))
+    return new Response(JSON.stringify({ inbound_address: VAULT, expiry: 0, memo: '=:b:bc1q', expected_amount_out: '1000', recommended_min_amount_in: '1', recommended_gas_rate: '15', gas_rate_units: 'gwei', fees: { total: '1' } }))
   }) as typeof fetch
   const p = thorProvider(fetchFn, THORCHAIN, chains)
   const [q] = await p.getQuotes({ from: USDC, to: BTC, amount: 1_000_000n, fromAddress: '0xme', toAddress: 'bc1q', slippage: 0.01 }, 'cheapest')

@@ -107,6 +107,8 @@ legs:
     to: ETH@optimism
 ```
 
+Each leg has to start with the token and on the chain the leg before ends with; a plan that does not is refused before anything is sent.
+
 ```sh
 chainer pipeline run plan.yaml --dry-run   # check it first
 chainer pipeline run plan.yaml
@@ -188,7 +190,7 @@ chainer sweep arbitrum base --tokens USDC,DAI      # only some tokens, by symbol
 chainer sweep arbitrum base --target USDC          # receive everything as one token
 ```
 
-Each token held on the source chain becomes its own transfer, biggest value first, and the chain's own coin goes last with enough held back to pay the gas of the others. Tokens with no matching token on the destination, no route, or fees higher than their value are skipped and listed with the reason. You confirm once (and the location form appears if a route needs it); a failure in one token does not stop the rest.
+Each token held on the source chain becomes its own transfer, biggest value first, and the chain's own coin goes last with enough held back to pay the gas of the others. Without `--target`, only a destination token that is on the curated token list or passed LI.FI's screening is picked; for any other, name it yourself. Tokens with no matching token on the destination, no route, or fees higher than their value are skipped and listed with the reason. You confirm once (and the location form appears if a route needs it); a failure in one token does not stop the rest.
 
 ### 6. Check on runs, or continue one
 
@@ -332,7 +334,10 @@ through three small interfaces in `packages/core/src/types.ts`:
 
 **The journal.** Every step of a transfer is recorded under `journal/` in the store before it is acted on. A run that is
 interrupted (crash, closed laptop) resumes from the journal and never broadcasts a transaction twice; an invariant test
-checks that for interruptions at every step.
+checks that for interruptions at every step. A transfer starts again only when its transaction is certain never to land. On
+an EVM chain, a different transaction of the wallet used its nonce, and that one is final; a speed-up made in another wallet
+is followed under its new hash. On Solana, its blockhash has expired at a finalized block, and a node that kept every block
+since the sending does not know it.
 
 **No build step for the core.** The TypeScript runs directly on Node.js 24; only the GUI is bundled (Vite) and packaged
 (Tauri). Tests run the real CLI and GUI against a fake network (`testing/fakenet`), so `npm test` never leaves the machine.
@@ -409,7 +414,7 @@ chainer is independent software. It is not affiliated with, endorsed by or opera
 - **[Circle CCTP](https://developers.circle.com/cctp)** as a direct route source for USDC between 15 EVM chains (Ethereum, Avalanche, Optimism, Arbitrum, Base, Polygon, Unichain, Linea, Sonic, World Chain, Sei, XDC, HyperEVM, Ink and Plume) and Solana. USDC is burned on one chain and minted on the other by Circle's Forwarding Service, so you need no gas on the destination. chainer reads fees and transfer status from Circle's public API. A transfer from Solana also takes a small SOL deposit for an account that stores its message. Transfers to and from Solana have been checked by simulation only so far.
 - **[Raydium](https://raydium.io)** for swaps on Solana (for example SOL to USDC), called directly through its public Trade API without a key. Its server learns your address and the swap, and builds the transaction; chainer decodes it, checks it against the quote and test-runs it on a Solana node before your wallet signs, and refuses anything it does not recognise. Raydium's disclaimer bars residents and citizens of the United States and other countries, so chainer asks for the location confirmation. Swaps are paid out to the sending wallet only. You can switch it off with `disabledProviders` in the settings.
 - **[mempool.space](https://mempool.space)** (Bitcoin) and **[litecoinspace.org](https://litecoinspace.org)** (Litecoin) for Bitcoin-family balances, fee estimates and broadcasting transactions. Their public API needs no account and is offered as is, without guarantee; you can use your own Esplora-compatible server with `chainer config rpc`.
-- **[BlockCypher](https://www.blockcypher.com)** (Dogecoin and Dash) and an open Bitcoin Cash node REST gateway run by [ActorForth](https://rest.bch.actorforth.org) for balances, coins to spend, fee estimates and broadcasting. Both are public and need no account; BlockCypher limits keyless use to about 100 requests an hour and its documentation asks for a token on POST calls such as broadcasting, so Dogecoin and Dash are **off until you allow it**: `chainer config set blockcypher on`. Or point chainer at your own endpoint with `chainer config rpc doge <url>`.
+- **[BlockCypher](https://www.blockcypher.com)** (Dogecoin and Dash) and an open Bitcoin Cash node REST gateway run by [ActorForth](https://rest.bch.actorforth.org) for balances, coins to spend, fee estimates and broadcasting. Both are public and need no account; BlockCypher limits keyless use to about 100 requests an hour and its documentation asks for a token on POST calls such as broadcasting. Before a Dogecoin or Dash send, chainer also fetches the transaction behind each coin it spends and checks what the coin holds, so a wallet made of many small coins sends more slowly, and at most 90 coins at a time. Because of the token rule, Dogecoin and Dash are **off until you allow it**: `chainer config set blockcypher on`. Or point chainer at your own endpoint with `chainer config rpc doge <url>`.
 - **[Uniswap](https://uniswap.org) v3** for swaps on one chain, on Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche, Unichain and 15 more. chainer calls the public contracts itself through your RPC node, without Uniswap's website or API. Uniswap is a trademark of Uniswap Labs; chainer is not affiliated with it.
 - **Other exchanges for swaps on one chain**, called the same way: PancakeSwap, Aero (formerly Aerodrome and Velodrome), QuickSwap, Uniswap v2, Pangolin, LFJ, SparkDEX, Kodiak, Project X, HyperSwap, Agni, Kumbaya, Saphyre, BulbaSwap, VVS and Netswap. SparkDEX's terms exclude some places, including the United States and the United Kingdom, so chainer asks before using it. The names belong to their owners; chainer is not affiliated with them.
 - **[Uniswap Labs' default token list](https://tokens.uniswap.org)** (GPL-3.0-or-later) in the app's token picker, to put well-known tokens first and mark look-alikes. It is downloaded at most once a day and kept on your device; LI.FI's token screening flags likely scams on top of it.

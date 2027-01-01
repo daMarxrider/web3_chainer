@@ -2,6 +2,7 @@ import { generateMnemonic, mnemonicToSeedSync, validateMnemonic } from '@scure/b
 import { wordlist } from '@scure/bip39/wordlists/english.js'
 import { bytesToHex, hexToBytes, isHex, type Hex } from 'viem'
 import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts'
+import { inTurn } from './claims.ts'
 import { walletAddresses } from './derive.ts'
 import type { Signer, Store } from './types.ts'
 
@@ -48,6 +49,20 @@ export async function loadKeystore(store: Store): Promise<Keystore> {
     iterations: ITERATIONS,
     accounts: [],
   }
+}
+
+/**
+ * Changes the wallet file. Every window and process shares it and it is written as a whole, so changes take
+ * turns: each one starts from what the one before has written, and no wallet is lost.
+ */
+async function changeKeystore<T>(store: Store, change: (keystore: Keystore) => Promise<T>): Promise<T> {
+  return inTurn(store, 'keystore', async (mine) => {
+    const keystore = await loadKeystore(store)
+    const result = await change(keystore)
+    if (!(await mine.isOurs())) throw new Error('Another window or process changed the wallet file in the meantime, so nothing was saved. Try again.')
+    await store.set(KEY, JSON.stringify(keystore, null, 2))
+    return result
+  })
 }
 
 async function deriveKey(keystore: Keystore, password: string): Promise<CryptoKey> {
@@ -106,28 +121,28 @@ export function checkNewPassword(password: string): void {
 
 /** Encrypts a seed phrase or private key under the keystore password and saves it. */
 export async function addAccount(store: Store, name: string, secretInput: string, password: string, transit?: AccountRecord['transit']): Promise<AccountRecord> {
-  const keystore = await loadKeystore(store)
-  if (keystore.accounts.some((a) => a.name === name)) throw new Error(`A wallet named "${name}" already exists`)
-  // One password for the whole keystore: check it against an existing account.
-  if (keystore.accounts.length > 0) await decrypt(keystore, keystore.accounts[0]!, password)
-  checkNewPassword(password)
+  return changeKeystore(store, async (keystore) => {
+    if (keystore.accounts.some((a) => a.name === name)) throw new Error(`A wallet named "${name}" already exists`)
+    // One password for the whole keystore: check it against an existing account.
+    if (keystore.accounts.length > 0) await decrypt(keystore, keystore.accounts[0]!, password)
+    checkNewPassword(password)
 
-  const secret = normalizeSecret(secretInput)
-  const { type, signer } = signerFromSecret(secret)
-  const iv = crypto.getRandomValues(new Uint8Array(12))
-  const key = await deriveKey(keystore, password)
-  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, text.encode(secret))
-  const record: AccountRecord = {
-    name,
-    type,
-    addresses: walletAddresses(signer) as AccountRecord['addresses'],
-    iv: bytesToHex(iv),
-    data: bytesToHex(new Uint8Array(data)),
-    ...(transit ? { transit } : {}),
-  }
-  keystore.accounts.push(record)
-  await store.set(KEY, JSON.stringify(keystore, null, 2))
-  return record
+    const secret = normalizeSecret(secretInput)
+    const { type, signer } = signerFromSecret(secret)
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const key = await deriveKey(keystore, password)
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, text.encode(secret))
+    const record: AccountRecord = {
+      name,
+      type,
+      addresses: walletAddresses(signer) as AccountRecord['addresses'],
+      iv: bytesToHex(iv),
+      data: bytesToHex(new Uint8Array(data)),
+      ...(transit ? { transit } : {}),
+    }
+    keystore.accounts.push(record)
+    return record
+  })
 }
 
 /** Picks the named account, or the only/first one when no name is given. */
@@ -149,10 +164,10 @@ export async function unlock(store: Store, name: string | undefined, password: s
  * Solana and Bitcoin support). Needs the password because the addresses come from the seed.
  */
 export async function refreshAddresses(store: Store, name: string | undefined, password: string): Promise<AccountRecord> {
-  const keystore = await loadKeystore(store)
-  const record = findAccount(keystore, name)
-  const { signer } = signerFromSecret(await decrypt(keystore, record, password))
-  record.addresses = walletAddresses(signer) as AccountRecord['addresses']
-  await store.set(KEY, JSON.stringify(keystore, null, 2))
-  return record
+  return changeKeystore(store, async (keystore) => {
+    const record = findAccount(keystore, name)
+    const { signer } = signerFromSecret(await decrypt(keystore, record, password))
+    record.addresses = walletAddresses(signer) as AccountRecord['addresses']
+    return record
+  })
 }

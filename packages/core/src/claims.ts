@@ -60,7 +60,8 @@ function parseEntry(key: string, raw: string): Entry {
 
 /** The files of others under a claim's name. The Store has no delete: an empty value is a file that was given up. */
 async function others(store: Store, name: string, own?: string): Promise<Entry[]> {
-  const keys = (await store.keys(folder(name))).filter((k) => k !== own)
+  // Checked here too: what this returns may be emptied, which must never happen to another file of the store.
+  const keys = (await store.keys(folder(name))).filter((k) => k.startsWith(folder(name)) && k !== own)
   const raws = await Promise.all(keys.map(async (key) => ({ key, raw: await store.get(key) })))
   return raws.flatMap(({ key, raw }) => (raw ? [parseEntry(key, raw)] : []))
 }
@@ -199,4 +200,30 @@ export async function claim(store: Store, name: string, timing: ClaimTiming = TI
   }
   await store.set(own, entryText('held'))
   return new Holder(store, name, own, timing)
+}
+
+/** For changes that take a moment: a side that crashed in the middle of one is taken over soon. */
+const SHORT: ClaimTiming = { renewMs: 2_000, staleMs: 20_000, watchMs: 5_000 }
+/** Longer than it takes to take over a crashed side. */
+const TURN_WAIT_MS = 40_000
+
+/**
+ * Does `work` while holding the claim `name`, waiting for its turn if another window or process has it.
+ * `work` must ask `isOurs` right before it writes. Throws when the turn does not come.
+ */
+export async function inTurn<T>(store: Store, name: string, work: (mine: Claim) => Promise<T>, waitMs: number = TURN_WAIT_MS): Promise<T> {
+  const until = Date.now() + waitMs
+  for (;;) {
+    const mine = await claim(store, name, SHORT)
+    if (mine) {
+      try {
+        return await work(mine)
+      } finally {
+        await mine.release()
+      }
+    }
+    if (Date.now() > until) throw new Error(`Another window or process is busy with the same change (${name}). Nothing was changed; try again in a moment.`)
+    // Uneven pauses, so that two waiting sides do not keep asking at the same moment.
+    await sleep(PAUSE_MS + Math.random() * PAUSE_MS)
+  }
 }
