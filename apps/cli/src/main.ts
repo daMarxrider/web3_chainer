@@ -618,7 +618,7 @@ async function gasTopUpRoute(plan: Plan, sourceBalance: bigint, override?: strin
   }
 }
 
-/** Runs the gas top-up after the main transfer; a problem here never undoes or hides the main transfer. */
+/** Runs the gas top-up after a main transfer that arrived; a problem here never undoes or hides the main transfer. */
 async function runGasTopUp(route: Route | undefined, wallet: string): Promise<void> {
   if (!route) return
   out()
@@ -698,7 +698,8 @@ async function runStopOverTopUps(stops: StopTopUp[], wallet: string, accepted: s
   for (const s of stops) {
     out()
     out(`Sending gas to ${s.stop.chainKey} first`)
-    await execute(await buildPipeline(s.route, wallet, accepted))
+    const sent = await execute(await buildPipeline(s.route, wallet, accepted))
+    if (!sent) throw new Error(`The gas for ${s.stop.chainKey} did not arrive, so the main transfer was not started`)
   }
 }
 
@@ -731,8 +732,7 @@ async function sendCommand(args: string[]): Promise<void> {
   // The stop-over wallets belong to the main route: they are stored before gas is sent to them.
   await saveTransit(routes[0]!)
   await runStopOverTopUps(stops, plan.wallet, accepted)
-  await execute(await buildPipeline(routes[0]!, plan.wallet, accepted))
-  await runGasTopUp(topUp, plan.wallet)
+  if (await execute(await buildPipeline(routes[0]!, plan.wallet, accepted))) await runGasTopUp(topUp, plan.wallet)
 }
 
 // ---- sweep ----------------------------------------------------------------
@@ -1056,8 +1056,8 @@ async function routeCommand(args: string[]): Promise<void> {
     await runStopOverTopUps(stops, account.name, accepted)
     const record = await buildPipeline(choice.route, account.name, accepted)
     if (saved.amount === 'all') record.legs[0]!.amount = 'all'
-    await execute(record)
-    return runGasTopUp(topUp, account.name)
+    if (await execute(record)) await runGasTopUp(topUp, account.name)
+    return
   }
   throw new Error('Use: chainer route save | save-sweep | list | show | remove | run')
 }
@@ -1096,8 +1096,8 @@ function printPipeline(record: PipelineRecord): void {
   record.legs.forEach((leg, i) => out(`${MARK[leg.state]} ${i + 1}. ${legText(leg)}`))
 }
 
-/** Unlocks the wallet and runs (or continues) a pipeline to the end, showing live status. */
-async function execute(record: PipelineRecord): Promise<void> {
+/** Unlocks the wallet and runs (or continues) a pipeline to the end, showing live status. Returns whether the funds arrived. */
+async function execute(record: PipelineRecord): Promise<boolean> {
   const signer = await unlock(store, record.wallet, await askPassword())
   // Legs that start on a stop-over chain are signed by that chain's transit wallet.
   const others = new Map<string, Signer>()
@@ -1110,13 +1110,15 @@ async function execute(record: PipelineRecord): Promise<void> {
   }
   await assertOwnStops(store, record.legs.slice(0, -1).map((l) => l.toAddress))
   const deps = await runDeps()
-  process.once('SIGINT', () => {
+  const onInterrupt = () => {
     console.error(`\nStopped. A transaction already submitted continues on-chain; pick the run up again with "chainer resume ${record.id.slice(0, 8)}${opts.testnet ? ' --testnet' : ''}".`)
     // Without this, resuming would have to wait until the run counts as abandoned.
     void releaseClaims().finally(() => process.exit(130))
-  })
+  }
+  process.once('SIGINT', onInterrupt)
   if (!opts.json) out(`Run ${record.id.slice(0, 8)}`)
-  const result = await runPipeline(record, { store: runStore, settings: opts.testnet ? { ...settings, maxUsdPerTransfer: null } : settings, signer, signerFor: (name) => others.get(name)!, providers: deps.providers, adapterFor: deps.adapterFor, onEvent: liveView() })
+  // The handler is for this run only: the daemon carries out many in one process.
+  const result = await runPipeline(record, { store: runStore, settings: opts.testnet ? { ...settings, maxUsdPerTransfer: null } : settings, signer, signerFor: (name) => others.get(name)!, providers: deps.providers, adapterFor: deps.adapterFor, onEvent: liveView() }).finally(() => process.off('SIGINT', onInterrupt))
   if (opts.json) printJson(result)
   else if (result.state === 'done') {
     const last = result.legs.at(-1)!
@@ -1127,6 +1129,7 @@ async function execute(record: PipelineRecord): Promise<void> {
     out(`After fixing the cause, continue with "chainer resume ${result.id.slice(0, 8)}${opts.testnet ? ' --testnet' : ''}".`)
     process.exitCode = 1
   }
+  return result.state === 'done'
 }
 
 interface PlanFile {
@@ -1227,8 +1230,7 @@ async function pipelineCommand(sub: string | undefined, file: string | undefined
     const topUpPlan: Plan = { request: { from: first.from, to: last.to, amount: BigInt(first.amount), fromAddress: first.fromAddress ?? record.fromAddress, toAddress: last.toAddress, slippage: settings.slippage }, fromChain, toChain, wallet: account.name }
     topUp = await gasTopUpRoute(topUpPlan, balance!, plan.gasTopUp)
   }
-  await execute(record)
-  await runGasTopUp(topUp, account.name)
+  if (await execute(record)) await runGasTopUp(topUp, account.name)
 }
 
 async function findRun(id: string | undefined): Promise<PipelineRecord> {

@@ -465,6 +465,14 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     assert.match(list.out, /done\s.*started; if it did not finish, resume it/)
   })
 
+  test('Ctrl-C after a scheduled run has finished ends the daemon normally', async (t) => {
+    const dir = await home(t)
+    await saveNightly(dir)
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    const r = await chainer(dir, standardWorld(), ['daemon', '--gas-topup', 'off'], { signalWhen: ({ stdout }) => stdout.includes('Done. Received') })
+    assert.deepEqual([r.code, r.err.includes('Stopped. A transaction already submitted'), /Daemon stopped/.test(r.out)], [0, false, true])
+  })
+
   test('two daemons on one data folder send a schedule once', async (t) => {
     const dir = await home(t)
     await saveNightly(dir)
