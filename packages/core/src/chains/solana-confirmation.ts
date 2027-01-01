@@ -63,20 +63,31 @@ interface Reply {
   result?: unknown
 }
 
+/** How long after a proof it is asked for once more, in milliseconds. */
+const PROOF_PAUSE = 1000
+
 /**
- * Asks one node everything in a single request: behind one address there are often several nodes, which are not
- * equally far along and do not keep equally old blocks, and only a single request stays on one of them.
+ * Asks everything in a single request: behind one address there are often several nodes, which are not equally far
+ * along and do not keep equally old blocks. Some addresses even spread one request over them, so the nodes are
+ * asked who they are before, between and after the questions; `oneNode` says whether it was always the same one.
  */
 async function askOneNode(url: string, fetchFn: FetchFn, signature: string, blockhash: string) {
+  const WHO: [string, unknown[]] = ['getIdentity', []]
   const calls: [string, unknown[]][] = [
+    WHO,
     ['isBlockhashValid', [blockhash, { commitment: 'finalized' }]],
+    WHO,
     ['getFirstAvailableBlock', []],
+    WHO,
     ['getSignatureStatuses', [[signature], { searchTransactionHistory: true }]],
+    WHO,
   ]
   const res = await fetchFn(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(calls.map(([method, params], id) => ({ jsonrpc: '2.0', id, method, params }))) })
   const replies = (await res.json()) as Reply[]
-  const [valid, oldest, statuses] = calls.map((_, id) => replies.find((r) => r.id === id)?.result)
-  return { valid: valid as AtSlot<boolean> | undefined, oldest, statuses: statuses as AtSlot<(SignatureStatus | undefined)[]> | undefined }
+  const results = calls.map((_, id) => replies.find((r) => r.id === id)?.result)
+  const [valid, oldest, statuses] = [results[1], results[3], results[5]]
+  const names = results.filter((_, id) => calls[id] === WHO).map((r) => (r as { identity?: string } | undefined)?.identity)
+  return { oneNode: !!names[0] && names.every((n) => n === names[0]), valid: valid as AtSlot<boolean> | undefined, oldest, statuses: statuses as AtSlot<(SignatureStatus | undefined)[]> | undefined }
 }
 
 /**
@@ -87,19 +98,27 @@ async function askOneNode(url: string, fetchFn: FetchFn, signature: string, bloc
  *   do not know transactions that did land);
  * - it has looked up to at least that finalized slot, and does not know the transaction.
  */
-async function verdictOf(url: string, fetchFn: FetchFn, { signature, blockhash, slot }: { signature: string; blockhash: string; slot: number }): Promise<SignatureStatus | 'gone' | 'unclear'> {
+async function askOnce(url: string, fetchFn: FetchFn, { signature, blockhash, slot }: { signature: string; blockhash: string; slot: number }): Promise<SignatureStatus | 'gone' | 'unclear'> {
   try {
-    const { valid, oldest, statuses } = await askOneNode(url, fetchFn, signature, blockhash)
+    const { oneNode, valid, oldest, statuses } = await askOneNode(url, fetchFn, signature, blockhash)
     const status = statuses?.value[0]
     if (status) return status
     if (!valid || !statuses || status !== null) return 'unclear'
     const expired = valid.value === false && valid.context.slot >= slot
     const complete = typeof oldest === 'number' && oldest <= slot && statuses.context.slot >= valid.context.slot
-    return expired && complete ? 'gone' : 'unclear'
+    return oneNode && expired && complete ? 'gone' : 'unclear'
   } catch {
     // A node that fails proves nothing, either way.
     return 'unclear'
   }
+}
+
+/** Like askOnce, but "gone" only when it is said twice: several nodes behind one address could pass for one by chance. */
+async function verdictOf(...question: Parameters<typeof askOnce>): ReturnType<typeof askOnce> {
+  const first = await askOnce(...question)
+  if (first !== 'gone') return first
+  await sleep(PROOF_PAUSE)
+  return askOnce(...question)
 }
 
 /**

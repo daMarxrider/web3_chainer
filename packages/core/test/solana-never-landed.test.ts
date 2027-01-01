@@ -42,6 +42,10 @@ interface Node {
   down?: boolean
   /** Whether it answers several calls in one request. */
   batch: boolean
+  /** Several nodes share its address, and the calls of one request are spread over them: another one keeps all blocks. */
+  spread?: boolean
+  /** By how many slots its knowledge of transactions lags. */
+  lag?: number
 }
 const SENT_AT = 1000
 /** From this slot on the blockhash is no longer valid. */
@@ -53,17 +57,21 @@ function world(action: Action = transfer) {
   const node = (): Node => ({ slot: SENT_AT, oldest: 0, status: null, batch: true })
   const nodes: Record<string, Node> = { [FIRST]: node(), [SECOND]: node() }
   const sent: string[] = []
+  let asked = 0
   const answer = (n: Node, method: string, params: unknown[]): unknown => {
     const context = { slot: n.slot }
     switch (method) {
+      case 'getIdentity':
+        return { identity: n.spread ? `node ${String(asked++ % 2)}` : 'node' }
       case 'getLatestBlockhash':
         return { context, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 150 } }
       case 'isBlockhashValid':
-        return { context, value: params[0] === BLOCKHASH && n.slot >= SENT_AT && n.slot < EXPIRED_AT }
+        // Blocks are confirmed some 30 slots before they are final.
+        return { context, value: params[0] === BLOCKHASH && n.slot >= SENT_AT && n.slot + ((params[1] as { commitment: string }).commitment === 'finalized' ? 0 : 30) < EXPIRED_AT }
       case 'getFirstAvailableBlock':
-        return n.oldest
+        return n.spread ? 0 : n.oldest
       case 'getSignatureStatuses':
-        return { context, value: [n.status] }
+        return { context: { slot: n.slot - (n.lag ?? 0) }, value: [n.status] }
       case 'sendTransaction':
         sent.push(String(params[0]))
         return getSignatureFromTransaction(getTransactionDecoder().decode(getBase64Encoder().encode(String(params[0]))))
@@ -245,4 +253,40 @@ await test('a transfer is sent all the same when no node confirms its blockhash'
   const record = await endOf(t, at.start)
   assert.ok(!(record instanceof Error))
   assert.deepEqual([record.state, record.sentDetails, at.sent.length], ['done', undefined, 1])
+})
+
+// ---- several nodes behind one address ----
+
+await test('answers that come from different nodes behind one address prove nothing', async (t) => {
+  const at = await sentAndUnseen(t)
+  // Neither keeps blocks that old any more; behind the first address, another node says that it does.
+  at.everyNode({ ...LATER, oldest: SENT_AT + 1 })
+  must(at.nodes[FIRST], 'a node').spread = true
+  await assertStaysSubmitted(t, at)
+})
+
+await test('a node that misses the transaction only once does not make it gone', async (t) => {
+  const at = await sentAndUnseen(t)
+  at.everyNode(LATER)
+  must(at.nodes[SECOND], 'a node').batch = false
+  const first = must(at.nodes[FIRST], 'a node')
+  // The single lookup before the proof and the proof itself both miss it.
+  let misses = 2
+  Object.defineProperty(first, 'status', { get: () => (misses-- > 0 ? null : { err: null, confirmationStatus: 'finalized' }) })
+  assert.equal((await endOf(t, at.resume) as { state?: string }).state, 'done')
+  assert.equal(at.sent.length, 1)
+})
+
+// ---- a node that is not far enough ----
+
+await test('an expiry that is not final yet proves nothing', async (t) => {
+  const at = await sentAndUnseen(t)
+  at.everyNode({ slot: EXPIRED_AT - 10 })
+  await assertStaysSubmitted(t, at)
+})
+
+await test('a node whose knowledge of transactions lags behind the expiry proves nothing', async (t) => {
+  const at = await sentAndUnseen(t)
+  at.everyNode({ ...LATER, lag: 5 })
+  await assertStaysSubmitted(t, at)
 })
