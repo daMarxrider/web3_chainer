@@ -44,9 +44,9 @@ interface Prices {
 function lifi({ quoted, built, fixed }: Prices) {
   const slippages: (number | undefined)[] = []
   const step = (toAmount: number, slippage: number): LifiStep => {
-    const action = { fromToken: { address: A.address, chainId: 1, symbol: 'USDC', decimals: 6 }, toToken: { address: B.address, chainId: 2, symbol: 'ETH', decimals: 6 }, fromChainId: 1, toChainId: 2, slippage }
+    const action = { fromToken: { address: A.address, chainId: 1, symbol: 'USDC', decimals: 6 }, toToken: { address: B.address, chainId: 2, symbol: 'ETH', decimals: 6 }, fromChainId: 1, toChainId: 2, fromAmount: '1000000', fromAddress: ME, toAddress: ME, slippage }
     const toAmountMin = String(Math.floor(fixed ? toAmount : toAmount * (1 - slippage)))
-    return { tool: 'swap', action, includedSteps: [{ action }], estimate: { approvalAddress: ME, toAmount: String(toAmount), toAmountMin, executionDuration: 1 }, transactionRequest: { to: ME, data: '0x01', value: '0x0' } }
+    return { tool: 'swap', action, includedSteps: [{ action }], estimate: { approvalAddress: ME, toAmount: String(toAmount), toAmountMin, executionDuration: 1 }, transactionRequest: { to: ME, data: ME, value: '0x0' } }
   }
   const fetchFn: FetchFn = (input, init) => {
     const path = urlOf(input).pathname

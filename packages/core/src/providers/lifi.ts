@@ -1,10 +1,12 @@
 import { formatUnits } from 'viem'
 import { BUILTIN_CHAINS, builtinTokens, UTXO_COINS } from '../chains/utxo-coins.ts'
+import { solanaRpc } from '../chains/solana.ts'
 import { fetchJson } from '../http.ts'
 import { defaultRpcUrls } from '../rpc.ts'
 import type { Settings } from '../settings.ts'
 import { isNative } from '../tokens.ts'
 import type { Action, BridgeProvider, Chain, ChainFamily, FetchFn, Quote, QuoteRequest, Token, TransferStatus } from '../types.ts'
+import { checkLifiSolana, checkLifiStep } from './lifi-check.ts'
 
 const API = 'https://li.quest/v1'
 
@@ -24,6 +26,7 @@ interface LifiChain {
   name: string
   mainnet: boolean
   multicallAddress?: string
+  diamondAddress?: string
   nativeToken: LifiToken
   metamask: { rpcUrls: string[] }
 }
@@ -36,7 +39,7 @@ interface LifiCost {
 /** One step of a LI.FI route: a single transaction on the source chain. */
 export interface LifiStep {
   tool: string
-  action: { fromToken: LifiToken; toToken: LifiToken; fromChainId: number; toChainId: number; slippage?: number }
+  action: { fromToken: LifiToken; toToken: LifiToken; fromChainId: number; toChainId: number; fromAmount?: string; fromAddress?: string; toAddress?: string; slippage?: number }
   estimate: {
     approvalAddress: string
     toAmount: string
@@ -47,7 +50,7 @@ export interface LifiStep {
     gasCosts?: LifiCost[]
   }
   includedSteps?: { action: { fromToken: LifiToken; toToken: LifiToken; slippage?: number } }[]
-  transactionRequest?: { to?: string; data: string; value?: string; gasLimit?: string; svmTransactionVersion?: string }
+  transactionRequest?: { from?: string; chainId?: number; to?: string; data: string; value?: string; gasLimit?: string; svmTransactionVersion?: string }
 }
 
 const toToken = (t: LifiToken, chainKey: string): Token => ({
@@ -88,6 +91,7 @@ export async function lifiChains(fetchFn: FetchFn): Promise<Chain[]> {
         nativePriceUsd: c.nativeToken.priceUSD ? Number(c.nativeToken.priceUSD) : undefined,
         rpcUrls,
         multicall: c.multicallAddress,
+        lifiContract: c.diamondAddress,
         testnet: !c.mainnet,
       },
     ]
@@ -265,11 +269,12 @@ function finished(s: LifiStatus, ref: Quote['statusRef']): TransferStatus {
 const postJson = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
 export function lifiProvider(fetchFn: FetchFn, chains: Chain[], settings: Pick<Settings, 'lifi'>): BridgeProvider {
-  const chainId = (key: string) => {
+  const chainOf = (key: string) => {
     const chain = chains.find((c) => c.key === key)
     if (!chain) throw new Error(`LI.FI does not know chain "${key}"`)
-    return chain.id
+    return chain
   }
+  const chainId = (key: string) => chainOf(key).id
 
   return {
     name: 'lifi',
@@ -315,8 +320,12 @@ export function lifiProvider(fetchFn: FetchFn, chains: Chain[], settings: Pick<S
 
     async buildActions(quote) {
       const step = await buildStep((s) => fetchJson<LifiStep>(fetchFn, `${API}/advanced/stepTransaction`, postJson(s)), quote)
-      const family = chains.find((c) => c.key === quote.request.from.chainKey)?.family ?? 'evm'
-      return [lifiAction(step, quote.request, family)]
+      const from = chainOf(quote.request.from.chainKey)
+      const action = lifiAction(step, quote.request, from.family)
+      const terms = { quote, least: leastOf(quote), from, to: chainOf(quote.request.to.chainKey) }
+      checkLifiStep(step, terms)
+      if (action.kind === 'solana-tx') await checkLifiSolana(solanaRpc(from.rpcUrls, fetchFn), action.transaction, terms)
+      return [action]
     },
 
     async getStatus(txId, ref): Promise<TransferStatus> {

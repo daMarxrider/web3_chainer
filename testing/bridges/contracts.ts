@@ -47,11 +47,11 @@ const lifiToken = fields({ address: text, chainId: number, symbol: text, decimal
 const cost = fields({ amountUSD: opt(text), included: opt(flag) })
 const lifiStep = fields({
   tool: text,
-  action: fields({ fromToken: lifiToken, toToken: lifiToken, fromChainId: number, toChainId: number }),
+  action: fields({ fromToken: lifiToken, toToken: lifiToken, fromChainId: number, toChainId: number, fromAmount: digits, fromAddress: text, toAddress: text }),
   estimate: fields({ approvalAddress: text, toAmount: digits, toAmountMin: digits, toAmountUSD: opt(text), executionDuration: number, feeCosts: opt(list(cost)), gasCosts: opt(list(cost)) }),
   includedSteps: opt(list(fields({ action: fields({ fromToken: lifiToken, toToken: lifiToken }) }))),
 })
-const lifiChain = fields({ chainType: text, key: text, id: number, name: text, mainnet: flag, multicallAddress: opt(text), nativeToken: lifiToken, metamask: fields({ rpcUrls: list(text) }) })
+const lifiChain = fields({ chainType: text, key: text, id: number, name: text, mainnet: flag, multicallAddress: opt(text), diamondAddress: opt(text), nativeToken: lifiToken, metamask: fields({ rpcUrls: list(text) }) })
 const lifiError = fields({ message: text })
 const chainId = matching(/^\d+$/, 'a chain id')
 
@@ -127,7 +127,7 @@ const LIFI: Endpoint[] = [
     query: {},
     // The step LI.FI offered, sent back as it came.
     body: lifiStep,
-    answers: { 200: fields({ transactionRequest: fields({ to: opt(text), data: text, value: opt(text), gasLimit: opt(text) }) }) },
+    answers: { 200: fields({ transactionRequest: fields({ from: opt(text), chainId: opt(number), to: opt(text), data: text, value: opt(text), gasLimit: opt(text) }) }) },
   },
   {
     service: 'LI.FI',

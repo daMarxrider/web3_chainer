@@ -75,12 +75,15 @@ function at(list: readonly string[], index: number): string {
   return found
 }
 
-/** Decodes a base64 transaction and replaces every reference to a lookup table by the address the table holds on-chain. */
-export async function readSolanaTx(rpc: SolanaRpc, transaction: string): Promise<ReadTransaction> {
+/**
+ * Decodes a base64 transaction and replaces every reference to a lookup table by the address the table holds on-chain.
+ * The old format without lookup tables is only read when `legacy` allows it.
+ */
+export async function readSolanaTx(rpc: SolanaRpc, transaction: string, { legacy = false } = {}): Promise<ReadTransaction> {
   const { messageBytes } = getTransactionDecoder().decode(getBase64Encoder().encode(transaction))
   const message = getCompiledTransactionMessageDecoder().decode(messageBytes)
-  if (message.version !== 0) throw new Error(`The transaction has version ${String(message.version)}, not 0`)
-  const lookups = message.addressTableLookups ?? []
+  if (message.version !== 0 && !(legacy && message.version === 'legacy')) throw new Error(`The transaction has version ${String(message.version)}, not 0`)
+  const lookups = (message.version === 0 && message.addressTableLookups) || []
   const tables = await Promise.all(lookups.map((l) => readTable(rpc, l.lookupTableAddress)))
   // The order the runtime gives them: the fixed accounts, then the writable ones of all tables, then the others.
   const accounts: string[] = [
