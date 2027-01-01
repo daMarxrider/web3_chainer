@@ -97,3 +97,14 @@ export function builtinNativeToken(chainKey: string): Token | undefined {
   const coin = UTXO_COINS[chainKey]
   return coin ? { chainKey, address: COIN_ADDRESS[chainKey]!, symbol: coin.symbol, decimals: 8 } : undefined
 }
+
+/**
+ * What sending everything takes, when each coin costs `perCoin` to include. A coin worth less than that is not
+ * included, so it only takes its own value: the balance counts it, but it cannot be sent.
+ */
+export function sendAllCost(values: bigint[], perCoin: number, rest: number): bigint {
+  const one = BigInt(Math.ceil(perCoin))
+  const coins = values.reduce((sum, v) => sum + (v < one ? v : one), 0n)
+  // A send takes at least one coin.
+  return (coins > one ? coins : one) + BigInt(Math.ceil(rest))
+}

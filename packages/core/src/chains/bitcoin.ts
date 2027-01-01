@@ -5,7 +5,7 @@ import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
 import { waitUntilConfirmed } from './confirmation.ts'
 import { legacyUtxoAdapter } from './legacy-utxo.ts'
 import { signThenBroadcast } from './sending.ts'
-import { UTXO_COINS, type UtxoCoin } from './utxo-coins.ts'
+import { sendAllCost, UTXO_COINS, type UtxoCoin } from './utxo-coins.ts'
 
 interface Utxo {
   txid: string
@@ -19,8 +19,10 @@ const MAX_FEE_FLOOR = 5_000n
 
 /** Longest memo that fits in a standard transaction, in bytes. */
 const MAX_MEMO = 80
+/** Virtual bytes one SegWit coin adds to a transaction. */
+const INPUT_SIZE = 68
 /** Fee of a SegWit transaction with a recipient, change and (if any) a memo. */
-const sendFee = (inputs: number, memoBytes: number, rate: number) => BigInt(Math.ceil((11 + 68 * inputs + 31 + 31 + (memoBytes ? memoBytes + 11 : 0)) * rate))
+const sendFee = (inputs: number, memoBytes: number, rate: number) => BigInt(Math.ceil((11 + INPUT_SIZE * inputs + 31 + 31 + (memoBytes ? memoBytes + 11 : 0)) * rate))
 
 export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string; blockcypher?: boolean }): ChainAdapter {
   const coin: UtxoCoin | undefined = UTXO_COINS[chain.key]
@@ -162,10 +164,10 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
       return tx.hex
     },
 
-    /** A send that spends every coin of the address and carries the longest memo. */
+    /** A send that spends every coin of the address worth its fee and carries the longest memo. */
     async sendCost(address) {
       const [utxos, rate] = await Promise.all([getJson<Utxo[]>(`/address/${address}/utxo`), feeRate()])
-      return sendFee(Math.max(1, utxos.length), MAX_MEMO, rate)
+      return sendAllCost(utxos.map((u) => BigInt(u.value)), INPUT_SIZE * rate, Number(sendFee(0, MAX_MEMO, rate)))
     },
 
     async waitForConfirmation(txId) {

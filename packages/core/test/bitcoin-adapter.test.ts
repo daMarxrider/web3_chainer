@@ -348,3 +348,13 @@ await test('a whole balance less the cost of a send can be sent, with a memo and
   assert.equal(cost, 736n)
   assert.equal(await send(node, 300_000n - cost, { memo: 'x'.repeat(80) }), 'broadcast-txid')
 })
+
+await test('coins worth less than their fee only take their own value, and the rest can still be sent', async () => {
+  const dust = Array.from({ length: 300 }, (_, i) => ({ txid: FUNDING_TXID, vout: i + 1, value: 546 }))
+  const node = esplora({ utxos: [{ txid: FUNDING_TXID, vout: 0, value: 1_000_000 }, ...dust], fees: { '3': 100 } })
+  const cost = await bitcoinAdapter(testnet4, { fetch: node.fetchFn }).sendCost(me)
+  // (11 + 68 + 62 + 91) vbytes x 100 sat, and 300 x 546 sat of dust. Combining all 301 coins would take 2_063_200.
+  assert.equal(cost, 187_000n)
+  await send(node, 1_163_800n - cost, { memo: 'x'.repeat(80) })
+  assert.equal(node.sent().inputs, 1)
+})

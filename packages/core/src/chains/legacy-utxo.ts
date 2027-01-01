@@ -3,7 +3,7 @@ import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
 import { waitUntilConfirmed } from './confirmation.ts'
 import { addressCodec, bytesToHex, dataScript, outputScript, signLegacyTx, type LegacyInput, type LegacyOutput } from './legacy-tx.ts'
 import { signThenBroadcast } from './sending.ts'
-import type { UtxoCoin } from './utxo-coins.ts'
+import { sendAllCost, type UtxoCoin } from './utxo-coins.ts'
 
 interface Coin {
   txid: string
@@ -91,8 +91,10 @@ const bchRest = (call: Call): Backend => ({
 
 const BACKENDS = { blockcypher, 'bch-rest': bchRest } as const
 
+/** Bytes one plain coin adds to a transaction. */
+const INPUT_SIZE = 148
 /** Size of a transaction with plain inputs: 148 bytes each, 34 per standard output, 10 for the rest, and the memo output. */
-const txSize = (inputs: number, memoBytes: number) => 10 + 148 * inputs + 34 + 34 + (memoBytes ? 11 + memoBytes : 0)
+const txSize = (inputs: number, memoBytes: number) => 10 + INPUT_SIZE * inputs + 34 + 34 + (memoBytes ? 11 + memoBytes : 0)
 
 export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: FetchFn; rpcUrl?: string; blockcypher?: boolean }): ChainAdapter {
   const backendFactory = BACKENDS[coin.backend as keyof typeof BACKENDS]
@@ -141,10 +143,10 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
       return tokens.map(() => balance)
     },
 
-    /** A send that spends every coin of the address and carries the longest memo. */
+    /** A send that spends every coin of the address worth its fee and carries the longest memo. */
     async sendCost(address) {
       const [coins, rate] = await Promise.all([backend.coins(address), feeRate()])
-      return BigInt(Math.ceil(txSize(Math.max(1, coins.length), MAX_MEMO) * rate))
+      return sendAllCost(coins.map((c) => c.value), INPUT_SIZE * rate, txSize(0, MAX_MEMO) * rate)
     },
 
     async prepare() {},
