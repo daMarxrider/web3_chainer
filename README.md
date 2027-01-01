@@ -200,7 +200,7 @@ chainer status 8e96ae89    # one run in detail
 chainer resume 8e96ae89    # continue a run that stopped or failed
 ```
 
-Finished legs are never repeated. A leg that was interrupted in the middle of sending is never re-sent automatically; `resume` tells you to check the wallet's recent transactions first. The same goes for a leg whose money left and whose bridge then failed, or delivered another token than you asked for: `resume` only asks the bridge again and shows the transaction. It sends such a leg a second time only when the money is known to be back in your wallet (the transaction reverted, or the bridge reports the refund).
+Finished legs are never repeated. A leg that was interrupted in the middle of sending is never re-sent automatically; `resume` tells you to check the wallet's recent transactions first. The same goes for a leg whose money left and whose bridge then failed, or delivered another token than you asked for: `resume` only asks the bridge again and shows the transaction. It sends such a leg a second time only when the money is known to be back in your wallet (the transaction reverted in a block that is final, or the bridge reports the refund).
 
 ### Try it with test funds
 
@@ -335,7 +335,7 @@ through three small interfaces in `packages/core/src/types.ts`:
 **The journal.** Every step of a transfer is recorded under `journal/` in the store before it is acted on. A run that is
 interrupted (crash, closed laptop) resumes from the journal and never broadcasts a transaction twice; an invariant test
 checks that for interruptions at every step. A transfer starts again only when its transaction is certain never to land. On
-an EVM chain, a different transaction of the wallet used its nonce, and that one is final; a speed-up made in another wallet
+an EVM chain, it reverted or a different transaction of the wallet used its nonce, and that is final; a speed-up made in another wallet
 is followed under its new hash. On Solana, its blockhash has expired at a finalized block, and a node that kept every block
 since the sending does not know it.
 

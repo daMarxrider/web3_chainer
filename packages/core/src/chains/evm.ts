@@ -117,7 +117,7 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
       return (await client.getGasPrice()) * SEND_GAS_UNITS
     },
 
-    waitForConfirmation: (txId, details) => confirmEvmTransaction(client, txId as Hex, details),
+    waitForConfirmation: (txId, details, isOfAnother) => confirmEvmTransaction(client, txId as Hex, details, isOfAnother),
   }
 }
 

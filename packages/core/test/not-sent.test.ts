@@ -116,3 +116,14 @@ await test('Bitcoin family: a refused broadcast stays unclear', async () => {
     assert.match(err.message, /refused the transaction/)
   }
 })
+
+await test('Bitcoin Cash, Dogecoin and Dash: a broadcast that only met rate limits did not go out', async () => {
+  const err = await utxoSend('bch', 1_000_000, () => new Response('limits reached', { status: 429 }))
+  assert.ok(err instanceof NotSentError, err.message)
+  assert.match(err.message, /responded 429: too many requests/)
+})
+
+await test('Bitcoin Cash, Dogecoin and Dash: a broadcast that a failing server took stays unclear', async () => {
+  const err = await utxoSend('bch', 1_000_000, () => new Response('bad gateway', { status: 502 }))
+  assert.equal(err instanceof NotSentError, false)
+})

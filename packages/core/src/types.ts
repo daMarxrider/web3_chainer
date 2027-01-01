@@ -207,11 +207,12 @@ export interface ChainAdapter {
    */
   sendCost(address: string): Promise<bigint>
   /**
-   * Resolves true once confirmed, false if the transaction reverted. Throws a NeverLandedError when it is certain
+   * Resolves true once confirmed, false if the transaction reverted for good. Throws a NeverLandedError when it is certain
    * that it cannot land any more, and a ReplacedError when one that does the same took its place. Any other
    * error leaves open what becomes of it. `details` is what `send` kept; absent for older journal entries.
+   * `isOfAnother` tells whether a transaction is the payment of another transfer: that one never counts as a replacement.
    */
-  waitForConfirmation(txId: string, details?: SentDetails): Promise<boolean>
+  waitForConfirmation(txId: string, details?: SentDetails, isOfAnother?: (txId: string) => Promise<boolean>): Promise<boolean>
 }
 
 /** Minimal key/value persistence so core runs in Node and in a webview. */
