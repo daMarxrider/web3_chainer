@@ -1,0 +1,146 @@
+import { BaseError, isAddressEqual, parseTransaction, TransactionNotFoundError, TransactionReceiptNotFoundError, type Address, type Hex, type PublicClient, type TransactionReceipt } from 'viem'
+import { NeverLandedError, ReplacedError } from '../errors.ts'
+import type { EvmTxAction, SentDetails } from '../types.ts'
+
+/** How long one wait goes on, in milliseconds. A later resume waits again. */
+const MAX_WAIT = 180_000
+
+/** A transaction as far as it matters here: whose turn (nonce) it used, and what it does. */
+interface Move {
+  from: Address
+  nonce: number
+  to: Address | null
+  data: Hex
+  value: bigint
+}
+interface MinedMove extends Move {
+  hash: Hex
+  blockNumber: bigint
+}
+
+/** What the journal keeps of a transaction, so that another one with its nonce is recognised later. */
+export function evmSentDetails(action: EvmTxAction, from: Address, signed: Hex): SentDetails {
+  return { from, nonce: parseTransaction(signed).nonce ?? 0, to: action.to, data: action.data, value: action.value.toString() }
+}
+
+function moveFrom(details: SentDetails | undefined): Move | undefined {
+  if (typeof details?.nonce !== 'number') return undefined
+  return { from: details.from as Address, nonce: details.nonce, to: details.to as Address, data: details.data as Hex, value: BigInt(details.value) }
+}
+
+const sameMove = (a: Move, b: Move) => a.to !== null && b.to !== null && isAddressEqual(a.to, b.to) && a.data.toLowerCase() === b.data.toLowerCase() && a.value === b.value
+
+async function receiptOf(client: PublicClient, hash: Hex): Promise<TransactionReceipt | undefined> {
+  try {
+    return await client.getTransactionReceipt({ hash })
+  } catch (err) {
+    if (err instanceof TransactionReceiptNotFoundError) return undefined
+    throw err
+  }
+}
+
+/** Reads the transaction itself from the node, for journal entries of versions that kept no details. */
+async function askForMove(client: PublicClient, hash: Hex): Promise<Move | undefined> {
+  try {
+    const { from, nonce, to, input, value } = await client.getTransaction({ hash })
+    return { from, nonce, to, data: input, value }
+  } catch (err) {
+    if (err instanceof TransactionNotFoundError) return undefined
+    throw err
+  }
+}
+
+/** The transaction in a block that used this nonce of the wallet. */
+async function minedIn(client: PublicClient, blockNumber: bigint, { from, nonce }: Move): Promise<MinedMove | undefined> {
+  const { transactions } = await client.getBlock({ blockNumber, includeTransactions: true })
+  const found = transactions.find((t) => t.nonce === nonce && isAddressEqual(t.from, from))
+  return found && { from, nonce, to: found.to, data: found.input, value: found.value, hash: found.hash, blockNumber }
+}
+
+/**
+ * The mined transaction that used the nonce, or undefined while the nonce is free. Looks for the block in
+ * which the wallet's transaction count passed it, from the newest block back in growing steps, as most
+ * nodes only know the state of recent blocks. Throws when it was used but that block cannot be found.
+ */
+async function whoUsedNonce(client: PublicClient, move: Move): Promise<MinedMove | undefined> {
+  const { from, nonce } = move
+  if ((await client.getTransactionCount({ address: from, blockTag: 'latest' })) <= nonce) return undefined
+  const usedBy = async (blockNumber: bigint) => (await client.getTransactionCount({ address: from, blockNumber })) > nonce
+
+  let used = await client.getBlockNumber({ cacheTime: 0 })
+  // The node asked for the newest block may be behind the one that gave the count.
+  if (!(await usedBy(used))) return undefined
+  let free = -1n
+  for (let step = 1n; used - step >= 0n; step *= 2n) {
+    const earlier = used - step
+    if (!(await usedBy(earlier))) {
+      free = earlier
+      break
+    }
+    used = earlier
+  }
+  while (used - free > 1n) {
+    const middle = (used + free) / 2n
+    if (await usedBy(middle)) used = middle
+    else free = middle
+  }
+  const found = await minedIn(client, used, move)
+  if (!found) throw new Error(`the wallet's transaction number ${String(nonce)} was used by something that is not in block ${String(used)}`)
+  return found
+}
+
+/** Whether the block of the other transaction can no longer be undone. Throws when the transaction is not in it after all. */
+async function isFinal(client: PublicClient, other: MinedMove): Promise<boolean> {
+  const { number } = await client.getBlock({ blockTag: 'finalized' })
+  if (number < other.blockNumber) return false
+  if ((await minedIn(client, other.blockNumber, other))?.hash === other.hash) return true
+  throw new Error(`transaction ${other.hash} is no longer in its block`)
+}
+
+/** What one wait has found out so far; finding the other transaction takes many requests. */
+interface Found {
+  move?: Move
+  other?: MinedMove
+}
+
+/** What is known about a sent transaction right now: its outcome, or why it has none yet. */
+async function check(client: PublicClient, hash: Hex, found: Found): Promise<boolean | string> {
+  const receipt = await receiptOf(client, hash)
+  if (receipt) return receipt.status === 'success'
+  found.move ??= await askForMove(client, hash)
+  const { move } = found
+  if (!move) return 'the node does not know the transaction'
+  const other = found.other ?? (await whoUsedNonce(client, move))
+  if (!other || other.hash === hash) return 'it is in no block yet'
+  if (sameMove(move, other)) throw new ReplacedError(other.hash)
+  found.other = other
+  // Until then a reorganisation could still bring the first transaction back, and it would be paid twice.
+  if (!(await isFinal(client, other))) return `another transaction of the wallet (${other.hash}) took its place, but that is not final yet`
+  // Asked again, now that its place is known to be taken for good.
+  if (await receiptOf(client, hash)) return 'the node gives contradicting answers'
+  throw new NeverLandedError(`The transaction ${hash} was replaced: another one of the wallet (${other.hash}) took its place and does something else. Nothing of this transfer was sent`)
+}
+
+/**
+ * Waits for a sent transaction: true when it succeeded, false when it reverted. Throws a ReplacedError when
+ * one that does the same took its place, and a NeverLandedError when one that does something else did and
+ * that is final. Any other error leaves open what becomes of it.
+ */
+export async function confirmEvmTransaction(client: PublicClient, hash: Hex, details?: SentDetails): Promise<boolean> {
+  const end = Date.now() + MAX_WAIT
+  const found: Found = { move: moveFrom(details) }
+  let why: string
+  do {
+    try {
+      const outcome = await check(client, hash, found)
+      if (typeof outcome === 'boolean') return outcome
+      why = outcome
+    } catch (err) {
+      if (err instanceof ReplacedError || err instanceof NeverLandedError) throw err
+      found.other = undefined
+      why = err instanceof BaseError ? err.shortMessage : (err as Error).message
+    }
+    await new Promise((r) => setTimeout(r, client.pollingInterval))
+  } while (Date.now() < end)
+  throw new Error(`Transaction ${hash} was sent, but is not confirmed: ${why}. Resume later to go on waiting; it is not sent again.`)
+}

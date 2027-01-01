@@ -181,6 +181,9 @@ export interface Signer {
   seed?: Uint8Array
 }
 
+/** What an adapter needs later to tell whether a transaction it sent can still land. Kept in the journal. */
+export type SentDetails = Record<string, string | number>
+
 export interface ChainAdapter {
   chain: Chain
   validateAddress(address: string): boolean
@@ -188,15 +191,22 @@ export interface ChainAdapter {
   getBalances(address: string, tokens: Token[]): Promise<bigint[]>
   /** Anything needed before the main transaction (token approvals). */
   prepare(action: Action, signer: Signer, onEvent: (message: string) => void): Promise<void>
-  /** Signs and broadcasts; returns the transaction id. Throws a NotSentError only when it is certain that nothing went out. */
-  send(action: Action, signer: Signer): Promise<string>
+  /**
+   * Signs and broadcasts; returns the transaction id. Throws a NotSentError only when it is certain that nothing
+   * went out. Calls `keep` before broadcasting with what `waitForConfirmation` should be given later.
+   */
+  send(action: Action, signer: Signer, keep?: (details: SentDetails) => void): Promise<string>
   /**
    * What one bridge or swap transaction from `address` costs at the current fee, in smallest units of the
    * chain's own coin, estimated on the high side. Throws when the fee cannot be read.
    */
   sendCost(address: string): Promise<bigint>
-  /** Resolves true once confirmed, false if the transaction reverted. */
-  waitForConfirmation(txId: string): Promise<boolean>
+  /**
+   * Resolves true once confirmed, false if the transaction reverted. Throws a NeverLandedError when it is certain
+   * that it cannot land any more, and a ReplacedError when one that does the same took its place. Any other
+   * error leaves open what becomes of it. `details` is what `send` kept; absent for older journal entries.
+   */
+  waitForConfirmation(txId: string, details?: SentDetails): Promise<boolean>
 }
 
 /** Minimal key/value persistence so core runs in Node and in a webview. */
