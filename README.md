@@ -188,7 +188,7 @@ chainer sweep arbitrum base --tokens USDC,DAI      # only some tokens, by symbol
 chainer sweep arbitrum base --target USDC          # receive everything as one token
 ```
 
-Each token held on the source chain becomes its own transfer, biggest value first, and the chain's own coin goes last with enough held back to pay the gas of the others. Tokens with no matching token on the destination, no route, or fees higher than their value are skipped and listed with the reason. You confirm once (and the location form appears if a route needs it); a failure in one token does not stop the rest.
+Each token held on the source chain becomes its own transfer, biggest value first, and the chain's own coin goes last with enough held back to pay the gas of the others. Without `--target`, only a destination token that is on the curated token list or passed LI.FI's screening is picked; for any other, name it yourself. Tokens with no matching token on the destination, no route, or fees higher than their value are skipped and listed with the reason. You confirm once (and the location form appears if a route needs it); a failure in one token does not stop the rest.
 
 ### 6. Check on runs, or continue one
 

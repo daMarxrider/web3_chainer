@@ -111,6 +111,20 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     assert.deepEqual(await page.evaluate('[...document.querySelectorAll("dialog[open] .hint")].map((p) => p.textContent)'), [warning, '1 token is skipped (see the plan).'])
   })
 
+  test('a target picked by hand that nobody has checked is named with its address in the plan and the confirmation', async (t) => {
+    const tokens = Object.values(TOKENS).map((x) => (x === TOKENS.usdcBas ? { ...x, status: 'unverified' as const } : x))
+    const page = await screen(t, 'Bridge wallet', sweepWorld({ tokens, routes: [{ from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999 }] }))
+    await planned(page)
+    assert.match((await page.text('#sheet .results ul')) ?? '', /USDC: USDC on Base could not be checked: .*; name the token to receive to use it/)
+    await page.fill('#sw-target', 'USDC')
+    await page.click('button', 'Plan the sweep')
+    const note = `USDC on Base (${TOKENS.usdcBas.address}) is neither on the token list nor checked by LI.FI. Make sure it is the token you mean.`
+    await page.waitFor(`document.querySelector("#sheet .results .notice")?.textContent.includes(${JSON.stringify(note)})`)
+    await page.click('#sheet .results button', 'Review and send')
+    await page.waitFor('document.querySelector("dialog[open]")')
+    assert.equal(await page.evaluate('document.querySelector("dialog[open] .hint").textContent'), note)
+  })
+
   test('a plan where nothing can go says so', async (t) => {
     const page = await screen(t, 'Bridge wallet', sweepWorld({ routes: [] }))
     await planned(page)

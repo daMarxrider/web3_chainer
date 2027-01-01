@@ -2,6 +2,8 @@ import { isFreezable, isNative, popularTokens, searchTokens, type Chain, type Ra
 import { amount, h, replace } from './dom.ts'
 import { engine } from './engine.ts'
 
+export { trustNote } from '@chainer/core'
+
 export interface Held {
   token: Token
   balance: bigint
@@ -14,18 +16,6 @@ const TRUST_TAG: Partial<Record<RatedToken['trust'], [string, string]>> = {
 }
 
 const FREEZE_TAG = 'Its issuer can freeze or blacklist addresses holding it, which would lock the funds there.'
-
-/**
- * What to tell the user about a token that is not on the list; nothing for listed tokens. Where the
- * list does not cover the chain (or could not be loaded), a token that passed LI.FI's screening is not
- * warned about: the list cannot say anything there, and a warning on every token would be ignored.
- */
-export function trustNote(rated: RatedToken, chain: Chain, listCovers: boolean): string | undefined {
-  if (rated.trust === 'listed') return undefined
-  if (rated.trust === 'screened' && !listCovers) return undefined
-  const where = `${rated.token.symbol} on ${chain.name} (${rated.token.address})`
-  return rated.trust === 'screened' ? `${where} is not on the Uniswap token list. Make sure it is the token you mean.` : `${where} is neither on the token list nor checked by LI.FI. Make sure it is the token you mean.`
-}
 
 /**
  * Opens a field's list once its tokens are ready, unless the field has lost the focus meanwhile:

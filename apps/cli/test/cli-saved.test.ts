@@ -226,6 +226,21 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     assert.equal(lastError((await chainer(await home(t), world, ['sweep', 'arb', 'bas', '--target', 'FREE'])).err), 'Error: FREE on Base is flagged by LI.FI\'s token screening as a likely scam')
   })
 
+  /** Base's USDC is neither on a token list nor checked by LI.FI. */
+  const uncheckedUsdc = () => sweepWorld({ tokens: Object.values(TOKENS).map((t) => (t === TOKENS.usdcBas ? { ...t, status: 'unverified' as const } : t)) })
+
+  test('a sweep does not pick a destination token nobody has checked, and says to name one', async (t) => {
+    const r = await chainer(await home(t), uncheckedUsdc(), ['sweep', 'arb', 'bas', '--yes'])
+    assert.match(r.out, /^Skipped:\n {2}USDC: USDC on Base could not be checked: .*; name the token to receive to use it$/m)
+    assert.equal(r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).length, 1)
+  })
+
+  test('a destination token named by hand is used, with its address and a note when nobody has checked it', async (t) => {
+    const r = await chainer(await home(t), uncheckedUsdc(), ['sweep', 'arb', 'bas', '--tokens', 'USDC', '--target', 'USDC', '--dry-run'])
+    assert.match(r.out, /^USDC\s+1000 USDC\s+999 USDC\s/m)
+    assert.ok(r.out.includes(`Warning:   USDC on Base (${TOKENS.usdcBas.address}) is neither on the token list nor checked by LI.FI. Make sure it is the token you mean.`), r.out)
+  })
+
   test('a sweep plan as JSON lists items and skipped tokens', async (t) => {
     // Nothing but the JSON on stdout, so it can be piped into another program.
     const plan = JSON.parse((await chainer(await home(t), sweepWorld(), ['sweep', 'arb', 'bas', '--json'])).out)

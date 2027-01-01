@@ -73,6 +73,18 @@ await test('a saved sweep moves the tokens it was saved for, by address', async 
   assert.deepEqual([old.plan.items.length, old.plan.skipped.length], [0, 2])
 })
 
+await test('a sweep picks only a destination token that was checked; one chosen by hand stays allowed', async () => {
+  const world = standardWorld()
+  world.tokens = world.tokens.map((t) => (t.address === TOKENS.usdcBas.address ? { ...t, status: 'unverified' as const } : t))
+  await freshApp(world)
+  const saved = { kind: 'sweep' as const, name: 'tidy', createdAt: '2026-01-01', wallet: 'main', fromChain: 'arb', toChain: 'bas', tokens: ['USDC'], tokenAddresses: [TOKENS.usdcArb.address] }
+  const open = await engine.prepareSavedSweep(saved)
+  assert.deepEqual(open.plan.items, [])
+  assert.match(must(open.plan.skipped[0]).reason, /^USDC on Base could not be checked: .*name the token to receive to use it$/)
+  const named = await engine.prepareSavedSweep({ ...saved, target: 'USDC', targetAddress: TOKENS.usdcBas.address })
+  assert.deepEqual(named.plan.items.map((i) => i.to.address), [TOKENS.usdcBas.address])
+})
+
 await test('a saved route sends the token it was saved for, and an old one that is unclear sends nothing', async () => {
   await freshApp(twoUsdc())
   const prep = await engine.prepareSaved(rent({ fromAddress: OTHER.address, toAddress: TOKENS.usdcBas.address }))

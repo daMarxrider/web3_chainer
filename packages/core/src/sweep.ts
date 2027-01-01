@@ -1,6 +1,7 @@
 import { routeNetUsd, type Route } from './pipeline.ts'
+import { freezeNote, TRUST_RANK, trustNote, type TokenIndex } from './tokenlist.ts'
 import { isNative } from './tokens.ts'
-import type { Token } from './types.ts'
+import type { Chain, Token } from './types.ts'
 
 /** A token the wallet holds on the source chain. */
 export interface Holding {
@@ -26,8 +27,8 @@ export interface SweepPlan {
 
 export interface SweepInput {
   holdings: Holding[]
-  /** The token to receive for a held token, or undefined when the destination has none. */
-  target(token: Token): Token | undefined
+  /** The token to receive for a held token, why it is skipped instead, or undefined when the destination has none. See sweepTarget. */
+  target(token: Token): Token | { skip: string } | undefined
   /**
    * Whether a token is the chain's gas coin. Defaults to the native coin; chains whose gas token also
    * exists as a token (USDC on Arc) must say so, or a sweep would send the gas away with everything else.
@@ -59,6 +60,32 @@ export function pickHoldings(holdings: Holding[], wanted?: string[]): { holdings
   }
 }
 
+/**
+ * Where each held token lands: the token the user chose, or else the one with the same symbol on the
+ * destination. Without a choice only a token that is listed or passed LI.FI's screening is used, the
+ * best-trusted first; one that nobody checked is the user's to name. `tokens` are the destination's.
+ */
+export function sweepTarget(tokens: Token[], chain: Chain, index: TokenIndex, chosen?: Token): SweepInput['target'] {
+  if (chosen?.screening === 'flagged') throw new Error(`${chosen.symbol} on ${chain.name} is flagged by LI.FI's token screening as a likely scam`)
+  if (chosen) return () => chosen
+  const rated = tokens
+    .map((token) => ({ token, trust: index.trust(token, chain) }))
+    .filter((r) => r.trust !== 'flagged')
+    .sort((a, b) => TRUST_RANK[a.trust] - TRUST_RANK[b.trust])
+  return (held) => {
+    const best = rated.find(({ token }) => (isNative(held) ? isNative(token) : sameText(token.symbol, held.symbol)))
+    if (best?.trust !== 'unknown') return best?.token
+    const why = index.list ? 'it is neither on the token list nor checked by LI.FI' : 'no token list is available and LI.FI has not checked it'
+    return { skip: `${best.token.symbol} on ${chain.name} could not be checked: ${why}; name the token to receive to use it` }
+  }
+}
+
+/** What to tell the user about the tokens a plan receives, each once: unlisted ones, and those an issuer can freeze. */
+export function sweepNotes(plan: SweepPlan, chain: Chain, index: TokenIndex): string[] {
+  const notes = plan.items.flatMap(({ to }) => [trustNote({ token: to, trust: index.trust(to, chain) }, chain, index.covers(chain)), freezeNote(to, chain)])
+  return [...new Set(notes.filter((n): n is string => !!n))]
+}
+
 /** A route search that failed is reported with its reason, never mistaken for "no route". */
 type Search = { route?: Route; failed?: string }
 const search = (find: SweepInput['findRoute'], from: Token, to: Token, amount: bigint): Promise<Search> =>
@@ -71,6 +98,7 @@ const valueUsd = (token: Token, amount: bigint) => (token.priceUsd === undefined
 const firstLegCost = (route: Route) => route.legs[0]!.costUsd
 /** Gas can rise between quote and send, so the amount held back is three times the quoted cost. */
 const GAS_MARGIN = 3
+const NO_MATCH = 'no matching token on the destination'
 
 /**
  * Plans a whole-wallet transfer: every held token becomes its own transfer. Tokens with no
@@ -97,8 +125,8 @@ export async function planSweep(input: SweepInput): Promise<SweepPlan> {
 
   for (const h of tokens) {
     const to = input.target(h.token)
-    if (!to) {
-      skipped.push({ token: h.token, reason: 'no matching token on the destination' })
+    if (!to || 'skip' in to) {
+      skipped.push({ token: h.token, reason: to?.skip ?? NO_MATCH })
       continue
     }
     const { route, failed } = await search(input.findRoute, h.token, to, h.balance)
@@ -114,7 +142,7 @@ export async function planSweep(input: SweepInput): Promise<SweepPlan> {
   if (native) {
     const to = input.target(native.token)
     const price = native.token.priceUsd
-    if (!to) skipped.push({ token: native.token, reason: 'no matching token on the destination' })
+    if (!to || 'skip' in to) skipped.push({ token: native.token, reason: to?.skip ?? NO_MATCH })
     else if (!price) skipped.push({ token: native.token, reason: 'its price is unknown, so the gas to hold back cannot be worked out' })
     else {
       const toNative = (usd: number) => BigInt(Math.ceil((usd / price) * 10 ** native.token.decimals))

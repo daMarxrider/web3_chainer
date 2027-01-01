@@ -106,7 +106,8 @@ export class TokenIndex {
   }
 }
 
-const RANK: Record<TokenTrust, number> = { listed: 0, screened: 1, unknown: 2, flagged: 3 }
+/** Most trusted first. */
+export const TRUST_RANK: Record<TokenTrust, number> = { listed: 0, screened: 1, unknown: 2, flagged: 3 }
 
 /** Symbols that track a fiat currency, for grouping. */
 export const STABLECOINS = new Set(['USDC', 'USDT', 'USDT0', 'DAI', 'USDS', 'USDE', 'PYUSD', 'FDUSD', 'RLUSD', 'GHO', 'FRAX', 'LUSD', 'CRVUSD', 'USDC.E', 'USDBC', 'EURC', 'EURE'])
@@ -152,7 +153,7 @@ export function popularTokens(tokens: Token[], chain: Chain, index: TokenIndex):
   }
   for (const t of tokens) if (isNative(t)) add(t)
   for (const symbol of POPULAR) {
-    const matches = tokens.filter((t) => t.symbol.toUpperCase() === symbol).sort((a, b) => RANK[index.trust(a, chain)] - RANK[index.trust(b, chain)])
+    const matches = tokens.filter((t) => t.symbol.toUpperCase() === symbol).sort((a, b) => TRUST_RANK[index.trust(a, chain)] - TRUST_RANK[index.trust(b, chain)])
     if (matches[0]) add(matches[0])
   }
   return out
@@ -172,10 +173,22 @@ export function searchTokens(tokens: Token[], query: string, chain: Chain, index
     const symbol = token.symbol.toLowerCase()
     const match = symbol === q || token.address.toLowerCase() === q ? 0 : symbol.startsWith(q) ? 1 : symbol.includes(q) ? 2 : (index.name(token, chain) ?? token.name ?? '').toLowerCase().includes(q) ? 3 : -1
     if (match < 0) continue
-    scored.push({ rated: { token, trust }, score: RANK[trust] * 10 + match })
+    scored.push({ rated: { token, trust }, score: TRUST_RANK[trust] * 10 + match })
   }
   return scored
     .sort((a, b) => a.score - b.score || popularity(a.rated.token) - popularity(b.rated.token) || a.rated.token.symbol.localeCompare(b.rated.token.symbol))
     .slice(0, limit)
     .map((s) => s.rated)
+}
+
+/**
+ * What to tell the user about a token that is not on the list; nothing for listed tokens. Where the
+ * list does not cover the chain (or could not be loaded), a token that passed LI.FI's screening is not
+ * warned about: the list cannot say anything there, and a warning on every token would be ignored.
+ */
+export function trustNote(rated: RatedToken, chain: Chain, listCovers: boolean): string | undefined {
+  if (rated.trust === 'listed') return undefined
+  if (rated.trust === 'screened' && !listCovers) return undefined
+  const where = `${rated.token.symbol} on ${chain.name} (${rated.token.address})`
+  return rated.trust === 'screened' ? `${where} is not on the Uniswap token list. Make sure it is the token you mean.` : `${where} is neither on the token list nor checked by LI.FI. Make sure it is the token you mean.`
 }

@@ -62,6 +62,8 @@ import {
   stopOvers,
   type StopOver,
   planSweep,
+  sweepNotes,
+  sweepTarget,
   sdkStatus,
   cctpProvider,
   raydiumProvider,
@@ -226,8 +228,8 @@ const runStore: Store = opts.testnet
 
 /** Text for the user. With --json it goes to stderr, so stdout carries nothing but the JSON. */
 const out = (line = '') => (opts.json ? console.error(line) : console.log(line))
-/** Prints each distinct warning about receiving a token its issuer can freeze. */
-const warnFreezable = (notes: (string | undefined)[]) => {
+/** Prints each distinct warning about the tokens received. */
+const warnReceived = (notes: (string | undefined)[]) => {
   for (const n of new Set(notes)) if (n) out(`Warning:   ${n}`)
 }
 const printJson = (value: unknown) => console.log(JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v), 2))
@@ -719,7 +721,7 @@ async function sendCommand(args: string[]): Promise<void> {
     out(`Route:     ${routeVia(routes[0]!)}`)
     out(`Recipient: ${request.toAddress}`)
   }
-  warnFreezable([freezeNote(request.to, plan.toChain)])
+  warnReceived([freezeNote(request.to, plan.toChain)])
   const stops = await stopOverTopUps(routes[0]!, balance!, request.amount)
   printStopOvers(stops)
   const topUp = await gasTopUpRoute(plan, balance! - stops.reduce((s, t) => s + t.route.legs[0]!.request.amount, 0n))
@@ -755,12 +757,8 @@ async function sweepCommand(args: string[]): Promise<void> {
   const { holdings, skipped } = pickHoldings(sourceTokens.map((token, i) => ({ token, balance: balances[i]! })), wanted)
 
   // Where each token lands: one chosen token, or the same token on the destination.
-  const order = { listed: 0, screened: 1, unknown: 2, flagged: 3 } as const
-  // Same symbol on the destination: the best-trusted one, so a look-alike with the same symbol is never picked.
-  const destTokens = (await lifiTokens(fetchFn, toChain)).filter((d) => d.screening !== 'flagged').sort((a, b) => order[index.trust(a, toChain)] - order[index.trust(b, toChain)])
   const chosen = opts.target ? await lifiToken(fetchFn, toChain, opts.target) : undefined
-  if (chosen?.screening === 'flagged') throw new Error(`${chosen.symbol} on ${toChain.name} is flagged by LI.FI's token screening as a likely scam`)
-  const target = (t: Token): Token | undefined => chosen ?? destTokens.find((d) => (isNative(t) ? isNative(d) : d.symbol.toLowerCase() === t.symbol.toLowerCase()))
+  const target = sweepTarget(await lifiTokens(fetchFn, toChain), toChain, index, chosen)
 
   const { providers } = await runDeps()
   const chains = await allChains()
@@ -804,7 +802,7 @@ async function sweepCommand(args: string[]): Promise<void> {
   }
   out()
   out(`Recipient: ${toAddress} on ${toChain.name}`)
-  warnFreezable(plan.items.map((i) => freezeNote(i.to, toChain)))
+  warnReceived(sweepNotes(plan, toChain, index))
   if (opts['dry-run']) return out('Dry run: nothing was signed or sent.')
   if (!opts.yes && !(await confirm(`Send ${plan.items.length} transfer(s) one after the other?`))) return out('Cancelled.')
   const accepted = await geoAcceptance({ legs: plan.items.flatMap((i) => i.route.legs) })
@@ -1173,7 +1171,7 @@ async function pipelineCommand(sub: string | undefined, file: string | undefined
     out(`Plan with ${legs.length} leg${legs.length === 1 ? '' : 's'}, wallet ${account.name}${opts.testnet ? ', on test networks' : ''}:`)
     record.legs.forEach((leg, i) => out(`  ${i + 1}. ${legText(leg)}`))
   }
-  warnFreezable(freezeNotes)
+  warnReceived(freezeNotes)
   // Gas for the chains the plan stops on: needs a fixed first amount to size the extra against.
   let stops: StopTopUp[] = []
   const firstLeg = record.legs[0]!

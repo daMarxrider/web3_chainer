@@ -41,6 +41,7 @@ import {
   isWanted,
   pickHoldings,
   planSweep,
+  sweepTarget,
   removeAddress,
   removeRoute,
   removeSchedule,
@@ -565,12 +566,8 @@ class Engine {
     const sourceTokens = (await this.tokens(fromChain)).filter((t) => t.screening !== 'flagged' && isWanted(t, wanted))
     const balances = await this.adapterFor(fromChain).getBalances(this.ownAddress(fromChain), sourceTokens)
     const { holdings, skipped } = pickHoldings(sourceTokens.map((token, i) => ({ token, balance: balances[i]! })), wanted)
-    const order = { listed: 0, screened: 1, unknown: 2, flagged: 3 } as const
-    // Same symbol on the destination: the best-trusted one, so a look-alike with the same symbol is never picked.
-    const destTokens = (await this.tokens(toChain)).filter((d) => d.screening !== 'flagged').sort((a, b) => order[index.trust(a, toChain)] - order[index.trust(b, toChain)])
     const chosen = targetSymbol ? await lifiToken(withTimeout, toChain, targetSymbol) : undefined
-    if (chosen?.screening === 'flagged') throw new Error(`${chosen.symbol} on ${toChain.name} is flagged by LI.FI’s token screening as a likely scam`)
-    const target = (t: Token): Token | undefined => chosen ?? destTokens.find((d) => (isNative(t) ? isNative(d) : d.symbol.toLowerCase() === t.symbol.toLowerCase()))
+    const target = sweepTarget(await this.tokens(toChain), toChain, index, chosen)
     const plan = await planSweep({
       holdings,
       target,

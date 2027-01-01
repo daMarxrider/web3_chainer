@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { planSweep, type Quote, type Route, type Token } from '../src/index.ts'
+import { planSweep, sweepNotes, sweepTarget, TokenIndex, type Chain, type Quote, type Route, type Token } from '../src/index.ts'
 
 const tok = (symbol: string, chainKey: string, price: number, decimals = 6, address = symbol): Token => ({ chainKey, address, symbol, decimals, priceUsd: price })
 const ETH = tok('ETH', 'arb', 2000, 18, '0x0000000000000000000000000000000000000000')
@@ -212,4 +212,64 @@ test('the chain’s coin whose second search fails is skipped with the search’
   }
   const plan = await planSweep({ holdings: [{ token: ETH, balance: eth(1) }], target: dest, findRoute: failsSecond })
   assert.deepEqual(plan.skipped.map((s) => s.reason), ['the route search failed: timeout'])
+})
+
+// ---- where a token lands ----
+
+const BASE: Chain = { family: 'evm', key: 'bas', id: 8453, name: 'Base', nativeSymbol: 'ETH', rpcUrls: [], testnet: false }
+const on = (symbol: string, digit: string, screening?: Token['screening']): Token => ({ chainKey: 'bas', address: `0x${digit.repeat(40)}`, symbol, decimals: 6, screening })
+const coin = on('ETH', '0')
+const noList = new TokenIndex(undefined)
+const listing = (...tokens: Token[]) => new TokenIndex({ name: 't', fetchedAt: '2026-11-26T00:00:00.000Z', tokens: tokens.map((t) => ({ chainId: BASE.id, address: t.address, symbol: t.symbol, name: t.symbol })) })
+
+test('a listed destination token comes before a screened one, whatever the order', () => {
+  const [screened, listed] = [on('USDC', '1', 'verified'), on('usdc', '2', 'unverified')]
+  assert.equal(sweepTarget([screened, listed], BASE, listing(listed))(USDC), listed)
+})
+
+test('without a token list a screened destination token is used, before one nobody checked', () => {
+  const [unknown, screened] = [on('USDC', '1', 'unverified'), on('USDC', '2', 'verified')]
+  assert.equal(sweepTarget([unknown, screened], BASE, noList)(USDC), screened)
+})
+
+test('a destination token nobody checked is not used, and the reason says why', () => {
+  for (const screening of ['unverified', undefined] as const) {
+    assert.deepEqual(sweepTarget([on('USDC', '1', screening)], BASE, noList)(USDC), { skip: 'USDC on Base could not be checked: no token list is available and LI.FI has not checked it; name the token to receive to use it' })
+    assert.deepEqual(sweepTarget([on('USDC', '1', screening)], BASE, listing(on('DAI', '3')))(USDC), { skip: 'USDC on Base could not be checked: it is neither on the token list nor checked by LI.FI; name the token to receive to use it' })
+  }
+})
+
+test('a flagged or absent destination token is no match', () => {
+  assert.equal(sweepTarget([on('USDC', '1', 'flagged')], BASE, noList)(USDC), undefined)
+  assert.equal(sweepTarget([coin], BASE, noList)(USDC), undefined)
+})
+
+test('the coin goes to the coin, never to a token with its symbol', () => {
+  assert.equal(sweepTarget([on('ETH', '1', 'verified'), coin], BASE, noList)(ETH), coin)
+})
+
+test('on a test network every token that is not flagged can be picked', () => {
+  const usdc = on('USDC', '1')
+  assert.equal(sweepTarget([usdc], { ...BASE, testnet: true }, noList)(USDC), usdc)
+})
+
+test('a chosen destination token takes everything, also unchecked, but never flagged', () => {
+  const chosen = on('USDC', '1', 'unverified')
+  const target = sweepTarget([], BASE, noList, chosen)
+  assert.deepEqual([target(USDC), target(ETH)], [chosen, chosen])
+  assert.throws(() => sweepTarget([], BASE, noList, on('USDC', '1', 'flagged')), /USDC on Base is flagged by LI\.FI's token screening as a likely scam/)
+})
+
+test('a skipped destination is reported with its reason, for tokens and for the coin', async () => {
+  const plan = await planSweep({ holdings: [{ token: ETH, balance: eth(1) }, { token: USDC, balance: 1_000_000n }], target: () => ({ skip: 'why' }), findRoute: () => Promise.reject(new Error('not asked')) })
+  assert.deepEqual([plan.items, plan.skipped.map((s) => `${s.token.symbol}: ${s.reason}`)], [[], ['USDC: why', 'ETH: why']])
+})
+
+test('a plan notes each received token once: its address when nobody checked it, and that it can be frozen', () => {
+  const to = on('USDC', '1', 'unverified')
+  const item = { from: USDC, to, amount: 1n, route: route(USDC, to, 1n, 0) }
+  const notes = sweepNotes({ items: [item, { ...item, from: DAI }], skipped: [] }, BASE, noList)
+  assert.equal(notes.length, 2)
+  assert.ok(notes[0]!.startsWith(`USDC on Base (${to.address}) is neither on the token list nor checked by LI.FI.`))
+  assert.match(notes[1]!, /can freeze/)
 })
