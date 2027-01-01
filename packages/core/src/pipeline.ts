@@ -8,7 +8,7 @@ import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
 import { isGasCoin } from './tokens.ts'
 import { addressKey } from './tokenlist.ts'
-import { executeQuote, pickUpTransfer, whyStopped, type TransferRecord } from './transfer.ts'
+import { executeQuote, getTransfer, pickUpTransfer, whyStopped, type TransferRecord } from './transfer.ts'
 import type { BridgeProvider, ChainAdapter, Prefer, Quote, QuoteRequest, Signer, Store, Token } from './types.ts'
 
 // ---- multi-hop route search ---------------------------------------------
@@ -165,7 +165,15 @@ const save = (store: Store, record: PipelineRecord) => store.set(`${PREFIX}${rec
 export async function listPipelines(store: Store): Promise<PipelineRecord[]> {
   const keys = await store.keys(PREFIX)
   const records = await Promise.all(keys.map(async (k) => JSON.parse((await store.get(k))!) as PipelineRecord))
+  await Promise.all(records.flatMap((r) => r.legs).map((leg) => markEstimate(leg, store)))
   return records.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+}
+
+/** Runs of earlier versions do not say whether `received` is only what was expected; the leg's transfer does. */
+async function markEstimate(leg: PipelineLeg, store: Store): Promise<void> {
+  if (leg.state !== 'done' || leg.receivedIsEstimate !== undefined || !leg.transferId) return
+  const transfer = await getTransfer(store, leg.transferId)
+  if (transfer) leg.receivedIsEstimate = transfer.receivedAmount === undefined
 }
 
 const claimName = (record: PipelineRecord) => `run-${record.id}`
@@ -354,7 +362,7 @@ async function deliveredBy(previous: PipelineLeg, leg: PipelineLeg, balanceNow: 
     if (balance >= least) return min(received, balance)
     if (reads > ARRIVAL_READS) {
       const amountOf = (n: bigint) => `${formatUnits(n, leg.from.decimals)} ${leg.from.symbol}`
-      throw new Error(`The leg before delivered ${amountOf(received)}, but the wallet shows only ${amountOf(balance)} on ${leg.from.chainKey}. Nothing was sent. Resume once all of it shows, or start a new transfer from there.`)
+      throw new Error(`The leg before ${previous.receivedIsEstimate ? 'was expected to deliver' : 'delivered'} ${amountOf(received)}, but the wallet shows only ${amountOf(balance)} on ${leg.from.chainKey}. Nothing was sent. Resume once all of it shows, or start a new transfer from there.`)
     }
     if (reads === 1) deps.say('Waiting until the balance shows what arrived')
     await sleep(deps.pollMs ?? 10_000)

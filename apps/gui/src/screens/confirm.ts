@@ -1,7 +1,25 @@
 import { GEO_RESTRICTIONS, geoKeys, geoNotices, geoStatement, type Route } from '@chainer/core'
-import { h, showDialog } from '../dom.ts'
-import { engine } from '../engine.ts'
+import { amount, h, showDialog, usd } from '../dom.ts'
+import { engine, type GasPlan } from '../engine.ts'
 import { icon } from '../icons.ts'
+
+export const routeVia = (route: Route): string => route.legs.map((q) => `${q.provider}/${q.tool}`).join(' > ')
+/** Gas and fees of a route, as quoted. */
+export const routeCost = (route: Route): string => usd(route.legs.reduce((s, q) => s + q.costUsd, 0))
+
+/** The rows for the extra transfers that bring gas where there is none, the same on every confirmation. */
+export function gasRows(gas: GasPlan, chainName: (key: string) => string): [string, string][] {
+  const sent = (route: Route, why: string): string => {
+    const { from, amount: value } = route.legs[0]!.request
+    return `${amount(value, from)} ${from.symbol} into ${chainName(route.legs.at(-1)!.request.to.chainKey)}'s coin ${why}, via ${routeVia(route)}, gas and fees ${routeCost(route)}`
+  }
+  return [
+    ...gas.stops.map((t): [string, string] => ['Gas ahead', sent(t.route, 'first (the next leg needs it)')]),
+    ...(gas.topUp ? [['Gas top-up', sent(gas.topUp, 'after the transfer (the recipient has none there)')] as [string, string]] : []),
+  ]
+}
+/** Why the recipient gets no gas, when a top-up is wanted. */
+export const gasNotes = (gas: GasPlan): string[] => (gas.topUpNote && engine.settings.gasTopUp.mode !== 'off' ? [`No gas top-up: ${gas.topUpNote}.`] : [])
 
 export interface ConfirmOptions {
   title: string

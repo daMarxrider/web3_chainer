@@ -284,8 +284,8 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
       'Plan with 2 legs, wallet main:',
       '  1. 100 USDC arb -> USDC bas',
       '  2. all USDC bas -> ETH bas',
-      '  1. would receive 99.9 USDC (at worst 99.4005 USDC) via lifi/stargate, about 60 s',
-      '  2. would receive 0.0331 ETH (at worst 0.032934 ETH) via lifi/uniswap, about 60 s',
+      '  1. would receive 99.9 USDC (at worst 99.4005 USDC) via lifi/stargate, gas and fees $0.10, about 60 s',
+      '  2. would receive 0.0331 ETH (at worst 0.032934 ETH) via lifi/uniswap, gas and fees $0.10, about 60 s',
       'Dry run: nothing was signed or sent.',
     ])
   })

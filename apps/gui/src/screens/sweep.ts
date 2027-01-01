@@ -4,16 +4,18 @@ import { engine } from '../engine.ts'
 import { help } from '../help.ts'
 import { icon } from '../icons.ts'
 import { tokenPicker } from '../tokenpicker.ts'
-import { askText, confirmRun } from './confirm.ts'
+import { askText, confirmRun, gasRows, routeCost, routeVia } from './confirm.ts'
 import { showJobs } from './job.ts'
 
 const HELP_TARGET = 'Leave this empty and each token arrives as the same token on the other chain, as long as that one is on the token list or passed LI.FI’s screening. Pick a token and everything you tick is converted into that one token there.'
 const HELP_RECIPIENT = 'Leave this empty to receive at this wallet’s own address on the destination chain. Otherwise type an address, or a label from the Address book.'
 
-const via = (r: { legs: { provider: string; tool: string }[] }) => r.legs.map((q) => `${q.provider}/${q.tool}`).join(' > ')
-
 /** Shows a planned sweep and, once confirmed, runs one transfer per token. Used by this screen and by saved sweeps. */
-export async function reviewAndRunSweep(sheet: HTMLElement, plan: SweepPlan, toAddress: string, fromChain: Chain, toChain: Chain, back: () => void): Promise<void> {
+export async function reviewAndRunSweep(sheet: HTMLElement, planned: SweepPlan, toAddress: string, fromChain: Chain, toChain: Chain, back: () => void): Promise<void> {
+  // Gas for chains the routes stop on is worked out before the one confirmation.
+  const plan = await engine.planSweepGas(planned)
+  const chains = await engine.chains()
+  const name = (key: string) => chains.find((c) => c.key === key)?.name ?? key
   if (plan.items.length === 0) {
     replace(sheet, h('h1', { class: 'sheet-title' }, 'Bridge wallet'), h('p', { class: 'empty' }, 'Nothing to send.'), skippedList(plan), h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: back }, 'Back')))
     return
@@ -24,15 +26,19 @@ export async function reviewAndRunSweep(sheet: HTMLElement, plan: SweepPlan, toA
       ['From', fromChain.name],
       ['To', `${toChain.name}, ${toAddress}`],
       ['Transfers', `${plan.items.length}, one after the other`],
-      ...plan.items.map((i): [string, string] => [i.from.symbol, `${amount(i.amount, i.from)} to ${amount(i.route.legs.at(-1)!.toAmount, i.to)} ${i.to.symbol} via ${via(i.route)}`]),
+      ...plan.items.flatMap((i): [string, string][] => [
+        [i.from.symbol, `${amount(i.amount, i.from)} to ${amount(i.route.legs.at(-1)!.toAmount, i.to)} ${i.to.symbol} via ${routeVia(i.route)}`],
+        ['At worst', `${amount(i.route.legs.at(-1)!.toAmountMin, i.to)} ${i.to.symbol}`],
+        ['Gas and fees', routeCost(i.route)],
+        ...gasRows({ stops: i.gas ?? [] }, name),
+      ]),
     ],
-    routes: plan.items.map((i) => i.route),
+    routes: plan.items.flatMap((i) => [i.route, ...(i.gas ?? []).map((t) => t.route)]),
     confirmLabel: 'Send all',
-    notes: [...sweepNotes(plan, toChain, await engine.tokenIndex()), ...(plan.skipped.length ? [`${plan.skipped.length} token${plan.skipped.length === 1 ? ' is' : 's are'} skipped (see the plan).`] : [])],
+    notes: [...sweepNotes(plan, toChain, await engine.tokenIndex()), ...(planned.skipped.length ? [`${planned.skipped.length} token${planned.skipped.length === 1 ? ' is' : 's are'} skipped (see the plan).`] : []), ...plan.skipped.slice(planned.skipped.length).map((s) => `${s.token.symbol} is skipped: ${s.reason}.`)],
   })
   if (!accepted) return
-  const name = (key: string) => (key === fromChain.key ? fromChain.name : key === toChain.key ? toChain.name : key)
-  await showJobs(sheet, 'Bridge wallet in progress', name, plan.items.map((i) => ({ label: i.from.symbol, run: (onEvent) => engine.runAuto(i.route, accepted, onEvent) })), back)
+  await showJobs(sheet, 'Bridge wallet in progress', name, plan.items.map((i) => ({ label: i.from.symbol, run: (onEvent) => engine.runSweepItem(i, accepted, onEvent) })), back)
 }
 
 function skippedList(plan: SweepPlan): HTMLElement {
@@ -142,11 +148,11 @@ export async function sweepScreen(sheet: HTMLElement): Promise<void> {
         result,
         h('h2', {}, 'Plan'),
         p.items.length
-          ? h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('caption', { class: 'sr-only' }, 'Planned transfers'), h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Token'), h('th', { scope: 'col', class: 'num' }, 'Send'), h('th', { scope: 'col', class: 'num' }, 'Receive'), h('th', { scope: 'col' }, 'Via'), h('th', { scope: 'col', class: 'num' }, 'Net value'), h('th', { scope: 'col', class: 'num' }, 'Time'))), h('tbody', {}, p.items.map((i) => h('tr', {}, h('th', { scope: 'row' }, i.from.symbol), h('td', { class: 'num' }, amount(i.amount, i.from)), h('td', { class: 'num strong' }, `${amount(i.route.legs.at(-1)!.toAmount, i.to)} ${i.to.symbol}`), h('td', { class: 'via-cell' }, via(i.route)), h('td', { class: 'num' }, usd(routeNetUsd(i.route))), h('td', { class: 'num' }, duration(routeEta(i.route))))))))
+          ? h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('caption', { class: 'sr-only' }, 'Planned transfers'), h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Token'), h('th', { scope: 'col', class: 'num' }, 'Send'), h('th', { scope: 'col', class: 'num' }, 'Receive'), h('th', { scope: 'col' }, 'Via'), h('th', { scope: 'col', class: 'num' }, 'Net value'), h('th', { scope: 'col', class: 'num' }, 'Time'))), h('tbody', {}, p.items.map((i) => h('tr', {}, h('th', { scope: 'row' }, i.from.symbol), h('td', { class: 'num' }, amount(i.amount, i.from)), h('td', { class: 'num strong' }, `${amount(i.route.legs.at(-1)!.toAmount, i.to)} ${i.to.symbol}`), h('td', { class: 'via-cell' }, routeVia(i.route)), h('td', { class: 'num' }, usd(routeNetUsd(i.route))), h('td', { class: 'num' }, duration(routeEta(i.route))))))))
           : h('p', { class: 'empty' }, 'No token can be bridged.'),
         ...notes.map((n) => h('p', { class: 'notice' }, icon('warn'), ` ${n}`)),
         skippedList(p),
-        p.items.length ? h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: () => void saveSweep(chosen, picked?.token) }, 'Save as route'), h('button', { class: 'btn primary', type: 'button', onClick: () => void reviewAndRunSweep(sheet, p, toAddress, fc, tc, () => void sweepScreen(sheet)) }, 'Review and send')) : null,
+        p.items.length ? h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: () => void saveSweep(chosen, picked?.token) }, 'Save as route'), h('button', { class: 'btn primary', type: 'button', onClick: (e: Event) => void review(e.currentTarget as HTMLButtonElement, p, toAddress, fc, tc) }, 'Review and send')) : null,
       )
     } catch (e) {
       replace(result)
@@ -155,6 +161,18 @@ export async function sweepScreen(sheet: HTMLElement): Promise<void> {
       plan.disabled = false
     }
   })
+
+  const review = async (button: HTMLButtonElement, p: SweepPlan, toAddress: string, fc: Chain, tc: Chain) => {
+    err.textContent = ''
+    button.disabled = true
+    try {
+      await reviewAndRunSweep(sheet, p, toAddress, fc, tc, () => void sweepScreen(sheet))
+    } catch (e) {
+      err.textContent = (e as Error).message
+    } finally {
+      button.disabled = false
+    }
+  }
 
   const saveSweep = async (chosen: Token[], picked: Token | undefined) => {
     const name = await askText(sheet, 'Save route', 'Name', 'payday')
