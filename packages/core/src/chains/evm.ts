@@ -15,16 +15,19 @@ import {
 } from 'viem'
 import { NotSentError } from '../errors.ts'
 import type { Chain, ChainAdapter, FetchFn } from '../types.ts'
+import { confirmEvmTransaction, evmSentDetails } from './evm-confirmation.ts'
 
 /**
  * Passes requests on and remembers how every broadcast was answered, so a failed send can tell
  * "did not go out" (nothing was broadcast, or each node refused it for lack of coin) from "unclear".
+ * `onSigned` gets the signed transaction before each broadcast.
  */
-function watchBroadcasts(fetchFn: FetchFn): { fetch: FetchFn; notSent: () => boolean } {
+function watchBroadcasts(fetchFn: FetchFn, onSigned: (signed: Hex) => void): { fetch: FetchFn; notSent: () => boolean } {
   const refused: boolean[] = []
   return {
     fetch: async (input, init) => {
       if (typeof init?.body !== 'string' || !init.body.includes('"eth_sendRawTransaction"')) return fetchFn(input, init)
+      onSigned((JSON.parse(init.body) as { params: [Hex] }).params[0])
       const attempt = refused.push(false) - 1
       const res = await fetchFn(input, init)
       refused[attempt] = InsufficientFundsError.nodeMessage.test(await res.clone().text())
@@ -98,9 +101,9 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
       await approve(action.approval.amount)
     },
 
-    async send(action, signer) {
+    async send(action, signer, keep) {
       if (action.kind !== 'evm-tx') throw new NotSentError(`An EVM chain cannot run a "${action.kind}" action`)
-      const watch = watchBroadcasts(opts.fetch)
+      const watch = watchBroadcasts(opts.fetch, (signed) => keep?.(evmSentDetails(action, signer.evm.address, signed)))
       const wallet = createWalletClient({ account: signer.evm, chain: viemChain, transport: transportOver(watch.fetch) })
       try {
         return await wallet.sendTransaction({ to: action.to as Address, data: action.data as Hex, value: action.value, gas: action.gasLimit })
@@ -114,10 +117,7 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
       return (await client.getGasPrice()) * SEND_GAS_UNITS
     },
 
-    async waitForConfirmation(txId) {
-      const receipt = await client.waitForTransactionReceipt({ hash: txId as Hex })
-      return receipt.status === 'success'
-    },
+    waitForConfirmation: (txId, details) => confirmEvmTransaction(client, txId as Hex, details),
   }
 }
 

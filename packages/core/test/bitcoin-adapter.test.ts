@@ -128,6 +128,17 @@ test('without any estimate 2 sat/vB is used', async () => {
   assert.equal(node.sent().fee, 282n) // 141 x 2
 })
 
+await test('a node without the Esplora estimates, like Litecoin’s, is asked for its recommended fees', async () => {
+  const missing = () => new Response('endpoint does not exist', { status: 404 })
+  const recommended = (fees: unknown) => esplora({ routes: { '/fee-estimates': missing, '/v1/fees/recommended': () => new Response(JSON.stringify(fees)) } })
+  const node = recommended({ fastestFee: 9, halfHourFee: 3, hourFee: 1 })
+  await send(node, 10_000n)
+  assert.equal(node.sent().fee, 423n) // 141 x 3
+  const empty = recommended({})
+  await assert.rejects(send(empty, 10_000n), /gave no fee estimate/)
+  assert.deepEqual(empty.broadcasts, [])
+})
+
 test('the fee rate is never below 1 sat/vB', async () => {
   const node = esplora({ fees: { '3': 0.2 } })
   await send(node, 10_000n)
@@ -347,4 +358,14 @@ await test('a whole balance less the cost of a send can be sent, with a memo and
   // (11 + 3 x 68 + 62 + 91) vbytes x 2 sat
   assert.equal(cost, 736n)
   assert.equal(await send(node, 300_000n - cost, { memo: 'x'.repeat(80) }), 'broadcast-txid')
+})
+
+await test('coins worth less than their fee only take their own value, and the rest can still be sent', async () => {
+  const dust = Array.from({ length: 300 }, (_, i) => ({ txid: FUNDING_TXID, vout: i + 1, value: 546 }))
+  const node = esplora({ utxos: [{ txid: FUNDING_TXID, vout: 0, value: 1_000_000 }, ...dust], fees: { '3': 100 } })
+  const cost = await bitcoinAdapter(testnet4, { fetch: node.fetchFn }).sendCost(me)
+  // (11 + 68 + 62 + 91) vbytes x 100 sat, and 300 x 546 sat of dust. Combining all 301 coins would take 2_063_200.
+  assert.equal(cost, 187_000n)
+  await send(node, 1_163_800n - cost, { memo: 'x'.repeat(80) })
+  assert.equal(node.sent().inputs, 1)
 })

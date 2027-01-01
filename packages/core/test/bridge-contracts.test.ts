@@ -175,8 +175,8 @@ await test('Circle: the status request has the agreed format for any burn, on ma
 // THORChain and Maya: coins and tokens of several chain families, as the node lists them.
 const NODE_CHAINS: Chain[] = [evm('eth', 1), ...['btc', 'doge', 'bch'].map((key, i): Chain => ({ family: 'bitcoin', key, id: 20000000000001 + i, name: key, nativeSymbol: key.toUpperCase(), rpcUrls: [], testnet: false }))]
 const USDT = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
-const POOLS = ['ETH.ETH', `ETH.USDT-${USDT.toUpperCase()}`, 'BTC.BTC', 'DOGE.DOGE', 'BCH.BCH'].map((asset) => ({ asset, status: 'Available' }))
-const NODE_QUOTE = { expiry: 4102444800, memo: '=:b:dest', expected_amount_out: '1000', fees: { total: '1' } }
+const POOLS = ['ETH.ETH', `ETH.USDT-${USDT.toUpperCase()}`, 'BTC.BTC', 'DOGE.DOGE', 'BCH.BCH'].map((asset) => ({ asset, status: 'Available', asset_tor_price: '100000000' }))
+const NODE_QUOTE = { expiry: 4102444800, memo: '=:b:dest', expected_amount_out: '1000', recommended_gas_rate: '15', gas_rate_units: 'gwei', fees: { total: '1' } }
 const NODE_TOKENS: Token[] = [
   { chainKey: 'eth', address: ZERO_ADDRESS, symbol: 'ETH', decimals: 18 },
   { chainKey: 'eth', address: USDT, symbol: 'USDT', decimals: 6 },

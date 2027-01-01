@@ -214,6 +214,17 @@ test('a quote naming a different vault than the vault list is refused', async ()
 
 test('a memo in an unexpected shape is refused rather than extended', async () => {
   const n = node({ quotes: [swapQuote(), swapQuote({ memo: `=:b:${DEST}:0:extra` })] })
-  await assert.rejects(quoteThenBuild(n), /^Error: Unexpected thorchain memo "=:b:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq:0:extra"; refusing to send$/)
+  await assert.rejects(quoteThenBuild(n), /^Error: Unexpected thorchain memo "=:b:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq:0:extra" \(not a plain swap\); refusing to send$/)
+})
+
+test('a swap the node splits into parts can be sent, with the minimum payout in its memo', async () => {
+  const n = node({ quotes: [swapQuote({ memo: `=:b:${DEST}/0xme:0/0/5` })] })
+  const [action] = await quoteThenBuild(n)
+  assert.equal(action?.kind === 'evm-tx' && Buffer.from(action.data.slice(2), 'hex').toString(), `=:b:${DEST}/0xme:990000/0/5`)
+})
+
+test('a memo that pays somebody else stops the deposit', async () => {
+  const n = node({ quotes: [swapQuote(), swapQuote({ memo: '=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4' })] })
+  await assert.rejects(quoteThenBuild(n), /it pays another address than the recipient\); refusing to send$/)
 })
 

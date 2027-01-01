@@ -74,6 +74,49 @@ function checkRoute(route: Route, request: QuoteRequest): void {
   if (BigInt(route.otherAmountThreshold) < minimumOut(BigInt(route.outputAmount), request.slippage)) throw new Error('Raydium answered with a lower minimum than the slippage allows')
 }
 
+/** Asks for a quote; undefined when there is no route. The answer is checked to be about this swap. */
+async function askRaydium(fetchFn: FetchFn, request: QuoteRequest): Promise<(Answer<Route> & { data: Route }) | undefined> {
+  const query = new URLSearchParams({ inputMint: mintOf(request.from), outputMint: mintOf(request.to), amount: request.amount.toString(), slippageBps: String(basisPoints(request.slippage)), txVersion: 'V0' })
+  const answer = await fetchJson<Answer<Route>>(fetchFn, `${API}/compute/swap-base-in?${query.toString()}`)
+  if (!answer.success || !answer.data) {
+    if (answer.msg === 'ROUTE_NOT_FOUND') return undefined
+    throw new Error(`Raydium gave no quote: ${answer.msg ?? 'no reason given'}`)
+  }
+  checkRoute(answer.data, request)
+  return { ...answer, data: answer.data }
+}
+
+/** The tokens a route stops over at, as the avoid list knows them. */
+const middlesOf = (route: Route, chainKey: string) => mintsOf(route).slice(1, -1).map((mint) => ({ chainKey, address: mint, symbol: SYMBOLS[mint] ?? mint }))
+
+/** How often a falling price is followed before the swap is given up. */
+const REPRICE_TRIES = 3
+
+/**
+ * Raydium's answer with a minimum no lower than the quote's. The server writes its own minimum into the
+ * transaction, worked out from the slippage, so a confirmed minimum above it needs a new answer with less
+ * slippage. The transaction is still held against the confirmed minimum afterwards.
+ */
+async function keepMinimum(fetchFn: FetchFn, quote: Quote, settings: Pick<Settings, 'avoidTokens'>): Promise<Answer<Route> & { data: Route }> {
+  const { request, toAmountMin: minimum } = quote
+  const raw = quote.raw as Answer<Route>
+  if (!raw.data) throw new Error('This quote does not come from Raydium')
+  checkRoute(raw.data, request)
+  let answer = raw as Answer<Route> & { data: Route }
+  for (let tries = 0; BigInt(answer.data.otherAmountThreshold) < minimum; tries++) {
+    const output = BigInt(answer.data.outputAmount)
+    if (output < minimum) throw new Error("Raydium's price fell below the confirmed minimum; nothing was signed")
+    if (tries === REPRICE_TRIES) throw new Error("Raydium's price keeps falling towards the confirmed minimum; nothing was signed. Try again in a moment.")
+    // Rounded down, so the minimum that follows from it is never below the confirmed one; and never more than the user's slippage.
+    const slippage = Math.min(Number(((output - minimum) * 10_000n) / output) / 10_000, request.slippage)
+    const next = await askRaydium(fetchFn, { ...request, slippage })
+    if (!next) throw new Error('Raydium no longer offers this swap; nothing was signed')
+    if (middlesOf(next.data, request.from.chainKey).some((token) => isAvoided(settings, token))) throw new Error('Raydium now goes through a token on your avoid list; nothing was signed')
+    answer = next
+  }
+  return answer
+}
+
 const valueUsd = (token: Token, amount: bigint) => (token.priceUsd === undefined ? undefined : (Number(amount) / 10 ** token.decimals) * token.priceUsd)
 
 /** USD value of what arrives. Throws when most of the value would be lost, by the app's own prices or by Raydium's own word. */
@@ -108,12 +151,10 @@ async function costUsd(rpc: SolanaRpc, chain: Chain, request: QuoteRequest, mint
   return (Number(SIGNATURE_FEE + PRIORITY_FEE + ACCOUNT_DEPOSIT * BigInt(missing)) / 1e9) * chain.nativePriceUsd
 }
 
-async function buildSwap(rpc: SolanaRpc, fetchFn: FetchFn, quote: Quote): Promise<Action[]> {
+async function buildSwap(rpc: SolanaRpc, fetchFn: FetchFn, quote: Quote, settings: Pick<Settings, 'avoidTokens'>): Promise<Action[]> {
   const { request } = quote
-  const answer = quote.raw as Answer<Route>
-  if (!answer.data) throw new Error('This quote does not come from Raydium')
   if (request.fromAddress !== request.toAddress) throw new Error('A Raydium swap can only be paid out to the wallet that sends it')
-  checkRoute(answer.data, request)
+  const answer = await keepMinimum(fetchFn, quote, settings)
   const accounts = await ownAccounts(rpc, request.fromAddress, mintsOf(answer.data))
   const [paysSol, getsSol] = [isNative(request.from), isNative(request.to)]
   const built = await fetchJson<Answer<{ transaction: string }[]>>(fetchFn, `${API}/transaction/swap-base-in`, {
@@ -192,16 +233,11 @@ export function raydiumProvider(fetchFn: FetchFn, chains: Chain[], settings: Pic
       if (chain?.key !== request.to.chainKey || from === to || request.amount <= 0n) return []
       // Paying out to somebody else would need more than the checks here can vouch for.
       if (request.fromAddress !== request.toAddress) return []
-      const query = new URLSearchParams({ inputMint: from, outputMint: to, amount: request.amount.toString(), slippageBps: String(basisPoints(request.slippage)), txVersion: 'V0' })
-      const answer = await fetchJson<Answer<Route>>(fetchFn, `${API}/compute/swap-base-in?${query.toString()}`)
-      if (!answer.success || !answer.data) {
-        if (answer.msg === 'ROUTE_NOT_FOUND') return []
-        throw new Error(`Raydium gave no quote: ${answer.msg ?? 'no reason given'}`)
-      }
+      const answer = await askRaydium(fetchFn, request)
+      if (!answer) return []
       const route = answer.data
-      checkRoute(route, request)
       const mints = mintsOf(route)
-      const middles = mints.slice(1, -1).map((mint) => ({ chainKey: chain.key, address: mint, symbol: SYMBOLS[mint] ?? mint }))
+      const middles = middlesOf(route, chain.key)
       if (middles.some((token) => isAvoided(settings, token))) return []
       return [
         {
@@ -223,7 +259,7 @@ export function raydiumProvider(fetchFn: FetchFn, chains: Chain[], settings: Pic
     buildActions(quote) {
       const chain = find(quote.request.from.chainKey)
       if (!chain) throw new Error(`Chain "${quote.request.from.chainKey}" is no longer listed`)
-      return buildSwap(solanaRpc(chain.rpcUrls, fetchFn), fetchFn, quote)
+      return buildSwap(solanaRpc(chain.rpcUrls, fetchFn), fetchFn, quote, settings)
     },
 
     getStatus(txId, ref) {

@@ -1,9 +1,9 @@
 import { utxoKey } from '../derive.ts'
 import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
 import { waitUntilConfirmed } from './confirmation.ts'
-import { addressCodec, bytesToHex, dataScript, outputScript, signLegacyTx, type LegacyInput, type LegacyOutput } from './legacy-tx.ts'
+import { addressCodec, bytesToHex, dataScript, hexToBytes, isDashSpecial, outputScript, previousOutput, signLegacyTx, WrongTransactionError, type LegacyInput, type LegacyOutput } from './legacy-tx.ts'
 import { signThenBroadcast } from './sending.ts'
-import type { UtxoCoin } from './utxo-coins.ts'
+import { sendAllCost, type UtxoCoin } from './utxo-coins.ts'
 
 interface Coin {
   txid: string
@@ -19,12 +19,23 @@ interface Backend {
   /** Suggested fee in smallest units per byte, when the source gives one. */
   feeRate?(): Promise<number | undefined>
   broadcast(hex: string): Promise<string>
+  /** A transaction as it is on the chain, in hex. Needed for every coin whose signatures do not commit to amounts. */
+  rawTransaction?(txid: string): Promise<string | undefined>
   /** Throws when the source gives no usable answer, so that "not yet" always comes from the source itself. */
   confirmed(txid: string): Promise<boolean>
 }
 
 /** Longest memo that fits in a standard transaction, in bytes. */
 const MAX_MEMO = 80
+
+/**
+ * BlockCypher answers 3 requests a second and 100 an hour without a token, and counts each transaction of a
+ * batch as one. So previous transactions are asked for one by one with a pause, and only so many that the
+ * broadcast and the first look at the confirmation still fit into the hour.
+ */
+const LOOKUP_PAUSE_MS = 500
+const MAX_LOOKUPS = 90
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 type Call = (path: string, init?: RequestInit) => Promise<Response>
 
@@ -42,12 +53,26 @@ const blockcypher = (call: Call): Backend => ({
     return sat((await json<{ final_balance: number }>(call, `/addrs/${a}/balance`)).final_balance)
   },
   async coins(a) {
-    const r = await json<{ txrefs?: { tx_hash: string; tx_output_n: number; value: number; double_spend: boolean }[] }>(call, `/addrs/${a}?unspentOnly=true&limit=200`)
-    return (r.txrefs ?? []).filter((t) => !t.double_spend).map((t) => ({ txid: t.tx_hash, vout: t.tx_output_n, value: sat(t.value) }))
+    type Page = { txrefs?: { tx_hash: string; tx_output_n: number; block_height: number; value: number; double_spend: boolean }[]; hasMore?: boolean }
+    const coins: Coin[] = []
+    let path = `/addrs/${a}?unspentOnly=true&limit=200`
+    for (let before = Infinity; ; ) {
+      const { txrefs = [], hasMore } = await json<Page>(call, path)
+      coins.push(...txrefs.filter((t) => !t.double_spend).map((t) => ({ txid: t.tx_hash, vout: t.tx_output_n, value: sat(t.value) })))
+      if (!hasMore) return coins
+      // Newest block first, and a page never ends within a block. 2000 is the most one answer holds.
+      const lowest = txrefs.at(-1)?.block_height
+      if (lowest === undefined || !(lowest < before)) throw new Error('The node did not give all coins of this wallet; try again later')
+      before = lowest
+      path = `/addrs/${a}?unspentOnly=true&limit=2000&before=${before}`
+    }
   },
   async feeRate() {
     const r = await json<{ medium_fee_per_kb?: number }>(call, '')
     return r.medium_fee_per_kb ? r.medium_fee_per_kb / 1000 : undefined
+  },
+  async rawTransaction(txid) {
+    return (await json<{ hex?: string }>(call, `/txs/${txid}?limit=1&includeHex=true`)).hex
   },
   async broadcast(hex) {
     const res = await call('/txs/push', post({ tx: hex }))
@@ -91,10 +116,18 @@ const bchRest = (call: Call): Backend => ({
 
 const BACKENDS = { blockcypher, 'bch-rest': bchRest } as const
 
+/** Bytes one plain coin adds to a transaction. */
+const INPUT_SIZE = 148
 /** Size of a transaction with plain inputs: 148 bytes each, 34 per standard output, 10 for the rest, and the memo output. */
-const txSize = (inputs: number, memoBytes: number) => 10 + 148 * inputs + 34 + 34 + (memoBytes ? 11 + memoBytes : 0)
+const txSize = (inputs: number, memoBytes: number) => 10 + INPUT_SIZE * inputs + 34 + 34 + (memoBytes ? 11 + memoBytes : 0)
 
-export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: FetchFn; rpcUrl?: string; blockcypher?: boolean }): ChainAdapter {
+/** Whether these coins, taken in order, cover the amount and the fee of spending them at some point. */
+function enough(coins: Coin[], amount: bigint, feeFor: (inputs: number) => bigint): boolean {
+  let have = 0n
+  return coins.some((c, i) => (have += c.value) >= amount + feeFor(i + 1))
+}
+
+export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: FetchFn; rpcUrl?: string; blockcypher?: boolean; pauseMs?: number }): ChainAdapter {
   const backendFactory = BACKENDS[coin.backend as keyof typeof BACKENDS]
   if (!backendFactory) throw new Error(`${coin.name} has no data source`)
   const urls = opts.rpcUrl ? [opts.rpcUrl] : chain.rpcUrls.length ? chain.rpcUrls : coin.endpoints
@@ -125,6 +158,45 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
   const backend = backendFactory(call)
   const feeRate = async () => Math.max(coin.minFeeRate, (await backend.feeRate?.()) ?? 0)
 
+  /**
+   * Gives what a coin really holds, read from the transaction that created it, or undefined for a coin that
+   * cannot be checked because its Dash special transaction came without the payload its id covers (BlockCypher
+   * leaves it out). Anything else that cannot be checked throws: nothing may be signed then.
+   */
+  function coinChecker(own: Uint8Array): (c: Coin) => Promise<bigint | undefined> {
+    // Bitcoin Cash signatures commit to the amounts: with a wrong one the network refuses the transaction.
+    if (forkId) return (c) => Promise.resolve(c.value)
+    const fetched = new Map<string, Uint8Array>()
+    const transaction = async (txid: string): Promise<Uint8Array> => {
+      const known = fetched.get(txid)
+      if (known) return known
+      await sleep(opts.pauseMs ?? LOOKUP_PAUSE_MS)
+      let raw: string | undefined
+      try {
+        if (!backend.rawTransaction) throw new Error('the data source does not offer it')
+        raw = await backend.rawTransaction(txid)
+        if (typeof raw !== 'string' || !/^([0-9a-f]{2})+$/i.test(raw)) throw new Error('the answer holds no raw transaction')
+      } catch (err) {
+        throw new Error(`What a coin of this wallet holds could not be checked, as its transaction ${txid} could not be fetched (${(err as Error).message}); nothing was signed or sent. Try again later.`, { cause: err })
+      }
+      const bytes = hexToBytes(raw)
+      fetched.set(txid, bytes)
+      return bytes
+    }
+    return async (c) => {
+      const raw = await transaction(c.txid)
+      let output: LegacyOutput
+      try {
+        output = previousOutput(raw, c.txid, c.vout)
+      } catch (err) {
+        if (err instanceof WrongTransactionError && chain.key === 'dash' && isDashSpecial(raw)) return undefined
+        throw new Error(`What a coin of this wallet holds could not be checked: ${(err as Error).message}; nothing was signed or sent`, { cause: err })
+      }
+      if (bytesToHex(output.script) !== bytesToHex(own)) throw new Error(`The coin ${c.txid}:${c.vout} does not belong to this wallet; nothing was signed or sent`)
+      return output.amount
+    }
+  }
+
   return signThenBroadcast((raw) => backend.broadcast(raw), {
     chain,
     validateAddress(address) {
@@ -141,10 +213,10 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
       return tokens.map(() => balance)
     },
 
-    /** A send that spends every coin of the address and carries the longest memo. */
+    /** A send that spends every coin of the address worth its fee and carries the longest memo. */
     async sendCost(address) {
       const [coins, rate] = await Promise.all([backend.coins(address), feeRate()])
-      return BigInt(Math.ceil(txSize(Math.max(1, coins.length), MAX_MEMO) * rate))
+      return sendAllCost(coins.map((c) => c.value), INPUT_SIZE * rate, txSize(0, MAX_MEMO) * rate)
     },
 
     async prepare() {},
@@ -163,16 +235,35 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
       const rate = await feeRate()
       const feeFor = (inputs: number) => BigInt(Math.ceil(txSize(inputs, memo?.length ?? 0) * rate))
 
+      // With no usable coin at all, the need is stated with the fee of the one input a send takes at least.
+      const notEnough = (held: bigint, count: number) => new Error(`Not enough ${chain.nativeSymbol}: need ${action.amount + feeFor(Math.max(1, count))} including the fee, the wallet holds ${held} (confirmed)`)
+      // First by the reported values, which cost no further requests: what is hopeless stops here.
+      const reported = coins.reduce((sum, c) => sum + c.value, 0n)
+      if (!enough(coins, action.amount, feeFor)) throw notEnough(reported, coins.length)
+      if (!forkId && !opts.rpcUrl && !enough(coins.slice(0, MAX_LOOKUPS), action.amount, feeFor)) {
+        throw new Error(`This amount needs more than ${MAX_LOOKUPS} coins of this wallet, and no more can be checked in an hour before signing. Send a smaller amount, or use your own endpoint: chainer config rpc ${chain.key} <url>`)
+      }
+
+      const holds = coinChecker(own)
       const chosen: Coin[] = []
       let have = 0n
+      let leftOut = 0
       for (const c of coins) {
-        chosen.push(c)
-        have += c.value
+        const value = await holds(c)
+        if (value === undefined) {
+          leftOut++
+          continue
+        }
+        chosen.push({ ...c, value })
+        have += value
         if (have >= action.amount + feeFor(chosen.length)) break
       }
       const fee = feeFor(chosen.length)
-      // With no usable coin at all, the need is stated with the fee of the one input a send takes at least.
-      if (have < action.amount + fee) throw new Error(`Not enough ${chain.nativeSymbol}: need ${action.amount + feeFor(Math.max(1, chosen.length))} including the fee, the wallet holds ${have} (confirmed)`)
+      if (have < action.amount + fee) {
+        const error = notEnough(have, chosen.length)
+        if (leftOut > 0) error.message += `; ${leftOut} coin${leftOut === 1 ? '' : 's'} from special transactions (mining or masternode payouts) ${leftOut === 1 ? 'was' : 'were'} left out, as the data source does not give those in full`
+        throw error
+      }
       if (fee > (action.amount * 5n) / 100n + coin.maxFeeFloor) throw new Error(`The network fee of ${fee} is too high for this amount right now`)
 
       const inputs: LegacyInput[] = chosen.map((c) => ({ txid: c.txid, vout: c.vout, value: c.value, script: own }))

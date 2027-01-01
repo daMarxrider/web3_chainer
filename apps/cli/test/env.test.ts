@@ -51,6 +51,26 @@ test('after a write no temporary file is left behind', async (t) => {
   assert.deepEqual(await readdir(dir), ['keystore.json'])
 })
 
+test('two processes writing one key at the same moment both succeed, and one of the values stays whole', async (t) => {
+  const dir = await folder(t)
+  const [a, b] = [fileStore(dir), fileStore(dir)]
+  const values = ['a'.repeat(200_000), 'b'.repeat(300_000)] as const
+  for (let round = 0; round < 20; round++) {
+    await Promise.all([a.set('keystore.json', values[0]), b.set('keystore.json', values[1])])
+    const kept = await a.get('keystore.json')
+    assert.ok(kept === values[0] || kept === values[1], `round ${String(round)}`)
+  }
+  assert.deepEqual(await readdir(dir), ['keystore.json'])
+})
+
+test('a write that fails says so and leaves no temporary file behind', async (t) => {
+  const dir = await folder(t)
+  const store = fileStore(dir)
+  await store.set('runs/a.json', '{}')
+  await assert.rejects(store.set('runs', 'a folder is in the way'))
+  assert.deepEqual(await readdir(dir), ['runs'])
+})
+
 test('a key that is a folder cannot be read as a file, and says so', async (t) => {
   const dir = await folder(t)
   await fileStore(dir).set('runs/a.json', '{}')

@@ -1,10 +1,13 @@
 import { formatUnits } from 'viem'
 import { claim, CLAIM_WAIT_TEXT, isClaimed, type Claim } from './claims.ts'
+import { RunBusyError } from './errors.ts'
+import { gasReserve } from './gasreserve.ts'
 import { geoAllowed } from './geo.ts'
 import { checkTransferLimit } from './limit.ts'
 import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
-import { isNative } from './tokens.ts'
+import { isGasCoin } from './tokens.ts'
+import { addressKey } from './tokenlist.ts'
 import { executeQuote, pickUpTransfer, whyStopped, type TransferRecord } from './transfer.ts'
 import type { BridgeProvider, ChainAdapter, Prefer, Quote, QuoteRequest, Signer, Store, Token } from './types.ts'
 
@@ -15,7 +18,7 @@ export interface Route {
   legs: Quote[]
 }
 
-const sameToken = (a: Token, b: Token) => a.chainKey === b.chainKey && a.address.toLowerCase() === b.address.toLowerCase()
+const sameToken = (a: Token, b: Token) => a.chainKey === b.chainKey && addressKey(a.address) === addressKey(b.address)
 
 /** USD value at the end of the route minus the gas and fees of every leg. */
 export function routeNetUsd(route: Route): number | undefined {
@@ -169,7 +172,27 @@ const claimName = (record: PipelineRecord) => `run-${record.id}`
 /** Whether this window or another one is carrying the run out right now; it must not be offered for resuming then. */
 export const isRunning = (store: Store, record: PipelineRecord) => isClaimed(store, claimName(record))
 
+/**
+ * Why a plan cannot run as written, or undefined when each leg from index `first` on continues with the token
+ * and chain the leg before ends with. Only then does what one leg delivered say anything about the next one's amount.
+ */
+function brokenChain(legs: Pick<PipelineLeg, 'from' | 'to'>[], first = 1): string | undefined {
+  for (let i = Math.max(first, 1); i < legs.length; i++) {
+    const [before, leg] = [legs[i - 1]!.to, legs[i]!.from]
+    if (before.chainKey !== leg.chainKey) return `Leg ${i + 1} must start on the chain leg ${i} ends on`
+    if (!sameToken(before, leg)) return `Leg ${i + 1} must send the token leg ${i} delivers, ${before.symbol} (${before.address}), not ${leg.symbol} (${leg.address})`
+  }
+  return undefined
+}
+
+/** Throws when a leg does not continue with what the leg before delivers; to be asked before anything is sent. */
+export function checkLegsConnect(legs: Pick<PipelineLeg, 'from' | 'to'>[]): void {
+  const problem = brokenChain(legs)
+  if (problem) throw new Error(problem)
+}
+
 export function newPipeline(wallet: string, fromAddress: string, legs: Omit<PipelineLeg, 'state'>[], geoAccepted: string[] = []): PipelineRecord {
+  checkLegsConnect(legs)
   return { id: crypto.randomUUID(), createdAt: new Date().toISOString(), wallet, fromAddress, state: 'running', geoAccepted, legs: legs.map((l) => ({ ...l, state: 'waiting' })) }
 }
 
@@ -221,20 +244,6 @@ export interface PipelineDeps {
   beforeSign?(): Promise<void>
 }
 
-/**
- * How much of the chain's own coin to keep back when all of it is sent: twice the leg's gas cost. Taken from
- * the quote, or from the chain's current fee when the coin has no price or the quote names no cost.
- */
-async function gasReserve(quote: Quote, adapter: ChainAdapter): Promise<bigint> {
-  const { from, fromAddress } = quote.request
-  if (from.priceUsd && quote.costUsd > 0) return BigInt(Math.ceil(((quote.costUsd * 2) / from.priceUsd) * 10 ** from.decimals))
-  try {
-    return 2n * (await adapter.sendCost(fromAddress))
-  } catch (err) {
-    throw new Error(`The gas to keep back for sending all ${from.symbol} could not be worked out, so nothing was sent: ${(err as Error).message}`, { cause: err })
-  }
-}
-
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const failNoSigner = (wallet: string): never => {
   throw new Error(`This leg is signed by the wallet "${wallet}", which is not available to this run`)
@@ -272,6 +281,10 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
   const earlier = leg.transferId ? await pickUpTransfer(leg.transferId, store, transferDeps) : undefined
   if (earlier) return finish(earlier)
 
+  // Runs saved before plans were checked may not connect. A transfer already under way was followed above.
+  const broken = brokenChain(record.legs, i)
+  if (broken) throw new Error(`${broken}. Nothing was sent${i === 0 ? '' : ' for this leg; what the legs before delivered is in the wallet'}.`)
+
   const fromAddress = leg.fromAddress ?? record.fromAddress
   const balanceNow = async () => (await adapter.getBalances(fromAddress, [leg.from]))[0]!
   let amount: bigint
@@ -295,8 +308,8 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
   }
   let quote = await quoteFor(amount)
 
-  // Sending a whole balance of the chain's own coin must leave enough behind to pay for gas.
-  if (leg.amount === 'all' && isNative(leg.from)) {
+  // Sending a whole balance of the coin that pays for gas must leave enough of it behind.
+  if (leg.amount === 'all' && isGasCoin(leg.from, adapter.chain)) {
     const reserve = await gasReserve(quote, adapter)
     if (reserve >= amount) throw new Error(`The ${leg.from.symbol} balance is too small to cover gas for this leg`)
     amount -= reserve
@@ -347,9 +360,6 @@ async function deliveredBy(previous: PipelineLeg, leg: PipelineLeg, balanceNow: 
     await sleep(deps.pollMs ?? 10_000)
   }
 }
-
-/** The run is being carried out somewhere else, so this side must leave it alone. */
-export class RunBusyError extends Error {}
 
 /** `deps` for the holder of the claim: once it is lost, the run's record is not written and nothing is signed. */
 function guarded(deps: PipelineDeps, mine: Claim): PipelineDeps {

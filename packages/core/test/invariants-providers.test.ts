@@ -107,7 +107,7 @@ const VAULT = '0x0d15b57a5ba0a31a4774c03ddfacf79b289db9ce'
 const ROUTER = '0xD37BbE5744D730a1d98d8DC97c42F0Ca46aD7146'
 const IN_ADDRESS = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
 const OUT_ADDRESS = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
-const THOR_CHAINS = [evm('eth', 1)]
+const THOR_CHAINS = [{ ...evm('eth', 1), nativePriceUsd: 2000 }]
 
 interface SwapCase {
   /** The chain's coin is sent, not a token. */
@@ -135,7 +135,7 @@ function nodeWith(c: SwapCase): typeof fetch {
   const answers: Record<string, unknown> = {
     pools: ['ETH.ETH', `ETH.IN-${IN_ADDRESS.toUpperCase()}`, `ETH.OUT-${OUT_ADDRESS.toUpperCase()}`].map((asset) => ({ asset, status: 'Available' })),
     inbound_addresses: [{ chain: 'ETH', address: VAULT, router: ROUTER, halted: false }],
-    swap: { inbound_address: VAULT, router: ROUTER, expiry: 4102444800, memo: `=:ETH.OUT:${FRIEND}`, expected_amount_out: c.out.toString(), fees: { total: '1', slippage_bps: c.impactBps } },
+    swap: { inbound_address: VAULT, router: ROUTER, expiry: 4102444800, memo: `=:ETH.OUT:${FRIEND}`, expected_amount_out: c.out.toString(), recommended_gas_rate: '15', gas_rate_units: 'gwei', fees: { total: '1', slippage_bps: c.impactBps } },
   }
   return (input) => Promise.resolve(jsonResponse(answers[must(urlOf(input).pathname.split('/').pop(), 'a path')]))
 }

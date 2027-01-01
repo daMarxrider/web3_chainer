@@ -100,7 +100,7 @@ function context(state?: Record<string, unknown>, signer: Signer = seeded) {
   const saved: { txId?: string; state?: Record<string, unknown> }[] = []
   const sent: Action[] = []
   const btc = { send: async (a: Action) => (sent.push(a), 'btc-tx') } as unknown as ChainAdapter
-  const ctx: RunContext = { signer, adapterFor: () => btc, state, say: (m) => said.push(m), checkpoint: async (p) => void saved.push(p) }
+  const ctx: RunContext = { signer, adapterFor: () => btc, state, say: (m) => said.push(m), checkpoint: async (p) => void saved.push(p), beforeSign: async () => {} }
   return { ctx, said, saved, sent }
 }
 const quoteFor = (s: ReturnType<typeof swap>, dir: 'tobtc' | 'frombtc'): Quote => ({ raw: { swap: s }, statusRef: { dir } }) as unknown as Quote

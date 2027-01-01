@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { decodeFunctionData, hexToString } from 'viem'
-import { THORCHAIN, thorProvider, type Chain, type QuoteRequest, type Token } from '../src/index.ts'
+import { MAYA, THORCHAIN, thorProvider, type Chain, type QuoteRequest, type Token } from '../src/index.ts'
 
 const chains: Chain[] = [
   { family: 'evm', key: 'eth', id: 1, name: 'Ethereum', nativeSymbol: 'ETH', rpcUrls: [], testnet: false, nativePriceUsd: 2000 },
@@ -161,10 +161,10 @@ test('a Dogecoin deposit asks for no refund address and a Bitcoin Cash destinati
   const fetchFn: typeof fetch = async (url) => {
     const u = new URL(String(url))
     const json = (v: unknown) => new Response(JSON.stringify(v))
-    if (u.pathname.endsWith('/pools')) return json(['DOGE.DOGE', 'BCH.BCH'].map((asset) => ({ asset, status: 'Available' })))
+    if (u.pathname.endsWith('/pools')) return json(['DOGE.DOGE', 'BCH.BCH'].map((asset) => ({ asset, status: 'Available', asset_tor_price: '5000000' })))
     if (u.pathname.endsWith('/inbound_addresses')) return json([{ chain: 'DOGE', address: 'DOGE_VAULT', halted: false }, { chain: 'BCH', address: 'BCH_VAULT', halted: false }])
     quoteUrls.push(u.searchParams)
-    return json({ inbound_address: 'DOGE_VAULT', expiry: 4102444800, memo: `=:c:${u.searchParams.get('destination')}`, expected_amount_out: '1000000', recommended_min_amount_in: '1000', fees: { total: '1' } })
+    return json({ inbound_address: 'DOGE_VAULT', expiry: 4102444800, memo: `=:c:${u.searchParams.get('destination')}`, expected_amount_out: '1000000', recommended_min_amount_in: '1000', recommended_gas_rate: '750000', gas_rate_units: 'satsperbyte', fees: { total: '1' } })
   }
   const doge: Token = { chainKey: 'doge', address: 'dogecoin', symbol: 'DOGE', decimals: 8 }
   const bch: Token = { chainKey: 'bch', address: 'bitcoincash', symbol: 'BCH', decimals: 8 }
@@ -175,4 +175,44 @@ test('a Dogecoin deposit asks for no refund address and a Bitcoin Cash destinati
   assert.equal(quoteUrls[0]!.get('destination'), 'qqyx49mu0kkn9ftfj6hje6g2wfer34yfnq5tahq3q6')
   assert.deepEqual(actions.map((a) => a.kind), ['utxo-send'])
   assert.equal((actions[0] as { to: string }).to, 'DOGE_VAULT')
+})
+
+// ---- what the deposit costs ----
+
+const DASH: Token = { chainKey: 'dash', address: 'dash', symbol: 'DASH', decimals: 8 }
+const LTC: Token = { chainKey: 'ltc', address: 'litecoin', symbol: 'LTC', decimals: 8 }
+/** A node with the given pools whose quotes name this fee rate. */
+const nodeCharging = (pools: Record<string, string>[], rate: { recommended_gas_rate?: string; gas_rate_units?: string }): typeof fetch => (url) => {
+  const path = new URL(String(url)).pathname
+  const json = (v: unknown) => Promise.resolve(new Response(JSON.stringify(v)))
+  if (path.endsWith('/pools')) return json(pools.map((p) => ({ status: 'Available', ...p })))
+  if (path.endsWith('/inbound_addresses')) return json(['LTC', 'DASH', 'BTC'].map((chain) => ({ chain, address: `${chain}-vault`, halted: false })))
+  return json({ expiry: 4102444800, memo: '=:b:dest', expected_amount_out: '1000000', fees: { total: '1' }, ...rate })
+}
+const costOf = async (...[fetchFn, config, from]: [typeof fetch, typeof THORCHAIN, Token]) => (await thorProvider(fetchFn, config, chains).getQuotes(request(from, BTC, 10n ** 9n), 'cheapest'))[0]?.costUsd
+
+test('a Litecoin deposit is priced with THORChain’s own price, as the chain list has none', async () => {
+  const fetchFn = nodeCharging([{ asset: 'LTC.LTC', asset_tor_price: '4000000000' }, { asset: 'BTC.BTC', asset_tor_price: '5000000000000' }], { recommended_gas_rate: '30', gas_rate_units: 'satsperbyte' })
+  // 30 sats x 220 bytes = 0.000066 LTC at $40
+  assert.ok(Math.abs((await costOf(fetchFn, THORCHAIN, LTC))! - 0.00264) < 1e-9)
+})
+
+test('a Dash deposit is priced by comparing its Maya pool with the deepest dollar pool', async () => {
+  const pools = [
+    { asset: 'DASH.DASH', balance_cacao: '40000', balance_asset: '1' },
+    { asset: 'BTC.BTC', balance_cacao: '50000000', balance_asset: '1' },
+    { asset: 'ETH.USDT-0XDAC1', balance_cacao: '10', balance_asset: '1' },
+    { asset: 'ETH.USDC-0XA0B8', balance_cacao: '100000', balance_asset: '100' },
+  ]
+  const cost = await costOf(nodeCharging(pools, { recommended_gas_rate: '10', gas_rate_units: 'satsperbyte' }), MAYA, DASH)
+  // $40 per DASH; 10 sats x 220 bytes = 0.000022 DASH
+  assert.ok(Math.abs(cost! - 0.00088) < 1e-9)
+})
+
+test('a deposit whose cost cannot be worked out is not offered as free', async () => {
+  const priced = [{ asset: 'LTC.LTC', asset_tor_price: '4000000000' }, { asset: 'BTC.BTC', asset_tor_price: '5000000000000' }]
+  const rate = { recommended_gas_rate: '30', gas_rate_units: 'satsperbyte' }
+  await assert.rejects(costOf(nodeCharging([{ asset: 'LTC.LTC' }, { asset: 'BTC.BTC' }], rate), THORCHAIN, LTC), /its coin has no price; the swap is not offered/)
+  await assert.rejects(costOf(nodeCharging(priced, {}), THORCHAIN, LTC), /no usable fee rate \(none \)/)
+  await assert.rejects(costOf(nodeCharging(priced, { ...rate, gas_rate_units: 'litoshi' }), THORCHAIN, LTC), /no usable fee rate \(30 litoshi\)/)
 })

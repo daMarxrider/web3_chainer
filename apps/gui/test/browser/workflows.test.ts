@@ -111,6 +111,20 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     assert.deepEqual(await page.evaluate('[...document.querySelectorAll("dialog[open] .hint")].map((p) => p.textContent)'), [warning, '1 token is skipped (see the plan).'])
   })
 
+  test('a target picked by hand that nobody has checked is named with its address in the plan and the confirmation', async (t) => {
+    const tokens = Object.values(TOKENS).map((x) => (x === TOKENS.usdcBas ? { ...x, status: 'unverified' as const } : x))
+    const page = await screen(t, 'Bridge wallet', sweepWorld({ tokens, routes: [{ from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999 }] }))
+    await planned(page)
+    assert.match((await page.text('#sheet .results ul')) ?? '', /USDC: USDC on Base could not be checked: .*; name the token to receive to use it/)
+    await page.fill('#sw-target', 'USDC')
+    await page.click('button', 'Plan the sweep')
+    const note = `USDC on Base (${TOKENS.usdcBas.address}) is neither on the token list nor checked by LI.FI. Make sure it is the token you mean.`
+    await page.waitFor(`document.querySelector("#sheet .results .notice")?.textContent.includes(${JSON.stringify(note)})`)
+    await page.click('#sheet .results button', 'Review and send')
+    await page.waitFor('document.querySelector("dialog[open]")')
+    assert.equal(await page.evaluate('document.querySelector("dialog[open] .hint").textContent'), note)
+  })
+
   test('a plan where nothing can go says so', async (t) => {
     const page = await screen(t, 'Bridge wallet', sweepWorld({ routes: [] }))
     await planned(page)
@@ -271,6 +285,15 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await errorIs(page, 'Leg 1 needs a token to send and a token to receive')
   })
 
+  test('a leg that sends another token than the one before delivers is refused', async (t) => {
+    const page = await screen(t, 'Pipelines')
+    await page.fill(legField(1, 'amount'), '100')
+    await page.click('#sheet button', 'Add a leg')
+    await page.fill(legField(2, 'token to send'), 'ETH')
+    await page.click('#sheet button', 'Review and run')
+    await errorIs(page, `Leg 2 must send the token leg 1 delivers, USDC (${TOKENS.usdcBas.address}), not ETH (0x${'0'.repeat(40)})`)
+  })
+
   test('a leg without any route is reported by number', async (t) => {
     const page = await screen(t, 'Pipelines', standardWorld({ routes: [] }))
     await page.fill(legField(1, 'amount'), '100')
@@ -290,16 +313,39 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await page.waitFor('document.querySelector(".job-result .banner.ok")', 30_000)
   })
 
-  test('declining the location question still runs the pipeline, without restricted bridges', async (t) => {
+  const runs = (page: Page) => page.evaluate<{ geoAccepted?: string[] }[]>('Object.keys(localStorage).filter((k) => k.startsWith("chainer/pipelines/")).map((k) => JSON.parse(localStorage.getItem(k)))')
+  /** The plan's first leg confirmed and the location question open. */
+  const planAtLocation = async (t: Parameters<typeof screen>[0]) => {
     const page = await screen(t, 'Pipelines')
     await page.fill(legField(1, 'amount'), '100')
     await page.click('#sheet button', 'Review and run')
     await page.waitFor('document.querySelector("dialog[open]")')
     await page.click('dialog[open] button', 'Continue')
     await page.waitFor('document.querySelector("dialog[open] #loc-ok")')
-    await page.click('dialog[open] button', 'Decline')
+    return page
+  }
+  const closeBy: [string, (page: Page) => Promise<unknown>][] = [
+    ['Cancel', (page) => page.click('dialog[open] button', 'Cancel')],
+    ['Escape', (page) => page.escape()],
+    ['the back button', (page) => page.evaluate('history.back()')],
+  ]
+
+  test('going on without the restricted services runs the pipeline without them', async (t) => {
+    const page = await planAtLocation(t)
+    await page.click('dialog[open] button', 'Continue without them')
     await page.waitFor('document.querySelector(".job-result .banner.ok")', 30_000)
+    const [run] = await runs(page)
+    assert.deepEqual(run?.geoAccepted, [])
   })
+
+  for (const [how, close] of closeBy)
+    test(`${how} at the location question cancels the plan`, async (t) => {
+      const page = await planAtLocation(t)
+      await close(page)
+      // The button is enabled again once the handler is through, whatever it decided.
+      await page.waitFor('!document.querySelector("dialog[open]") && [...document.querySelectorAll("#sheet button")].some((x) => x.textContent === "Review and run" && !x.disabled)')
+      assert.deepEqual(await runs(page), [])
+    })
 
   // ---- Schedules ----
 
@@ -359,7 +405,7 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await page.click('#sc-repeat')
     await submitSchedule(page)
     await page.waitFor('document.querySelector("dialog[open]")')
-    await page.click('dialog[open] button', 'Decline')
+    await page.click('dialog[open] button', 'Continue without them')
     await page.waitFor('document.querySelector("#sheet table.data tbody td")?.textContent.startsWith("when gas and fees are at most $0.50 (checked every 30 min")')
   })
 
@@ -368,9 +414,20 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await page.fill('#sc-at', '2099-01-01T10:00')
     await submitSchedule(page)
     await page.waitFor('document.querySelector("dialog[open]")')
-    await page.click('dialog[open] button', 'Decline')
+    await page.click('dialog[open] button', 'Continue without them')
     await page.waitFor('document.querySelector("#sheet table.data tbody td")?.textContent.startsWith("once, ")')
   })
+
+  for (const [how, close] of closeBy)
+    test(`${how} at the location question adds no schedule`, async (t) => {
+      const page = await screen(t, 'Schedules', standardWorld(), savedRoute())
+      await page.fill('#sc-at', '2099-01-01T10:00')
+      await submitSchedule(page)
+      await page.waitFor('document.querySelector("dialog[open] #loc-ok")')
+      await close(page)
+      await page.waitFor('!document.querySelector("dialog[open]") && !document.querySelector("#sheet form button[type=submit]").disabled')
+      assert.deepEqual(await page.evaluate('Object.keys(localStorage).filter((k) => k.startsWith("chainer/schedules/"))'), [])
+    })
 
   test('a removed schedule is gone', async (t) => {
     const page = await screen(t, 'Schedules', standardWorld(), { ...savedRoute(), ...schedule('nightly', { kind: 'at', at: '2099-01-01T00:00:00.000Z' }) })

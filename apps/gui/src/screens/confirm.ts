@@ -89,18 +89,20 @@ export function askText(host: HTMLElement, title: string, label: string, placeho
 
 /**
  * The location form for work that picks its bridges later (schedules, plans): lists every
- * restricted service that may be used and asks once. Resolves with the confirmed keys, or an
- * empty list when declined (those services are then left out), or all of them in test mode.
+ * restricted service that may be used and asks once. Resolves with the confirmed keys, with an
+ * empty list to go on without those services, with all of them in test mode, or with undefined
+ * when cancelled, also by Escape or the back button: then nothing may start.
  */
-export async function askLocation(host: HTMLElement, intro: string): Promise<string[]> {
+export async function askLocation(host: HTMLElement, intro: string): Promise<string[] | undefined> {
   const usable = Object.keys(GEO_RESTRICTIONS).filter((k) => !engine.settings.lifi.denyBridges.includes(k))
   if (engine.testMode) return usable
   const notices = geoNotices(usable.map((tool) => ({ provider: 'lifi', tool })))
   if (notices.length === 0) return usable
   return new Promise((resolve) => {
-    let answer: string[] = []
+    let answer: string[] | undefined
     const ok = h('input', { type: 'checkbox', id: 'loc-ok' })
     const go = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'Confirm')
+    const without = h('button', { class: 'btn', type: 'button' }, 'Continue without them')
     ok.addEventListener('change', () => (go.disabled = !ok.checked))
     const dlg = h(
       'dialog',
@@ -111,12 +113,16 @@ export async function askLocation(host: HTMLElement, intro: string): Promise<str
         { class: 'dialog-body' },
         h('p', { class: 'hint' }, intro),
         h('div', { class: 'geo' }, h('h3', {}, icon('warn'), ' Restricted services'), h('ul', {}, notices.map((n) => h('li', {}, h('strong', {}, n.name), ` is ${n.onlyIn ? 'only available in' : 'not available in'}: ${n.regions.join(', ')}.`))), h('label', { class: 'check', for: 'loc-ok' }, ok, h('span', {}, geoStatement(notices)))),
-        h('p', { class: 'hint' }, 'If you decline, those services are simply left out.'),
-        h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: () => dlg.close() }, 'Decline'), go),
+        h('p', { class: 'hint' }, 'You can also continue without these services; they are then left out.'),
+        h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: () => dlg.close() }, 'Cancel'), without, go),
       ),
     )
     go.addEventListener('click', () => {
       answer = usable
+      dlg.close()
+    })
+    without.addEventListener('click', () => {
+      answer = []
       dlg.close()
     })
     dlg.addEventListener('close', () => {

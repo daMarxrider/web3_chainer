@@ -11,7 +11,7 @@ import { wordlist } from '@scure/bip39/wordlists/english.js'
 import { mnemonicToAccount } from 'viem/accounts'
 import { bodyText, jsonResponse, memoryStore, must, urlOf } from '../../../testing/kit.ts'
 import { forAll, type Gen } from '../../../testing/prop.ts'
-import { decodeTx, isMemo, totalOut, type TxOutput } from '../../../testing/utxo.ts'
+import { decodeTx, isMemo, previousTx, totalOut, type TxOutput } from '../../../testing/utxo.ts'
 import { addAccount, addressCodec, bitcoinAdapter, BUILTIN_CHAINS, evmAdapter, outputScript, solanaAdapter, unlock, UTXO_COINS, utxoKey, walletAddresses, type Chain, type ChainAdapter, type Signer } from '../src/index.ts'
 
 const offline: typeof fetch = () => Promise.reject(new Error('no network in this test'))
@@ -135,18 +135,22 @@ function spendCase(g: Gen): SpendCase {
   const total = coins.reduce((a, b) => a + b, 0)
   return { coins, amount: BigInt(g.int(1e8, Math.round(total * 1.1))), feePerKb: g.pick([undefined, 1e6, 5e6, 5e7, 5e9]), memo: g.pick([undefined, g.text('=:abc.XYZ/0123', 1, 60)]), recipient: g.bytes(20) }
 }
-const coinId = (i: number) => String(i + 1).padStart(2, '0').repeat(32)
+/** The transaction that gave the wallet coin `i`, which is its output `i`. */
+const createdBy = (c: SpendCase, i: number) => previousTx([...Array.from({ length: i }, () => ({ amount: 1n, script: '51' })), { amount: BigInt(must(c.coins[i], 'a coin')), script: OWN_SCRIPT }])
 
 /** BlockCypher as the app reads it, holding the generated coins and keeping what is broadcast. */
 function dogeNode(c: SpendCase) {
   const broadcast: string[] = []
-  const txrefs = c.coins.map((value, i) => ({ tx_hash: coinId(i), tx_output_n: i, value, double_spend: false }))
+  const created = c.coins.map((_, i) => createdBy(c, i))
+  const txrefs = c.coins.map((value, i) => ({ tx_hash: must(created[i], 'a coin').txid, tx_output_n: i, value, double_spend: false }))
   const fetchFn: typeof fetch = (input, init) => {
     const path = urlOf(input).pathname
     if (path.endsWith('/txs/push')) {
       broadcast.push((JSON.parse(bodyText(init)) as { tx: string }).tx)
       return Promise.resolve(jsonResponse({ tx: { hash: 'ab'.repeat(32) } }))
     }
+    const previous = created.find((t) => path.endsWith(`/txs/${t.txid}`))
+    if (previous) return Promise.resolve(jsonResponse({ hex: previous.raw }))
     return Promise.resolve(jsonResponse(path.includes('/addrs/') ? { txrefs } : { medium_fee_per_kb: c.feePerKb }))
   }
   return { broadcast, fetchFn }
@@ -163,7 +167,7 @@ function readTx(c: SpendCase, raw: string) {
 async function spend(c: SpendCase) {
   const node = dogeNode(c)
   const codec = addressCodec(DOGE)
-  const adapter = bitcoinAdapter(DOGE_CHAIN, { fetch: node.fetchFn, blockcypher: true })
+  const adapter = bitcoinAdapter(DOGE_CHAIN, { fetch: node.fetchFn, blockcypher: true, pauseMs: 0 })
   const [result] = await Promise.allSettled([adapter.send({ kind: 'utxo-send', chainKey: 'doge', to: codec.encode(c.recipient), amount: c.amount, memo: c.memo }, WALLET)])
   const tx = node.broadcast.map((raw) => readTx(c, raw))
   return { sent: result.status === 'fulfilled', tx, recipientScript: hex.encode(outputScript({ type: 'p2pkh', hash: c.recipient })) }
@@ -208,7 +212,7 @@ await test('Dogecoin: the fee is positive and never above 5 % of the amount plus
 await test('Dogecoin: only coins of the wallet are spent, each at most once', async () => {
   await forAll(spendCase, async (c) => {
     const s = await spend(c)
-    const owned = new Set(c.coins.map((_, i) => `${coinId(i)}:${String(i)}`))
+    const owned = new Set(c.coins.map((_, i) => `${createdBy(c, i).txid}:${String(i)}`))
     for (const tx of s.tx) assert.deepEqual([tx.spent.filter((id) => !owned.has(id)), new Set(tx.spent).size], [[], tx.spent.length])
   })
 })

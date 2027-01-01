@@ -129,7 +129,7 @@ test('BTC -> SOL resume after the Bitcoin was sent does not send it again', asyn
   // swap is already past opening: state CLAIM_COMMITED
   ;(swap as any).getState = (() => { let s = 1; swap.waitForBitcoinTransaction = async () => (s = 2, 'btctx'); swap.waitTillClaimed = async () => (s = 3, true); return () => s })()
   swap.isSuccessful = () => swap.getState() === 3
-  const status = await provider.resume!({ signer, adapterFor: deps.adapterFor, state: ctxState, checkpoint: async () => {}, say: () => {} })
+  const status = await provider.resume!({ signer, adapterFor: deps.adapterFor, state: ctxState, checkpoint: async () => {}, beforeSign: async () => {}, say: () => {} })
   assert.equal(status.state, 'done')
   assert.equal(sent.length, 0)
 })

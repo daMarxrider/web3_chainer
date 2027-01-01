@@ -124,6 +124,13 @@ await test('Bitcoin: the fee estimate the app sends with is a number of sats per
   assert.ok(typeof rate === 'number' && rate > 0 && rate < 5_000, `the estimate for 3 or 6 blocks is ${JSON.stringify(rate)}`)
 })
 
+for (const key of ['btc', 'ltc']) {
+  await test(`${UTXO_COINS[key].name}: the cost of a send can be estimated`, async () => {
+    const cost = await bitcoinAdapter(utxoChain(key), { fetch: online }).sendCost(ADDRESSES[key])
+    assert.ok(cost > 0n, `a cost of ${String(cost)}`)
+  })
+}
+
 // ---- token list --------------------------------------------------------------
 
 await test('the curated token list downloads and holds USDC on Ethereum', async () => {

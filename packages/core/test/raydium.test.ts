@@ -4,9 +4,9 @@ import { test } from 'node:test'
 import { mnemonicToSeedSync } from '@scure/bip39'
 import { mnemonicToAccount } from 'viem/accounts'
 import { geoAllowed, geoNotices, solanaAdapter, type Quote, type TransferStatus } from '../src/index.ts'
-import { WSOL } from '../src/providers/raydium-check.ts'
+import { RAYDIUM_ROUTER, WSOL } from '../src/providers/raydium-check.ts'
 import { bodyText, jsonResponse, must, urlOf } from '../../../testing/kit.ts'
-import { MY_USDC, raydiumWorld, SOL_COIN, SOLANA, solToUsdc, STRANGER, USDC, usdcToSol, USDC_TOKEN, USDT, WALLET, type Swap } from '../../../testing/raydium.ts'
+import { bytes, MY_USDC, raydiumWorld, SOL_COIN, SOLANA, solToUsdc, STRANGER, USDC, usdcToSol, USDC_TOKEN, USDT, u64, WALLET, type Swap } from '../../../testing/raydium.ts'
 import { tokenAccountOf } from '../../../testing/solananode.ts'
 
 type Over = Parameters<typeof raydiumWorld>[1]
@@ -101,6 +101,69 @@ await test('a quote whose recipient was changed afterwards is not built', async 
   const world = raydiumWorld(usdcToSol())
   const [q] = await world.quotes()
   await assert.rejects(world.provider.buildActions({ ...q, request: { ...q.request, toAddress: STRANGER } }), /only be paid out to the wallet that sends it/)
+})
+
+// ---- a confirmed minimum above the fresh quote's ----
+
+/**
+ * Raydium's server with a price that moves: `outputs` is what it offers at each question, the last one for all
+ * further ones. It builds each transaction from the quote it is given, as the real one does.
+ */
+function movingPrice(outputs: bigint[], middle = USDT) {
+  const swap = solToUsdc()
+  let asked = 0
+  const answer = (url: URL) => {
+    const output = must(outputs[Math.min(asked++, outputs.length - 1)], 'an output')
+    const bps = Number(url.searchParams.get('slippageBps'))
+    const plan = asked === 1 ? swap.route.routePlan : [{ inputMint: WSOL, outputMint: middle }, { inputMint: middle, outputMint: USDC }]
+    return { id: 'q', success: true, data: { ...swap.route, routePlan: plan, outputAmount: String(output), otherAmountThreshold: String((output * BigInt(10_000 - bps)) / 10_000n), slippageBps: bps } }
+  }
+  const build = (body: string) => {
+    const { swapResponse } = JSON.parse(body) as { swapResponse: { data: { otherAmountThreshold: string } } }
+    const step = must(swap.steps.find((s) => s.program === RAYDIUM_ROUTER), 'the swap')
+    step.data = bytes(0, u64(1_000_000_000n), u64(BigInt(swapResponse.data.otherAmountThreshold)))
+    return { success: true, data: [{ transaction: world.transaction() }] }
+  }
+  const world: ReturnType<typeof raydiumWorld> = raydiumWorld(swap, { quote: answer, built: build, avoidTokens: ['RAY'] })
+  /** Builds the swap with the minimum the user confirmed, and gives the minimum the transaction carries. */
+  const confirmed = async (minimum: bigint) => {
+    const [q] = await world.quotes()
+    await world.provider.buildActions({ ...q, toAmountMin: minimum, confirmedMin: minimum })
+    const { data } = must(swap.steps.find((s) => s.program === RAYDIUM_ROUTER), 'the swap')
+    return new DataView(data.buffer).getBigUint64(9, true)
+  }
+  const slippages = () => world.sent.filter((s) => s.url.pathname.startsWith('/compute/')).map((s) => s.url.searchParams.get('slippageBps'))
+  return { confirmed, slippages }
+}
+
+await test('a small fall of the price does not stop a swap: it is asked for again with the confirmed minimum', async () => {
+  for (const minimum of [99_500_001n, 99_700_000n, 99_899_999n]) {
+    const price = movingPrice([100_000_000n])
+    const carried = await price.confirmed(minimum)
+    assert.ok(carried >= minimum, `${String(carried)} is less than ${String(minimum)}`)
+    assert.equal(price.slippages().length, 2)
+  }
+})
+
+await test('a minimum the fresh quote keeps already is not asked for again', async () => {
+  const price = movingPrice([100_000_000n])
+  assert.equal(await price.confirmed(99_500_000n), 99_500_000n)
+  assert.deepEqual(price.slippages(), ['50'])
+})
+
+await test('a price that falls again in between is followed, as long as it reaches the confirmed minimum', async () => {
+  const price = movingPrice([100_000_000n, 99_850_000n, 99_850_000n])
+  assert.ok((await price.confirmed(99_800_000n)) >= 99_800_000n)
+  assert.deepEqual(price.slippages(), ['50', '20', '5'])
+})
+
+await test('a price below the confirmed minimum, or one that keeps falling, signs nothing', async () => {
+  await assert.rejects(movingPrice([100_000_000n, 99_700_000n]).confirmed(99_800_000n), /price fell below the confirmed minimum; nothing was signed/)
+  await assert.rejects(movingPrice([100_000_000n, 99_950_000n, 99_900_000n, 99_850_000n]).confirmed(99_800_000n), /keeps falling.*nothing was signed/)
+})
+
+await test('a second quote through a token on the avoid list is not used', async () => {
+  await assert.rejects(movingPrice([100_000_000n], '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R').confirmed(99_700_000n), /avoid/)
 })
 
 // ---- status ----

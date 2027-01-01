@@ -5,7 +5,7 @@ import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
 import { waitUntilConfirmed } from './confirmation.ts'
 import { legacyUtxoAdapter } from './legacy-utxo.ts'
 import { signThenBroadcast } from './sending.ts'
-import { UTXO_COINS, type UtxoCoin } from './utxo-coins.ts'
+import { sendAllCost, UTXO_COINS, type UtxoCoin } from './utxo-coins.ts'
 
 interface Utxo {
   txid: string
@@ -19,10 +19,12 @@ const MAX_FEE_FLOOR = 5_000n
 
 /** Longest memo that fits in a standard transaction, in bytes. */
 const MAX_MEMO = 80
+/** Virtual bytes one SegWit coin adds to a transaction. */
+const INPUT_SIZE = 68
 /** Fee of a SegWit transaction with a recipient, change and (if any) a memo. */
-const sendFee = (inputs: number, memoBytes: number, rate: number) => BigInt(Math.ceil((11 + 68 * inputs + 31 + 31 + (memoBytes ? memoBytes + 11 : 0)) * rate))
+const sendFee = (inputs: number, memoBytes: number, rate: number) => BigInt(Math.ceil((11 + INPUT_SIZE * inputs + 31 + 31 + (memoBytes ? memoBytes + 11 : 0)) * rate))
 
-export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string; blockcypher?: boolean }): ChainAdapter {
+export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string; blockcypher?: boolean; pauseMs?: number }): ChainAdapter {
   const coin: UtxoCoin | undefined = UTXO_COINS[chain.key]
   if (!coin) throw new Error(`${chain.name} is not a supported Bitcoin-family chain`)
   if (coin.legacy) return legacyUtxoAdapter(chain, coin, opts)
@@ -62,7 +64,15 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
 
   /** Fee rate in sats per vbyte for confirmation within about three blocks. */
   async function feeRate(): Promise<number> {
-    const estimates = await getJson<Record<string, number>>('/fee-estimates')
+    const res = await api('/fee-estimates')
+    if (res.status === 404) {
+      // litecoinspace.org does not have the Esplora estimates, only those of the mempool software it runs.
+      const { halfHourFee } = await getJson<{ halfHourFee?: number }>('/v1/fees/recommended')
+      if (typeof halfHourFee !== 'number') throw new Error(`The ${chain.name} node gave no fee estimate`)
+      return Math.max(1, Math.ceil(halfHourFee))
+    }
+    if (!res.ok) throw new Error(`${chain.name} node responded ${res.status} for /fee-estimates: ${(await res.text()).slice(0, 200)}`)
+    const estimates = (await res.json()) as Record<string, number>
     return Math.max(1, Math.ceil(estimates['3'] ?? estimates['6'] ?? 2))
   }
 
@@ -162,10 +172,10 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
       return tx.hex
     },
 
-    /** A send that spends every coin of the address and carries the longest memo. */
+    /** A send that spends every coin of the address worth its fee and carries the longest memo. */
     async sendCost(address) {
       const [utxos, rate] = await Promise.all([getJson<Utxo[]>(`/address/${address}/utxo`), feeRate()])
-      return sendFee(Math.max(1, utxos.length), MAX_MEMO, rate)
+      return sendAllCost(utxos.map((u) => BigInt(u.value)), INPUT_SIZE * rate, Number(sendFee(0, MAX_MEMO, rate)))
     },
 
     async waitForConfirmation(txId) {

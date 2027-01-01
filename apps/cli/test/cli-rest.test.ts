@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { chainer, home, KEY, lastError, ME, PASSWORD, SEED, standardWorld, TOKENS, ZERO } from './run.ts'
+import { chainer, DIAMOND, home, KEY, lastError, ME, PASSWORD, type Run, SEED, standardWorld, TOKENS, ZERO } from './run.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
 const settingsOf = (dir: string) => JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))
@@ -94,10 +94,43 @@ describe('remaining paths', { concurrency: 4 }, () => {
 
   // ---- stop-over gas ----
 
+  test('a limit lowered while the confirmation is open stops the command before any gas is sent', async (t) => {
+    const dir = await home(t)
+    const lowerThenAgree = () => {
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify({ maxUsdPerTransfer: 50 }))
+      return 'y\r'
+    }
+    const r = await chainer(dir, viaEthereum(), toLink, { tty: true, answers: [[/\[y\/N\] /, lowerThenAgree]] })
+    assert.match(r.out, /above your limit of \$50\.00; nothing was sent/)
+    assert.equal(r.broadcasts.length, 0)
+  })
+
   test('gas for a stop-over is sent first, then the route', async (t) => {
     const r = await chainer(await home(t), viaEthereum(), [...toLink, '--yes'])
     const at = (s: string) => r.out.indexOf(s)
     assert.deepEqual([at('Sending gas to eth first') >= 0, at('Sending gas to eth first') < at('Done. Received')], [true, true])
+  })
+
+  const deposits = (r: Run) => r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).length
+
+  test('a stop-over gas transfer that fails stops the command before the main transfer', async (t) => {
+    const r = await chainer(await home(t), viaEthereum({ status: 'FAILED' }), [...toLink, '--yes'])
+    assert.deepEqual([r.code, lastError(r.err), deposits(r)], [1, 'Error: The gas for eth did not arrive, so the main transfer was not started', 1])
+  })
+
+  test('a plan does not start when its stop-over gas failed', async (t) => {
+    const world = viaEthereum({ status: 'FAILED' })
+    const dir = await home(t)
+    const plan = join(dir, 'plan.yaml')
+    writeFileSync(plan, 'legs:\n  - { amount: 100, from: USDC@arb, to: USDC@eth }\n  - { amount: all, from: USDC@eth, to: LINK@eth }\n')
+    const r = await chainer(dir, world, ['pipeline', 'run', plan, '--yes'], { input: 'yes\n' })
+    assert.deepEqual([r.code, lastError(r.err), deposits(r)], [1, 'Error: The gas for eth did not arrive, so the main transfer was not started', 1])
+  })
+
+  test('a main transfer that fails gets no gas top-up', async (t) => {
+    const world = viaEthereum({ status: 'FAILED', routes: [{ from: 'USDC@arb', to: 'USDC@eth', tool: 'stargate', rate: 0.999 }, { from: 'USDC@arb', to: 'ETH@eth', tool: 'stargate', rate: 0.000333 }] })
+    const r = await chainer(await home(t), world, ['send', '100', 'USDC', 'arb', 'eth', '--yes'])
+    assert.deepEqual([r.code, r.out.includes('Extra:'), r.out.includes('Gas top-up:'), deposits(r)], [1, true, false, 1])
   })
 
   test('stop-over gas without a route to the chain’s coin stops before anything is sent', async (t) => {

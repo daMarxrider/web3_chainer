@@ -11,6 +11,7 @@ import {
   bitcoinAdapter,
   appChains,
   chainAddress,
+  checkTransferLimit,
   evmAdapter,
   findAccount,
   freezeNote,
@@ -18,6 +19,7 @@ import {
   findPipelineRoutes,
   findRoutes,
   formatUnits,
+  gasReserve,
   GEO_RESTRICTIONS,
   geoKeys,
   geoNotices,
@@ -48,6 +50,7 @@ import {
   transitAllowed,
   removeAddress,
   resolveRecipient,
+  isGasCoin,
   isNative,
   lifiProvider,
   estimateGasUsd,
@@ -62,6 +65,8 @@ import {
   stopOvers,
   type StopOver,
   planSweep,
+  sweepNotes,
+  sweepTarget,
   sdkStatus,
   cctpProvider,
   raydiumProvider,
@@ -82,7 +87,8 @@ import {
   routeEta,
   routeNetUsd,
   runPipeline,
-  saveSettings,
+  changedSettings,
+  changeSettings,
   solanaAdapter,
   testnetOf,
   thorchainProvider,
@@ -218,6 +224,8 @@ const { values: opts, positionals } = parsed
 
 const store = fileStore(dataDir())
 const settings = await loadSettings(store).catch(fail)
+/** Reads them again, for a process that has been running for a while: the app may have changed them since. */
+const refreshSettings = async () => void Object.assign(settings, await loadSettings(store))
 
 /** Runs on test networks are journalled apart from real ones; the wallet is shared. */
 const runStore: Store = opts.testnet
@@ -226,8 +234,8 @@ const runStore: Store = opts.testnet
 
 /** Text for the user. With --json it goes to stderr, so stdout carries nothing but the JSON. */
 const out = (line = '') => (opts.json ? console.error(line) : console.log(line))
-/** Prints each distinct warning about receiving a token its issuer can freeze. */
-const warnFreezable = (notes: (string | undefined)[]) => {
+/** Prints each distinct warning about the tokens received. */
+const warnReceived = (notes: (string | undefined)[]) => {
   for (const n of new Set(notes)) if (n) out(`Warning:   ${n}`)
 }
 const printJson = (value: unknown) => console.log(JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v), 2))
@@ -618,7 +626,7 @@ async function gasTopUpRoute(plan: Plan, sourceBalance: bigint, override?: strin
   }
 }
 
-/** Runs the gas top-up after the main transfer; a problem here never undoes or hides the main transfer. */
+/** Runs the gas top-up after a main transfer that arrived; a problem here never undoes or hides the main transfer. */
 async function runGasTopUp(route: Route | undefined, wallet: string): Promise<void> {
   if (!route) return
   out()
@@ -693,12 +701,17 @@ function printStopOvers(stops: StopTopUp[]): void {
 }
 
 /** Sends the stop-over gas before the main route starts; if one fails the main route is never started. */
-async function runStopOverTopUps(stops: StopTopUp[], wallet: string, accepted: string[]): Promise<void> {
+async function runStopOverTopUps(stops: StopTopUp[], wallet: string, accepted: string[], main: { request: Pick<QuoteRequest, 'from' | 'amount'>; toAmountUsd?: number }): Promise<void> {
+  if (stops.length === 0) return
+  // The main transfer reads the limit again when it starts; here so that no gas is sent ahead for a transfer that is refused then.
+  await refreshSettings()
+  if (!opts.testnet) checkTransferLimit(settings, main.request.from, main.request.amount, main.toAmountUsd)
   await assertOwnStops(store, stops.map((s) => s.stop.address))
   for (const s of stops) {
     out()
     out(`Sending gas to ${s.stop.chainKey} first`)
-    await execute(await buildPipeline(s.route, wallet, accepted))
+    const sent = await execute(await buildPipeline(s.route, wallet, accepted))
+    if (!sent) throw new Error(`The gas for ${s.stop.chainKey} did not arrive, so the main transfer was not started`)
   }
 }
 
@@ -719,7 +732,7 @@ async function sendCommand(args: string[]): Promise<void> {
     out(`Route:     ${routeVia(routes[0]!)}`)
     out(`Recipient: ${request.toAddress}`)
   }
-  warnFreezable([freezeNote(request.to, plan.toChain)])
+  warnReceived([freezeNote(request.to, plan.toChain)])
   const stops = await stopOverTopUps(routes[0]!, balance!, request.amount)
   printStopOvers(stops)
   const topUp = await gasTopUpRoute(plan, balance! - stops.reduce((s, t) => s + t.route.legs[0]!.request.amount, 0n))
@@ -730,9 +743,8 @@ async function sendCommand(args: string[]): Promise<void> {
   if (!accepted) return out('Cancelled: the location confirmation was not given. Nothing was sent.')
   // The stop-over wallets belong to the main route: they are stored before gas is sent to them.
   await saveTransit(routes[0]!)
-  await runStopOverTopUps(stops, plan.wallet, accepted)
-  await execute(await buildPipeline(routes[0]!, plan.wallet, accepted))
-  await runGasTopUp(topUp, plan.wallet)
+  await runStopOverTopUps(stops, plan.wallet, accepted, routes[0]!.legs[0]!)
+  if (await execute(await buildPipeline(routes[0]!, plan.wallet, accepted))) await runGasTopUp(topUp, plan.wallet)
 }
 
 // ---- sweep ----------------------------------------------------------------
@@ -755,12 +767,8 @@ async function sweepCommand(args: string[]): Promise<void> {
   const { holdings, skipped } = pickHoldings(sourceTokens.map((token, i) => ({ token, balance: balances[i]! })), wanted)
 
   // Where each token lands: one chosen token, or the same token on the destination.
-  const order = { listed: 0, screened: 1, unknown: 2, flagged: 3 } as const
-  // Same symbol on the destination: the best-trusted one, so a look-alike with the same symbol is never picked.
-  const destTokens = (await lifiTokens(fetchFn, toChain)).filter((d) => d.screening !== 'flagged').sort((a, b) => order[index.trust(a, toChain)] - order[index.trust(b, toChain)])
   const chosen = opts.target ? await lifiToken(fetchFn, toChain, opts.target) : undefined
-  if (chosen?.screening === 'flagged') throw new Error(`${chosen.symbol} on ${toChain.name} is flagged by LI.FI's token screening as a likely scam`)
-  const target = (t: Token): Token | undefined => chosen ?? destTokens.find((d) => (isNative(t) ? isNative(d) : d.symbol.toLowerCase() === t.symbol.toLowerCase()))
+  const target = sweepTarget(await lifiTokens(fetchFn, toChain), toChain, index, chosen)
 
   const { providers } = await runDeps()
   const chains = await allChains()
@@ -776,7 +784,7 @@ async function sweepCommand(args: string[]): Promise<void> {
 
   out(`Looking up routes for ${holdings.filter((h) => h.balance > 0n).length} token(s) on ${fromChain.name}...`)
   const holdingOf = (t: Token) => holdings.find((h) => h.token.address === t.address)?.balance ?? 0n
-  const plan = await planSweep({ holdings, target, findRoute, isGasCoin: (t) => isNative(t) || t.symbol.toLowerCase() === fromChain.nativeSymbol.toLowerCase() })
+  const plan = await planSweep({ holdings, target, findRoute, isGasCoin: (t) => isGasCoin(t, fromChain), keepBack: (q) => gasReserve(q, adapterFor(fromChain)) })
   plan.skipped.push(...skipped)
   if (opts.json) return printJson({ items: plan.items.map((i) => ({ from: i.from.symbol, to: i.to.symbol, amount: i.amount.toString(), via: routeVia(i.route), netUsd: routeNetUsd(i.route) })), skipped: plan.skipped.map((s) => ({ token: s.token.symbol, reason: s.reason })) })
   if (plan.items.length > 0) {
@@ -804,7 +812,7 @@ async function sweepCommand(args: string[]): Promise<void> {
   }
   out()
   out(`Recipient: ${toAddress} on ${toChain.name}`)
-  warnFreezable(plan.items.map((i) => freezeNote(i.to, toChain)))
+  warnReceived(sweepNotes(plan, toChain, index))
   if (opts['dry-run']) return out('Dry run: nothing was signed or sent.')
   if (!opts.yes && !(await confirm(`Send ${plan.items.length} transfer(s) one after the other?`))) return out('Cancelled.')
   const accepted = await geoAcceptance({ legs: plan.items.flatMap((i) => i.route.legs) })
@@ -819,7 +827,7 @@ async function sweepCommand(args: string[]): Promise<void> {
       checkLimit(item.amount, item.from)
       const stops = await stopOverTopUps(item.route, holdingOf(item.from), item.amount)
       printStopOvers(stops)
-      await runStopOverTopUps(stops, account.name, accepted)
+      await runStopOverTopUps(stops, account.name, accepted, item.route.legs[0]!)
       await execute(await buildPipeline(item.route, account.name, accepted))
     } catch (err) {
       out(`${item.from.symbol} stopped: ${(err as Error).message}`)
@@ -888,6 +896,7 @@ async function runSchedule(s: Schedule, mode: 'run' | 'check', begin: () => Prom
   let result = 'ok'
   try {
     out(`[${stamp()}] ${mode === 'check' ? 'Checking' : 'Running'} "${s.route}"`)
+    await refreshSettings()
     await routeCommand(['run', s.route])
     if (process.exitCode) result = 'a transfer stopped; see "chainer status"'
     // Only a run that got as far as sending can be "ok".
@@ -1053,11 +1062,11 @@ async function routeCommand(args: string[]): Promise<void> {
     if (!accepted) return out('Cancelled: the location confirmation was not given. Nothing was sent.')
     await unattended?.begin()
     await saveTransit(choice.route)
-    await runStopOverTopUps(stops, account.name, accepted)
+    await runStopOverTopUps(stops, account.name, accepted, choice.route.legs[0]!)
     const record = await buildPipeline(choice.route, account.name, accepted)
     if (saved.amount === 'all') record.legs[0]!.amount = 'all'
-    await execute(record)
-    return runGasTopUp(topUp, account.name)
+    if (await execute(record)) await runGasTopUp(topUp, account.name)
+    return
   }
   throw new Error('Use: chainer route save | save-sweep | list | show | remove | run')
 }
@@ -1096,8 +1105,9 @@ function printPipeline(record: PipelineRecord): void {
   record.legs.forEach((leg, i) => out(`${MARK[leg.state]} ${i + 1}. ${legText(leg)}`))
 }
 
-/** Unlocks the wallet and runs (or continues) a pipeline to the end, showing live status. */
-async function execute(record: PipelineRecord): Promise<void> {
+/** Unlocks the wallet and runs (or continues) a pipeline to the end, showing live status. Returns whether the funds arrived. */
+async function execute(record: PipelineRecord): Promise<boolean> {
+  await refreshSettings()
   const signer = await unlock(store, record.wallet, await askPassword())
   // Legs that start on a stop-over chain are signed by that chain's transit wallet.
   const others = new Map<string, Signer>()
@@ -1110,13 +1120,15 @@ async function execute(record: PipelineRecord): Promise<void> {
   }
   await assertOwnStops(store, record.legs.slice(0, -1).map((l) => l.toAddress))
   const deps = await runDeps()
-  process.once('SIGINT', () => {
+  const onInterrupt = () => {
     console.error(`\nStopped. A transaction already submitted continues on-chain; pick the run up again with "chainer resume ${record.id.slice(0, 8)}${opts.testnet ? ' --testnet' : ''}".`)
     // Without this, resuming would have to wait until the run counts as abandoned.
     void releaseClaims().finally(() => process.exit(130))
-  })
+  }
+  process.once('SIGINT', onInterrupt)
   if (!opts.json) out(`Run ${record.id.slice(0, 8)}`)
-  const result = await runPipeline(record, { store: runStore, settings: opts.testnet ? { ...settings, maxUsdPerTransfer: null } : settings, signer, signerFor: (name) => others.get(name)!, providers: deps.providers, adapterFor: deps.adapterFor, onEvent: liveView() })
+  // The handler is for this run only: the daemon carries out many in one process.
+  const result = await runPipeline(record, { store: runStore, settings: opts.testnet ? { ...settings, maxUsdPerTransfer: null } : settings, signer, signerFor: (name) => others.get(name)!, providers: deps.providers, adapterFor: deps.adapterFor, onEvent: liveView() }).finally(() => process.off('SIGINT', onInterrupt))
   if (opts.json) printJson(result)
   else if (result.state === 'done') {
     const last = result.legs.at(-1)!
@@ -1127,6 +1139,7 @@ async function execute(record: PipelineRecord): Promise<void> {
     out(`After fixing the cause, continue with "chainer resume ${result.id.slice(0, 8)}${opts.testnet ? ' --testnet' : ''}".`)
     process.exitCode = 1
   }
+  return result.state === 'done'
 }
 
 interface PlanFile {
@@ -1173,7 +1186,7 @@ async function pipelineCommand(sub: string | undefined, file: string | undefined
     out(`Plan with ${legs.length} leg${legs.length === 1 ? '' : 's'}, wallet ${account.name}${opts.testnet ? ', on test networks' : ''}:`)
     record.legs.forEach((leg, i) => out(`  ${i + 1}. ${legText(leg)}`))
   }
-  warnFreezable(freezeNotes)
+  warnReceived(freezeNotes)
   // Gas for the chains the plan stops on: needs a fixed first amount to size the extra against.
   let stops: StopTopUp[] = []
   const firstLeg = record.legs[0]!
@@ -1216,7 +1229,8 @@ async function pipelineCommand(sub: string | undefined, file: string | undefined
   if (!opts.yes && !(await confirm(`Run this plan${stops.length ? ' and send the gas for the stop-overs first' : ''}? Each leg starts by itself once the previous one has arrived.`))) return out('Cancelled.')
   // The bridges are picked while the plan runs, so the form covers every geo-restricted bridge it might use.
   record.geoAccepted = await askGeoForPlan()
-  await runStopOverTopUps(stops, account.name, record.geoAccepted)
+  // Gas is only sent ahead for a fixed first amount.
+  await runStopOverTopUps(stops, account.name, record.geoAccepted, { request: { from: firstLeg.from, amount: firstLeg.amount === 'all' ? 0n : BigInt(firstLeg.amount) } })
   // Gas for the last chain: only when the first leg has a fixed amount to base it on.
   const [first, last] = [record.legs[0]!, record.legs.at(-1)!]
   let topUp: Route | undefined
@@ -1227,8 +1241,7 @@ async function pipelineCommand(sub: string | undefined, file: string | undefined
     const topUpPlan: Plan = { request: { from: first.from, to: last.to, amount: BigInt(first.amount), fromAddress: first.fromAddress ?? record.fromAddress, toAddress: last.toAddress, slippage: settings.slippage }, fromChain, toChain, wallet: account.name }
     topUp = await gasTopUpRoute(topUpPlan, balance!, plan.gasTopUp)
   }
-  await execute(record)
-  await runGasTopUp(topUp, account.name)
+  if (await execute(record)) await runGasTopUp(topUp, account.name)
 }
 
 async function findRun(id: string | undefined): Promise<PipelineRecord> {
@@ -1279,13 +1292,12 @@ async function bookCommand(args: string[]): Promise<void> {
   }
   if (sub === 'add' && label && chainQuery && address) {
     const chain = findChain(await allChains(), chainQuery)
-    const next = addAddress(settings, { label, chainKey: chain.key, address }, (a) => adapterFor(chain).validateAddress(a))
-    await saveSettings(store, next)
+    await changeSettings(store, (saved) => addAddress(saved, { label, chainKey: chain.key, address }, (a) => adapterFor(chain).validateAddress(a)))
     return out(`Saved "${label}" on ${chain.name}.`)
   }
   if (sub === 'remove' && label) {
     const chain = chainQuery ? findChain(await allChains(), chainQuery) : undefined
-    await saveSettings(store, removeAddress(settings, label, chain?.key))
+    await changeSettings(store, (saved) => removeAddress(saved, label, chain?.key))
     return out(`Removed "${label}"${chain ? ` on ${chain.name}` : ''}.`)
   }
   throw new Error('Use: chainer book list | add <label> <chain> <address> | remove <label> [<chain>]')
@@ -1334,8 +1346,7 @@ async function configCommand(args: string[]): Promise<void> {
   } else {
     throw new Error('Use: chainer config show | set <key> <value> | rpc <chain> <url|default> | avoid <add|remove> <token>')
   }
-  await saveSettings(store, next)
-  printJson(next)
+  printJson(await changeSettings(store, (saved) => ({ ...saved, ...changedSettings(settings, next) })))
 }
 
 // ---- entry --------------------------------------------------------------

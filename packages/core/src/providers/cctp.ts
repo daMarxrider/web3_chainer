@@ -1,5 +1,7 @@
 import { encodeFunctionData, pad, type Address, type Hex } from 'viem'
 import { SOLANA_DEVNET_USDC } from '../chains/utxo-coins.ts'
+import { evmReader } from '../chains/evm-read.ts'
+import { solanaRpc } from '../chains/solana.ts'
 import { estimateGasUsd } from '../gastopup.ts'
 import { fetchJson } from '../http.ts'
 import type { Action, BridgeProvider, Chain, FetchFn, Quote, QuoteRequest, TransferStatus } from '../types.ts'
@@ -71,7 +73,19 @@ interface FeeEntry {
 }
 
 interface IrisMessages {
-  messages?: { status?: string; forwardState?: string; forwardTxHash?: string }[]
+  messages?: {
+    status?: string
+    /**
+     * Circle's API reference shows PENDING and COMPLETE. Its own SDK (@circle-fin/provider-cctp-v2) also has
+     * CONFIRMED, sent but not final yet, and FAILED.
+     */
+    forwardState?: string | null
+    /** The mint as sent by Circle; it can be there while the state is still PENDING. */
+    forwardTxHash?: string | null
+    /** The mint as seen on the destination chain. */
+    destinationMintTxHash?: string | null
+    decodedMessage?: { destinationDomain?: string } | null
+  }[]
 }
 
 const burnAbi = [
@@ -143,6 +157,18 @@ async function burnGasUsd(chains: Chain[], chainKey: string, fetchFn: FetchFn): 
   const { usd, why } = await estimateGasUsd(chain, fetchFn, 300_000n)
   if (usd === undefined) throw new Error(`the gas cost on ${chain.name} is unknown, so there is no quote: ${why}`)
   return usd
+}
+
+/** Whether a transaction went through on its chain; false while that is not known, also when the node does not answer. */
+async function succeeded(chain: Chain, fetchFn: FetchFn, txId: string): Promise<boolean> {
+  try {
+    if (chain.family !== 'solana') return (await evmReader(chain, fetchFn, { rpc: {} }).getTransactionReceipt({ hash: txId as Hex })).status === 'success'
+    const { value } = await solanaRpc(chain.rpcUrls, fetchFn)<{ value: ({ err: unknown; confirmationStatus?: string } | null)[] }>('getSignatureStatuses', [[txId], { searchTransactionHistory: true }])
+    return !!value[0] && !value[0].err && ['confirmed', 'finalized'].includes(value[0].confirmationStatus ?? '')
+  } catch {
+    // Not mined yet or no answer: asked again with the next status.
+    return false
+  }
 }
 
 export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider {
@@ -247,8 +273,18 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
       }
       const message = body.messages?.[0]
       if (!message) return { state: 'pending', detail: 'Waiting for Circle to see the burn' }
-      if (message.forwardTxHash) return { state: 'done', detail: 'Minted by the Forwarding Service', destTxId: message.forwardTxHash }
-      if (message.forwardState?.toUpperCase() === 'FAILED') return { state: 'failed', detail: 'The Forwarding Service reported a failure; the USDC is burned and can still be minted by hand with the attestation' }
+      const state = message.forwardState?.toUpperCase()
+      const mint = message.destinationMintTxHash ?? message.forwardTxHash ?? undefined
+      const done: TransferStatus = { state: 'done', detail: 'Minted by the Forwarding Service', destTxId: mint }
+      if (state === 'FAILED') return { state: 'failed', detail: 'The Forwarding Service reported a failure; the USDC is burned and can still be minted by hand with the attestation' }
+      if (state === 'COMPLETE' || message.destinationMintTxHash) return done
+      // Any other state with a transaction, also one Circle adds later: the destination chain decides, so it cannot wait for ever.
+      if (mint && state !== 'PENDING') {
+        const to = CCTP_CHAINS.find((c) => String(c.domain) === message.decodedMessage?.destinationDomain && c.testnet === !!ref.testnet)
+        const chain = chains.find((c) => c.id === to?.id)
+        if (chain && (await succeeded(chain, fetchFn, mint))) return done
+        return { state: 'pending', detail: `${state ? `Circle reports the mint as "${state}"` : 'Circle has sent the mint'}; waiting until it is confirmed on ${chain?.name ?? 'the destination chain'}` }
+      }
       return { state: 'pending', detail: message.status === 'complete' ? 'Attested; waiting for the mint on the destination chain' : 'Waiting for the attestation' }
     },
   }

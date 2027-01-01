@@ -10,8 +10,8 @@ import { forAll, type Gen } from '../../../testing/prop.ts'
 import { defaultSettings, findRoutes, MAYA, THORCHAIN, thorProvider, type Chain, type QuoteRequest, type ThorConfig, type Token } from '../src/index.ts'
 
 const CHAINS: Chain[] = [
-  { family: 'evm', key: 'eth', id: 1, name: 'Ethereum', nativeSymbol: 'ETH', rpcUrls: [], testnet: false },
-  { family: 'bitcoin', key: 'btc', id: 20000000000001, name: 'Bitcoin', nativeSymbol: 'BTC', rpcUrls: [], testnet: false },
+  { family: 'evm', key: 'eth', id: 1, name: 'Ethereum', nativeSymbol: 'ETH', rpcUrls: [], testnet: false, nativePriceUsd: 2000 },
+  { family: 'bitcoin', key: 'btc', id: 20000000000001, name: 'Bitcoin', nativeSymbol: 'BTC', rpcUrls: [], testnet: false, nativePriceUsd: 60_000 },
 ]
 const ETH: Token = { chainKey: 'eth', address: ZERO_ADDRESS, symbol: 'ETH', decimals: 18 }
 const BTC: Token = { chainKey: 'btc', address: 'bitcoin', symbol: 'BTC', decimals: 8 }
@@ -31,7 +31,7 @@ const TRADING: State = { ETH: {}, BTC: {}, DOGE: {} }
 function node(state: State, quoteRefusal?: string) {
   const asked: string[] = []
   const vaults = Object.entries(state).flatMap(([chain, flags]) => (flags === 'missing' ? [] : [{ chain, address: `${chain}-vault`, halted: false, ...flags }]))
-  const quote = { inbound_address: 'ETH-vault', expiry: 4102444800, memo: '=:b:bc1qme', expected_amount_out: '1000000', fees: { total: '1' } }
+  const quote = { inbound_address: 'ETH-vault', expiry: 4102444800, memo: '=:b:bc1qme', expected_amount_out: '1000000', recommended_gas_rate: '15', gas_rate_units: 'gwei', fees: { total: '1' } }
   const answers: Record<string, () => Response> = {
     pools: () => jsonResponse(['ETH.ETH', 'BTC.BTC'].map((asset) => ({ asset, status: 'Available' }))),
     inbound_addresses: () => jsonResponse(vaults),

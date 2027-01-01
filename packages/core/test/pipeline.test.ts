@@ -462,3 +462,65 @@ test('a later leg sending "all" forwards only what arrived, not what was already
   await runPipeline(newPipeline('main', ME, legs), w.deps(memoryStore()))
   assert.deepEqual(w.sent.map((q) => q.request.amount), [1_000_000n, 500_000n])
 })
+
+// ---- legs that do not continue with what the leg before delivered ----
+
+/** Two legs, A to HUB1 and HUB1 to Z, in a world where another token on the hub's chain is held too. */
+const OTHER: Token = { ...token('h1', 'WETH'), priceUsd: 3000 }
+function twoLegs() {
+  const w = world([[A, HUB1, 1], [HUB1, Z, 1], [OTHER, Z, 1]], [[A, 1_000_000n], [OTHER, 9_000_000n]])
+  const legs = [
+    { from: A, to: HUB1, amount: '1000000', toAddress: ME },
+    { from: HUB1, to: Z, amount: 'all', toAddress: ME },
+  ]
+  return { w, legs }
+}
+
+test('a plan whose leg sends another token or starts on another chain than the leg before ends with is refused', () => {
+  const { legs } = twoLegs()
+  const second = (from: Token) => () => newPipeline('main', ME, [legs[0]!, { ...legs[1]!, from }])
+  assert.throws(second(OTHER), /^Error: Leg 2 must send the token leg 1 delivers, USDC \(0xh1USDC\), not WETH \(0xh1WETH\)$/)
+  assert.throws(second({ ...HUB1, chainKey: 'h2' }), /^Error: Leg 2 must start on the chain leg 1 ends on$/)
+})
+
+test('EVM addresses continue a plan in any case, Solana ones only as they are', () => {
+  const { legs } = twoLegs()
+  const joined = (to: string, from: string) => () => newPipeline('main', ME, [{ ...legs[0]!, to: { ...HUB1, address: to } }, { ...legs[1]!, from: { ...HUB1, address: from } }])
+  assert.doesNotThrow(joined('0xABCD', '0xabcd'))
+  assert.doesNotThrow(joined('So1aNa', 'So1aNa'))
+  assert.throws(joined('So1aNa', 'So1ana'), /Leg 2 must send the token/)
+})
+
+test('a run from the journal whose legs do not connect sends nothing, not even its first leg', async () => {
+  const { w, legs } = twoLegs()
+  const record = newPipeline('main', ME, legs)
+  record.legs[1]!.from = OTHER
+  const result = await runPipeline(record, w.deps(memoryStore()))
+  assert.deepEqual([result.state, w.sent.length], ['failed', 0])
+  assert.match(result.legs[0]!.error!, /^Leg 2 must send the token leg 1 delivers.*Nothing was sent\.$/)
+})
+
+test('a run whose first leg is done and whose next does not connect stops there, with the first leg kept as done', async () => {
+  const { w, legs } = twoLegs()
+  const store = memoryStore()
+  const record = newPipeline('main', ME, legs)
+  record.legs[1]!.from = OTHER
+  Object.assign(record.legs[0]!, { state: 'done', received: '1000000' })
+  const result = await runPipeline(record, w.deps(store))
+  assert.deepEqual([w.sent.length, w.balances.get(OTHER.address), result.legs.map((l) => l.state)], [0, 9_000_000n, ['done', 'failed']])
+  assert.match(result.legs[1]!.error!, /Nothing was sent for this leg; what the legs before delivered is in the wallet\.$/)
+})
+
+test('a transfer already under way is still followed to its end when its leg does not connect', async () => {
+  const { w, legs } = twoLegs()
+  const store = memoryStore()
+  // The second leg went out as a valid one; the journal then says another token, as an older version could write.
+  const done = await runPipeline(newPipeline('main', ME, legs), w.deps(store))
+  const transfer = (await getTransfer(store, done.legs[1]!.transferId!))!
+  await store.set(`transfers/${transfer.id}.json`, JSON.stringify({ ...transfer, state: 'submitted' }))
+  done.legs[0]!.to = OTHER
+  done.legs[1]!.state = 'running'
+  await store.set(`pipelines/${done.id}.json`, JSON.stringify(done))
+  const resumed = await runPipeline(done, w.deps(store))
+  assert.deepEqual([resumed.state, w.sent.length], ['done', 2])
+})

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { coin, memoryStore, must, quoteOf, requestOf } from '../../../testing/kit.ts'
-import { atomiqProvider, executeQuote, getTransfer, NotSentError, trackTransfer, type Action, type ChainAdapter, type Quote, type Signer, type TransferRecord } from '../src/index.ts'
+import { atomiqProvider, executeQuote, getTransfer, NotSentError, RunBusyError, trackTransfer, type Action, type ChainAdapter, type Quote, type Signer, type TransferRecord } from '../src/index.ts'
 
 // ---- fixtures ----
 
@@ -73,7 +73,7 @@ async function setup(t: TestContext, opts: { state?: number; seesPayment?: boole
   const deps = { store: memoryStore(), provider, adapter, signer, adapterFor: () => adapter, onEvent: (_: TransferRecord, m: string) => said.push(m), id: 't' }
   const quote: Quote = { ...quoteOf(requestOf(coin('btc', 'BTC'), coin('sol', 'SOL'), 50_000n)), provider: 'atomiq', raw: { swap }, statusRef: { dir: 'frombtc', swapId: 'swap-1' } }
   const saved = async () => must(await getTransfer(deps.store, 't'), 'a journal entry')
-  return { deps, paid, said, saved, start: () => executeQuote(quote, 'main', signer, deps), resume: async () => trackTransfer(await saved(), deps) }
+  return { swap, deps, paid, said, saved, start: () => executeQuote(quote, 'main', signer, deps), resume: async () => trackTransfer(await saved(), deps) }
 }
 
 /** A journal entry of a swap whose address is open, as some version of the app left it. */
@@ -146,4 +146,76 @@ await test('an old journal whose swap address was never opened can still be paid
   await s.deps.store.set('journal/t.json', JSON.stringify(openSwap({ step: 'committing' })))
   const end = await s.resume()
   assert.deepEqual([end.state, s.paid.length], ['done', 1])
+})
+
+// ---- a run another window or process has taken over ----
+
+/** Lets the first `times` questions pass; from then on another side has the run, and has noted its payment. */
+function takenOverAfter(s: Awaited<ReturnType<typeof setup>>, times: number) {
+  let asked = 0
+  Object.assign(s.deps, {
+    beforeSign: async () => {
+      if (++asked <= times) return
+      await s.deps.store.set('journal/t.json', JSON.stringify(openSwap({ btcPayment: 'sent', btcTx: 'theirs' })))
+      throw new RunBusyError('taken over')
+    },
+  })
+}
+
+await test('a run taken over while the swap address was opening neither pays it nor overwrites the note of the payment', async (t) => {
+  const s = await setup(t)
+  takenOverAfter(s, 2) // before the swap and before opening the address
+  await assert.rejects(s.start(), RunBusyError)
+  assert.deepEqual([s.paid.length, (await s.saved()).providerState?.btcTx], [0, 'theirs'])
+})
+
+await test('a run taken over right before the payment does not pay', async (t) => {
+  const s = await setup(t)
+  takenOverAfter(s, 3)
+  await assert.rejects(s.start(), RunBusyError)
+  assert.deepEqual([s.paid.length, (await s.saved()).providerState?.btcTx], [0, 'theirs'])
+})
+
+await test('a resumed run that was taken over does not pay', async (t) => {
+  const s = await setup(t, { state: S.CLAIM_COMMITED })
+  await s.deps.store.set('journal/t.json', JSON.stringify(openSwap({ btcPayment: 'none' })))
+  takenOverAfter(s, 0)
+  await assert.rejects(s.resume(), RunBusyError)
+  assert.deepEqual([s.paid.length, (await s.saved()).providerState?.btcTx], [0, 'theirs'])
+})
+
+for (const where of ['commit', 'waitTillCommited'] as const) {
+  await test(`a run taken over while asleep, whose ${where} then fails, keeps the other side's note of the payment`, async (t) => {
+    const s = await setup(t)
+    let taken = false
+    Object.assign(s.deps, { beforeSign: () => (taken ? Promise.reject(new RunBusyError('taken over')) : Promise.resolve()) })
+    const commit = s.swap.commit
+    const othersPay = async () => {
+      taken = true
+      const now = await s.saved()
+      await s.deps.store.set('journal/t.json', JSON.stringify({ ...now, state: 'submitted', txId: 'commit-tx', providerState: { ...now.providerState, btcPayment: 'sent', btcTx: 'theirs' } }))
+      throw new Error('fetch failed')
+    }
+    if (where === 'commit') s.swap.commit = async (...args) => { await commit(...args); return othersPay() }
+    else s.swap.waitTillCommited = othersPay
+    await assert.rejects(s.start(), RunBusyError)
+    assert.equal((await s.saved()).providerState?.btcPayment, 'sent')
+    Object.assign(s.deps, { beforeSign: undefined })
+    await s.resume()
+    assert.equal(s.paid.length, 0)
+  })
+}
+
+await test('a commit that is only ready long after the run was last known to be ours is not sent', async (t) => {
+  const s = await setup(t)
+  let sent = false
+  const commit = s.swap.commit
+  s.swap.commit = async (...args) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 61_000 })
+    const result = await commit(...args)
+    sent = true
+    return result
+  }
+  await assert.rejects(s.start(), /took too long; nothing was sent/)
+  assert.deepEqual([sent, (await s.saved()).state], [false, 'failed'])
 })

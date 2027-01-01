@@ -1,3 +1,4 @@
+import { changedSettings } from '@chainer/core'
 import { h, replace } from '../dom.ts'
 import { engine } from '../engine.ts'
 import { disableFingerprint, enableFingerprint, fingerprintStatus } from '../fingerprint.ts'
@@ -13,9 +14,13 @@ const HELP_LIMIT = 'A single transfer worth more than this is refused before any
 const HELP_AVOID = 'Token symbols separated by commas. A route that would pass through one of them, or deliver it, is not offered.'
 const HELP_GAS = 'Multiple: that many times the estimated gas cost of the next step. Fixed: always that value in dollars. Off: never send gas ahead.'
 
+/** Without the last digits that turning a fraction into percent and back adds (0.007 * 100 = 0.7000000000000001). */
+const rounded = (n: number) => Number(n.toPrecision(12))
+
 /** Look, network mode and defaults. Everything here is stored on this device. */
 export async function settingsScreen(sheet: HTMLElement): Promise<void> {
-  const s = engine.settings
+  await engine.load()
+  let s = engine.settings
   const saved = h('p', { class: 'hint', role: 'status' })
   const flash = (text: string) => {
     saved.textContent = text
@@ -26,7 +31,7 @@ export async function settingsScreen(sheet: HTMLElement): Promise<void> {
     h('label', { class: 'check block' }, h('input', { type: 'radio', name: 'theme', value, checked: prefs().theme === value, onChange: async () => { await savePrefs({ theme: value }); flash(`${label} theme on`) } }), h('span', {}, h('strong', {}, label), ' ', text))
 
   const prefer = h('select', { name: 'prefer', id: 's-prefer' }, [['cheapest', 'Cheapest (most received)'], ['fastest', 'Fastest']].map(([v, l]) => h('option', { value: v, selected: s.prefer === v }, l)))
-  const slippage = h('input', { name: 'slippage', id: 's-slippage', inputmode: 'decimal', value: String(s.slippage * 100), class: 'num narrow' })
+  const slippage = h('input', { name: 'slippage', id: 's-slippage', inputmode: 'decimal', value: String(rounded(s.slippage * 100)), class: 'num narrow' })
   const hops = h('input', { name: 'hops', id: 's-hops', type: 'number', min: '1', max: '5', value: String(s.maxHops), class: 'num narrow' })
   const limit = h('input', { name: 'limit', id: 's-limit', inputmode: 'decimal', value: s.maxUsdPerTransfer === null ? '' : String(s.maxUsdPerTransfer), placeholder: 'no limit', class: 'num narrow' })
   const gasMode = h('select', { name: 'gasMode', id: 's-gasmode' }, [['multiplier', 'A multiple of the estimated gas cost'], ['fixed', 'A fixed value'], ['off', 'Off']].map(([v, l]) => h('option', { value: v, selected: s.gasTopUp.mode === v }, l)))
@@ -41,7 +46,7 @@ export async function settingsScreen(sheet: HTMLElement): Promise<void> {
       e.preventDefault()
       err.textContent = ''
       try {
-        const sl = Number(slippage.value) / 100
+        const sl = rounded(Number(slippage.value) / 100)
         if (!(sl > 0 && sl < 0.5)) throw new Error('Slippage must be between 0 and 50 percent')
         const mh = Number(hops.value)
         if (!Number.isInteger(mh) || mh < 1 || mh > 5) throw new Error('Most legs must be a whole number from 1 to 5')
@@ -51,8 +56,13 @@ export async function settingsScreen(sheet: HTMLElement): Promise<void> {
         if (!(gm >= 0.5 && gm <= 20)) throw new Error('The gas multiplier must be between 0.5 and 20')
         const gf = Number(gasFixed.value)
         if (!(gf >= 0.1 && gf <= 50)) throw new Error('The fixed gas value must be between $0.10 and $50')
-        await engine.saveSettings({ ...engine.settings, prefer: prefer.value as 'cheapest' | 'fastest', slippage: sl, maxHops: mh, maxUsdPerTransfer: lim, avoidTokens: avoid.value.split(',').map((x) => x.trim()).filter(Boolean), gasTopUp: { mode: gasMode.value as 'off' | 'multiplier' | 'fixed', multiplier: gm, fixedUsd: gf } })
-        flash('Saved')
+        const form = { prefer: prefer.value as 'cheapest' | 'fastest', slippage: sl, maxHops: mh, maxUsdPerTransfer: lim, avoidTokens: avoid.value.split(',').map((x) => x.trim()).filter(Boolean), gasTopUp: { mode: gasMode.value as 'off' | 'multiplier' | 'fixed', multiplier: gm, fixedUsd: gf } }
+        // Only what was changed here; the rest may have been changed elsewhere since this screen was opened.
+        const changed = changedSettings(s, form)
+        await engine.changeSettings((saved) => ({ ...saved, ...changed }))
+        s = { ...s, ...changed }
+        const elsewhere = Object.keys(changedSettings(engine.settings, form)).length > 0
+        flash(elsewhere ? 'Saved. Other settings were changed outside this screen; open it again to see them.' : 'Saved')
       } catch (e2) {
         err.textContent = (e2 as Error).message
       }
