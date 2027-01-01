@@ -261,7 +261,7 @@ npm run tauri -w @chainer/gui -- android dev          # runs on a connected phon
 npm run tauri -w @chainer/gui -- android build --apk  # release APK, under apps/gui/src-tauri/gen/android/app/build/outputs/apk
 ```
 
-The release APK is built unsigned (Android will not install it as it is). Releases are signed on the maintainer's machine so the key never goes to GitHub; see *Signed Android releases* under Versions. The build needs a good deal of memory: do not run the emulator while it builds on a machine with 16 GB or less. On a phone the wallet stays in the app's private storage, excluded from cloud backup and device transfer, and Android's back button closes dialogs.
+The release APK is built unsigned (Android will not install it as it is). Releases are signed on the maintainer's machine so the key never goes to GitHub; see *Signed Android releases* under Versions. The build needs a good deal of memory: do not run the emulator while it builds on a machine with 16 GB or less. On a phone the wallet stays in the app's private storage, excluded from cloud backup and device transfer, and Android's back button closes dialogs. While a seed phrase is shown, or the field to import one is open, Android keeps the window out of screenshots and the recent-apps view; write the words down instead.
 
 In the desktop app the network requests go through Tauri's HTTP plugin (the window itself may not call other origins) and a content security policy limits the page to its own files. The wallet and journal stay in the app's own storage on this machine.
 
