@@ -1,4 +1,5 @@
 import { createPublicClient, http } from 'viem'
+import type { Route } from './pipeline.ts'
 import type { GasTopUpSetting } from './settings.ts'
 import { isNative } from './tokens.ts'
 import type { Chain, FetchFn, Token } from './types.ts'
@@ -151,4 +152,30 @@ export function stopOvers(route: { legs: { request: { from: Token; to: Token; to
  */
 export function stopOverUsd(setting: GasTopUpSetting, stop: StopOver, estimate: GasEstimate | undefined): { usd?: number; why?: string } {
   return gasTopUpUsd(setting, stop.nextCostUsd > 0 ? { usd: stop.nextCostUsd } : estimate)
+}
+
+/** A small transfer that puts gas on a chain the main route stops on, sent before the route starts. */
+export interface StopTopUp {
+  stop: StopOver
+  route: Route
+  usd: number
+}
+
+/** What a list of gas transfers takes out of the wallet, in the token the main transfer sends. */
+export const spentOnGas = (stops: StopTopUp[]): bigint => stops.reduce((sum, t) => sum + t.route.legs[0]!.request.amount, 0n)
+
+/** Whether two stop-overs are paid for by the same coins: the same address on the same chain. */
+export const sameStop = (a: StopOver, b: StopOver): boolean => a.chainKey === b.chainKey && a.address === b.address
+
+/**
+ * The gas transfers to send now, out of those the user `confirmed`, for a transfer confirmed earlier (a sweep
+ * runs its transfers one after the other). `lacking` are its stop-overs that hold no gas at this moment. One
+ * that got some meanwhile is left out; one whose gas was never confirmed stops the transfer.
+ */
+export function confirmedStops(confirmed: StopTopUp[], lacking: StopOver[]): StopTopUp[] {
+  return lacking.map((stop) => {
+    const found = confirmed.find((t) => sameStop(t.stop, stop))
+    if (!found) throw new Error(`The stop-over on ${stop.chainKey} has no gas, and sending some there first was not part of what you confirmed; nothing was sent`)
+    return found
+  })
 }

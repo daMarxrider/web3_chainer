@@ -4,7 +4,7 @@ import { engine, type GasPlan } from '../engine.ts'
 import { help, type HelpText } from '../help.ts'
 import { icon } from '../icons.ts'
 import { tokenPicker, trustNote } from '../tokenpicker.ts'
-import { askText, confirmRun } from './confirm.ts'
+import { askText, confirmRun, gasNotes, gasRows, routeCost, routeVia } from './confirm.ts'
 import { showJob } from './job.ts'
 import { resumeRun } from './resume.ts'
 
@@ -18,8 +18,6 @@ interface Form {
 }
 /** Kept while the person moves between screens. */
 const form: Form = { fromSymbol: '', amount: '', toSymbol: '', recipient: '' }
-
-const routeVia = (route: Route) => route.legs.map((q) => `${q.provider}/${q.tool}`).join(' > ')
 
 // ---- what the help buttons on this screen say ----
 
@@ -208,7 +206,7 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
           h('th', { scope: 'row', class: 'via-cell' }, routeLabel(r), geoKeys(r.legs).length ? h('span', { class: 'tag' }, 'region') : null),
           h('td', { class: 'num strong' }, `${amount(last(r).toAmount, req.to)} ${req.to.symbol}`),
           h('td', { class: 'num' }, amount(last(r).toAmountMin, req.to)),
-          h('td', { class: 'num' }, usd(r.legs.reduce((s, q) => s + q.costUsd, 0))),
+          h('td', { class: 'num' }, routeCost(r)),
           h('td', { class: 'num' }, usd(routeNetUsd(r))),
           h('td', { class: 'num' }, duration(routeEta(r))),
         ),
@@ -247,19 +245,18 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
       ['You send', `${req.wholeBalance ? `whole balance, now ${amount(req.amount, req.from)}` : amount(req.amount, req.from)} ${req.from.symbol} from ${req.fromChain.name}${req.wholeBalance && isGasCoin(req.from, req.fromChain) ? ', less what the gas needs' : ''}`],
       ['You receive', `${amount(last.toAmount, req.to)} ${req.to.symbol} on ${req.toChain.name}`],
       ['At worst', `${amount(last.toAmountMin, req.to)} ${req.to.symbol}`],
-      ['Gas and fees', usd(route.legs.reduce((s, q) => s + q.costUsd, 0))],
+      ['Gas and fees', routeCost(route)],
       ['Route', routeVia(route)],
       ['Time', `about ${duration(routeEta(route))}`],
       ['Recipient', req.toAddress],
-      ...gas.stops.map((t): [string, string] => ['Gas ahead', `${amount(t.route.legs[0]!.request.amount, req.from)} ${req.from.symbol} into ${byName(t.stop.chainKey)}'s coin first (the next leg needs it), via ${routeVia(t.route)}`]),
-      ...(gas.topUp ? ([['Gas top-up', `${amount(gas.topUp.legs[0]!.request.amount, req.from)} ${req.from.symbol} into ${byName(req.toChain.key)}'s coin after the transfer (the recipient has none there)`]] as [string, string][]) : []),
+      ...gasRows(gas, byName),
     ]
     const accepted = await confirmRun(sheet, {
       title: 'Confirm transfer',
       rows,
       routes: [route, ...engine.gasRoutes(gas)],
       confirmLabel: 'Send now',
-      notes: [...req.tokenNotes, ...(gas.topUpNote && engine.settings.gasTopUp.mode !== 'off' ? [`No gas top-up: ${gas.topUpNote}.`] : [])],
+      notes: [...req.tokenNotes, ...gasNotes(gas)],
     })
     if (!accepted) return
     void showJob(sheet, 'Transfer in progress', byName, (onEvent) => engine.runWithGas(route, accepted, onEvent, gas, { wholeBalance: req.wholeBalance }), () => void transferScreen(sheet))

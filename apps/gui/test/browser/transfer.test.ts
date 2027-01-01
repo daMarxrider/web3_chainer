@@ -221,6 +221,15 @@ describe('the Transfer screen', { concurrency: 6, skip: browserMissing }, () => 
     assert.deepEqual([await page.text('.job-result'), await page.text('.statusbar .job-text'), sends(page)], ['Done. Received 99.9 USDC at 0x9858Ef…aEda94.', 'Transfer finished', 2])
   })
 
+  test('an amount the bridge did not report is called expected', async (t) => {
+    const page = await transferScreen(t, standardWorld({ received: 'unreported' }))
+    await toReview(page)
+    await page.click('dialog[open] button', 'Send now')
+    await page.waitFor('document.querySelector(".job-result .banner.ok")', 30_000)
+    assert.equal(await page.text('.job-result'), 'Done. Expected 99.9 USDC at 0x9858Ef…aEda94; the amount that arrived was not reported.')
+    assert.match(await page.text('ol.jobs'), /expected 99\.9 USDC, arrival amount not reported/)
+  })
+
   test('the job view lists each step in its log, and Back returns to the form', async (t) => {
     const page = await transferScreen(t)
     await toReview(page)
@@ -271,7 +280,7 @@ describe('the Transfer screen', { concurrency: 6, skip: browserMissing }, () => 
     const page = await transferScreen(t, world)
     await toReview(page)
     await page.waitFor('[...document.querySelectorAll("dialog[open] dt")].some((d) => d.textContent === "Gas top-up")')
-    assert.equal(await page.evaluate('[...document.querySelectorAll("dialog[open] dt")].find((d) => d.textContent === "Gas top-up").nextElementSibling.textContent'), "0.9 USDC into Base's coin after the transfer (the recipient has none there)")
+    assert.equal(await page.evaluate('[...document.querySelectorAll("dialog[open] dt")].find((d) => d.textContent === "Gas top-up").nextElementSibling.textContent'), "0.9 USDC into Base's coin after the transfer (the recipient has none there), via lifi/stargate, gas and fees $0.10")
   })
 
   test('sending "all" says it sends the whole balance', async (t) => {

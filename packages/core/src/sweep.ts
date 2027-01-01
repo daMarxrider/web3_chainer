@@ -1,3 +1,4 @@
+import type { StopOver, StopTopUp } from './gastopup.ts'
 import { routeNetUsd, type Route } from './pipeline.ts'
 import { freezeNote, TRUST_RANK, trustNote, type TokenIndex } from './tokenlist.ts'
 import { isNative } from './tokens.ts'
@@ -14,6 +15,8 @@ export interface SweepItem {
   to: Token
   amount: bigint
   route: Route
+  /** Gas sent ahead to the chains the route stops on, before this transfer (see planSweepGas). */
+  gas?: StopTopUp[]
 }
 export interface SweepSkip {
   token: Token
@@ -172,6 +175,27 @@ export async function planSweep(input: SweepInput): Promise<SweepPlan> {
       }
       if (route && !why) items.push({ from: native.token, to, amount, route })
       else skipped.push({ token: native.token, reason: why ?? 'no route' })
+    }
+  }
+  return { items, skipped }
+}
+
+/**
+ * Works out the gas every transfer of a sweep has to send ahead, so that it can be confirmed with the
+ * sweep. `gasFor` plans it for one transfer, leaving out the stop-overs in `covered`: what an earlier
+ * transfer sends there serves the later ones too. A transfer whose gas cannot be arranged is skipped.
+ */
+export async function planSweepGas(plan: SweepPlan, gasFor: (item: SweepItem, covered: StopOver[]) => Promise<StopTopUp[]>): Promise<SweepPlan> {
+  const items: SweepItem[] = []
+  const skipped = [...plan.skipped]
+  const covered: StopOver[] = []
+  for (const item of plan.items) {
+    try {
+      const gas = await gasFor(item, covered)
+      covered.push(...gas.map((t) => t.stop))
+      items.push({ ...item, gas })
+    } catch (err) {
+      skipped.push({ token: item.from, reason: (err as Error).message })
     }
   }
   return { items, skipped }
