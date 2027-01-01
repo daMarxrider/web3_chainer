@@ -29,6 +29,8 @@ interface AtSlot<T> {
 function readSigned(wire: string): { signature: string; blockhash?: string } {
   const transaction = getTransactionDecoder().decode(getBase64Encoder().encode(wire))
   const message = getCompiledTransactionMessageDecoder().decode(transaction.messageBytes)
+  // Its instructions are laid out differently, so a durable nonce would go unnoticed.
+  if (message.version === 1) throw new Error('Transactions of version 1 are not read here')
   const usesNonce = message.instructions.some((ix) => message.staticAccounts[ix.programAddressIndex] === SYSTEM_PROGRAM && ADVANCE_NONCE.every((byte, i) => ix.data?.[i] === byte))
   return { signature: getSignatureFromTransaction(transaction), blockhash: usesNonce ? undefined : message.lifetimeToken }
 }
@@ -36,7 +38,7 @@ function readSigned(wire: string): { signature: string; blockhash?: string } {
 /**
  * What the journal keeps of a signed transaction, asked right before it is broadcast: its blockhash, and a slot
  * at which the chain accepted that. This also works for a transaction somebody else built, whose last valid
- * block height is not known. Undefined when the transaction never expires or no node confirms the blockhash:
+ * block height is not known. Undefined when the transaction never expires, has version 1 or no node confirms the blockhash:
  * it is sent all the same, but then it can never be called expired later.
  */
 export async function solanaSentDetails(rpc: SolanaRpc, wire: string): Promise<SentDetails | undefined> {
