@@ -1,4 +1,4 @@
-import { NotSentError } from './errors.ts'
+import { NotSentError, RunBusyError } from './errors.ts'
 import type { BridgeProvider, ChainAdapter, Quote, RunContext, Signer, Store, Token, TransferStatus } from './types.ts'
 
 /**
@@ -82,6 +82,7 @@ function runContext(record: TransferRecord, deps: TransferDeps): RunContext {
       return record.providerState
     },
     say: (message) => deps.onEvent(record, message),
+    beforeSign: async () => deps.beforeSign?.(),
     async checkpoint(patch) {
       if (patch.state) record.providerState = { ...record.providerState, ...patch.state }
       if (patch.txId) {
@@ -131,6 +132,8 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
       await deps.beforeSign?.()
       return await finishRun(record, await deps.provider.run(quote, runContext(record, deps)), store)
     } catch (err) {
+      // The side that took over writes the journal now; this older copy could undo its note of a payment.
+      if (err instanceof RunBusyError) throw err
       // Before the first checkpoint with a txId nothing left the wallet; after it the run can be resumed.
       if (record.state === 'created') record.state = 'failed'
       record.error = (err as Error).message
@@ -173,6 +176,7 @@ export async function trackTransfer(record: TransferRecord, deps: TransferDeps):
     try {
       return await finishRun(record, await provider.resume(runContext(record, deps)), store)
     } catch (err) {
+      if (err instanceof RunBusyError) throw err
       record.error = (err as Error).message
       await save(store, record)
       throw err

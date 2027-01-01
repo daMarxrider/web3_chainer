@@ -1,5 +1,6 @@
 import { formatUnits } from 'viem'
 import { claim, CLAIM_WAIT_TEXT, isClaimed, type Claim } from './claims.ts'
+import { RunBusyError } from './errors.ts'
 import { geoAllowed } from './geo.ts'
 import { checkTransferLimit } from './limit.ts'
 import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
@@ -347,9 +348,6 @@ async function deliveredBy(previous: PipelineLeg, leg: PipelineLeg, balanceNow: 
     await sleep(deps.pollMs ?? 10_000)
   }
 }
-
-/** The run is being carried out somewhere else, so this side must leave it alone. */
-export class RunBusyError extends Error {}
 
 /** `deps` for the holder of the claim: once it is lost, the run's record is not written and nothing is signed. */
 function guarded(deps: PipelineDeps, mine: Claim): PipelineDeps {

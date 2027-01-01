@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { coin, memoryStore, must, quoteOf, requestOf } from '../../../testing/kit.ts'
-import { atomiqProvider, executeQuote, getTransfer, NotSentError, trackTransfer, type Action, type ChainAdapter, type Quote, type Signer, type TransferRecord } from '../src/index.ts'
+import { atomiqProvider, executeQuote, getTransfer, NotSentError, RunBusyError, trackTransfer, type Action, type ChainAdapter, type Quote, type Signer, type TransferRecord } from '../src/index.ts'
 
 // ---- fixtures ----
 
@@ -146,4 +146,40 @@ await test('an old journal whose swap address was never opened can still be paid
   await s.deps.store.set('journal/t.json', JSON.stringify(openSwap({ step: 'committing' })))
   const end = await s.resume()
   assert.deepEqual([end.state, s.paid.length], ['done', 1])
+})
+
+// ---- a run another window or process has taken over ----
+
+/** Lets the first `times` questions pass; from then on another side has the run, and has noted its payment. */
+function takenOverAfter(s: Awaited<ReturnType<typeof setup>>, times: number) {
+  let asked = 0
+  Object.assign(s.deps, {
+    beforeSign: async () => {
+      if (++asked <= times) return
+      await s.deps.store.set('journal/t.json', JSON.stringify(openSwap({ btcPayment: 'sent', btcTx: 'theirs' })))
+      throw new RunBusyError('taken over')
+    },
+  })
+}
+
+await test('a run taken over while the swap address was opening neither pays it nor overwrites the note of the payment', async (t) => {
+  const s = await setup(t)
+  takenOverAfter(s, 2) // before the swap and before opening the address
+  await assert.rejects(s.start(), RunBusyError)
+  assert.deepEqual([s.paid.length, (await s.saved()).providerState?.btcTx], [0, 'theirs'])
+})
+
+await test('a run taken over right before the payment does not pay', async (t) => {
+  const s = await setup(t)
+  takenOverAfter(s, 3)
+  await assert.rejects(s.start(), RunBusyError)
+  assert.deepEqual([s.paid.length, (await s.saved()).providerState?.btcTx], [0, 'theirs'])
+})
+
+await test('a resumed run that was taken over does not pay', async (t) => {
+  const s = await setup(t, { state: S.CLAIM_COMMITED })
+  await s.deps.store.set('journal/t.json', JSON.stringify(openSwap({ btcPayment: 'none' })))
+  takenOverAfter(s, 0)
+  await assert.rejects(s.resume(), RunBusyError)
+  assert.deepEqual([s.paid.length, (await s.saved()).providerState?.btcTx], [0, 'theirs'])
 })

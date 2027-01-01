@@ -120,6 +120,7 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
   async function payBitcoin(swap: Sdk, ctx: RunContext): Promise<string> {
     // Exactly the quoted amount: a different amount to the swap address can lose the funds.
     const amount: bigint = swap.getInput().rawAmount
+    await ctx.beforeSign()
     ctx.say(`Sending exactly ${amount} sats to the swap address`)
     await ctx.checkpoint({ state: { btcPayment: 'sending' } })
     let btcTx: string
@@ -145,18 +146,28 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
     const { sdk } = mods
     const wallet = solanaWallet(ctx.signer)
     const state: number = swap.getState()
-    // Written before the transaction is sent, so a crash cannot lose track of it.
+    // Written when the transaction is about to be sent, so a crash cannot lose track of it. The SDK does not
+    // wait for it, so it is awaited after the commit; until then a failed write must not end the process.
     let saving: Promise<void> | undefined
-    const beforeSend = (txId: string) => void (saving = ctx.checkpoint({ txId, state: { step: 'committing' } }))
+    const beforeSend = (txId: string) => {
+      saving = ctx.checkpoint({ txId, state: { step: 'committing' } })
+      saving.catch(() => undefined)
+    }
+    /** Commits the swap on Solana and notes it, unless another side took the run over during the wait. */
+    const commit = async (step: string) => {
+      await ctx.beforeSign()
+      await swap.commit(wallet, undefined, undefined, beforeSend)
+      await saving
+      await swap.waitTillCommited()
+      await ctx.beforeSign()
+      await ctx.checkpoint({ state: { step } })
+    }
 
     if (dir === 'tobtc') {
       const S = sdk.ToBTCSwapState
       if (state === S.CREATED) {
         ctx.say('Committing the swap on Solana')
-        await swap.commit(wallet, undefined, undefined, beforeSend)
-        await saving
-        await swap.waitTillCommited()
-        await ctx.checkpoint({ state: { step: 'committed' } })
+        await commit('committed')
       }
       if (swap.isSuccessful()) return { state: 'done', destTxId: swap.getOutputTxId() ?? undefined, receivedAmount: swap.getOutput().rawAmount }
       if (!swap.isRefundable() && !swap.isFailed() && !swap.isFinished()) {
@@ -166,6 +177,7 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
       }
       if (swap.isRefundable()) {
         ctx.say('The liquidity provider did not pay; refunding on Solana')
+        await ctx.beforeSign()
         await swap.refund(wallet)
         return { state: 'failed', detail: 'The liquidity provider did not pay out; the SOL was refunded to the wallet', returned: true }
       }
@@ -179,10 +191,7 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
       // An address that is not open yet cannot have been paid.
       payment = 'none'
       ctx.say('Opening the swap address on Solana (takes a refundable deposit and a watchtower fee in SOL)')
-      await swap.commit(wallet, undefined, undefined, beforeSend)
-      await saving
-      await swap.waitTillCommited()
-      await ctx.checkpoint({ state: { step: 'opened' } })
+      await commit('opened')
     }
     if (swap.getState() === S.CLAIM_COMMITED && payment === 'none') {
       if (Date.now() > swap.getTimeoutTime() - 5 * 60_000) throw new Error('The swap address is about to expire; no Bitcoin was sent. The deposit is released when the swap expires.')
@@ -200,6 +209,7 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
       const settled = await swap.waitTillClaimed(60)
       if (!settled) {
         ctx.say('Not settled automatically; claiming with this wallet')
+        await ctx.beforeSign()
         await swap.claim(wallet)
       }
     }

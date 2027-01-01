@@ -4,3 +4,6 @@
  * error leaves open whether it went out, and the transfer is then never sent again automatically.
  */
 export class NotSentError extends Error {}
+
+/** The run is being carried out somewhere else, so this side must leave it alone: sign nothing and write nothing. */
+export class RunBusyError extends Error {}

@@ -152,6 +152,11 @@ export interface RunContext {
    * with the id before sending, not after.
    */
   checkpoint(patch: { txId?: string; state?: Record<string, unknown> }): Promise<void>
+  /**
+   * Must be asked right before each step that signs something, and before progress is saved after a long
+   * wait. Throws when another window or process has taken the run over: then nothing may be sent any more.
+   */
+  beforeSign(): Promise<void>
   say(message: string): void
 }
 
