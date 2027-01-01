@@ -1,10 +1,10 @@
-import { freezeNote, geoKeys, geoNotices, isGasCoin, parseUnits, routeEta, routeNetUsd, type Chain, type Route, type Token } from '@chainer/core'
+import { freezeNote, geoKeys, geoNotices, parseUnits, routeEta, routeNetUsd, type Chain, type Route, type Token } from '@chainer/core'
 import { amount, duration, h, replace, shortAddress, usd } from '../dom.ts'
 import { engine, type GasPlan } from '../engine.ts'
 import { help, type HelpText } from '../help.ts'
 import { icon } from '../icons.ts'
 import { tokenPicker, trustNote } from '../tokenpicker.ts'
-import { askText, confirmRun, gasNotes, gasRows, routeCost, routeVia } from './confirm.ts'
+import { askText, confirmRun, gasNotes, gasRows, routeCost, routeVia, sentText } from './confirm.ts'
 import { showJob } from './job.ts'
 import { resumeRun } from './resume.ts'
 
@@ -151,7 +151,9 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
       replace(results, h('p', { class: 'empty busy' }, 'Asking every route source. This takes a few seconds.'))
       const req = await readForm()
       const balance = held.find((x) => x.token.address.toLowerCase() === req.from.address.toLowerCase())?.balance ?? 0n
-      const { routes, errors } = await engine.findRoutes(req.from, req.to, req.amount, req.toAddress)
+      const found = req.wholeBalance ? await engine.findRoutesForAll(req.from, req.to, req.amount, req.toAddress) : { ...(await engine.findRoutes(req.from, req.to, req.amount, req.toAddress)), amount: req.amount }
+      const { routes, errors } = found
+      req.amount = found.amount
       if (routes.length === 0) {
         replace(results, h('p', { class: 'form-error', role: 'alert' }, errors.length ? `No route found. ${errors.join('; ')}` : 'No route found, also not through other chains.'))
         return
@@ -235,14 +237,14 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
     // Gas for chains the route stops on, and for a recipient with none, is worked out before the one confirmation.
     let gas: GasPlan
     try {
-      gas = await engine.planGas(route, req.amount, balance)
+      gas = await engine.planGas(route, req.amount, req.wholeBalance ? req.amount : balance)
     } catch (err) {
       results.prepend(h('p', { class: 'form-error', role: 'alert' }, (err as Error).message))
       return
     }
     const last = route.legs.at(-1)!
     const rows: [string, string][] = [
-      ['You send', `${req.wholeBalance ? `whole balance, now ${amount(req.amount, req.from)}` : amount(req.amount, req.from)} ${req.from.symbol} from ${req.fromChain.name}${req.wholeBalance && isGasCoin(req.from, req.fromChain) ? ', less what the gas needs' : ''}`],
+      ['You send', sentText(req.amount, req.from, req.fromChain, req.wholeBalance)],
       ['You receive', `${amount(last.toAmount, req.to)} ${req.to.symbol} on ${req.toChain.name}`],
       ['At worst', `${amount(last.toAmountMin, req.to)} ${req.to.symbol}`],
       ['Gas and fees', routeCost(route)],

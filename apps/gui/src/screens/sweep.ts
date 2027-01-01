@@ -11,7 +11,9 @@ const HELP_TARGET = 'Leave this empty and each token arrives as the same token o
 const HELP_RECIPIENT = 'Leave this empty to receive at this wallet’s own address on the destination chain. Otherwise type an address, or a label from the Address book.'
 
 /** Shows a planned sweep and, once confirmed, runs one transfer per token. Used by this screen and by saved sweeps. */
-export async function reviewAndRunSweep(sheet: HTMLElement, planned: SweepPlan, toAddress: string, fromChain: Chain, toChain: Chain, back: () => void): Promise<void> {
+export async function reviewAndRunSweep(sheet: HTMLElement, planned: SweepPlan, toAddress: string, fromChain: Chain, toChain: Chain, back: () => void, planShown = true): Promise<void> {
+  // What the plan on screen already listed as skipped is only counted.
+  const listed = planShown ? planned.skipped.length : 0
   // Gas for chains the routes stop on is worked out before the one confirmation.
   const plan = await engine.planSweepGas(planned)
   const chains = await engine.chains()
@@ -35,7 +37,7 @@ export async function reviewAndRunSweep(sheet: HTMLElement, planned: SweepPlan, 
     ],
     routes: plan.items.flatMap((i) => [i.route, ...(i.gas ?? []).map((t) => t.route)]),
     confirmLabel: 'Send all',
-    notes: [...sweepNotes(plan, toChain, await engine.tokenIndex()), ...(planned.skipped.length ? [`${planned.skipped.length} token${planned.skipped.length === 1 ? ' is' : 's are'} skipped (see the plan).`] : []), ...plan.skipped.slice(planned.skipped.length).map((s) => `${s.token.symbol} is skipped: ${s.reason}.`)],
+    notes: [...sweepNotes(plan, toChain, await engine.tokenIndex()), ...(listed ? [`${listed} token${listed === 1 ? ' is' : 's are'} skipped (see the plan).`] : []), ...plan.skipped.slice(listed).map((s) => `${s.token.symbol} is skipped: ${s.reason}.`)],
   })
   if (!accepted) return
   await showJobs(sheet, 'Bridge wallet in progress', name, plan.items.map((i) => ({ label: i.from.symbol, run: (onEvent) => engine.runSweepItem(i, accepted, onEvent) })), back)

@@ -1,7 +1,7 @@
-import { routeEta, type SavedRoute } from '@chainer/core'
+import { freezeNote, routeEta, type SavedRoute } from '@chainer/core'
 import { amount, duration, h, replace } from '../dom.ts'
 import { engine } from '../engine.ts'
-import { confirmRun, gasNotes, gasRows, routeCost, routeVia } from './confirm.ts'
+import { confirmRun, gasNotes, gasRows, routeCost, routeVia, sentText } from './confirm.ts'
 import { showJob } from './job.ts'
 import { reviewAndRunSweep } from './sweep.ts'
 
@@ -17,17 +17,17 @@ export async function runSaved(sheet: HTMLElement, saved: SavedRoute, back: () =
   try {
     if (saved.kind === 'sweep') {
       const { plan, toAddress, fromChain, toChain } = await engine.prepareSavedSweep(saved)
-      return reviewAndRunSweep(sheet, plan, toAddress, fromChain, toChain, back)
+      return reviewAndRunSweep(sheet, plan, toAddress, fromChain, toChain, back, false)
     }
     const prep = await engine.prepareSaved(saved)
     const last = prep.route.legs.at(-1)!
-    const gas = await engine.planGas(prep.route, prep.amount, prep.balance)
+    const gas = await engine.planGas(prep.route, prep.amount, prep.spendable)
     const chains = await engine.chains()
     const names = (key: string) => chains.find((c) => c.key === key)?.name ?? key
     const accepted = await confirmRun(sheet, {
       title: `Run "${saved.name}"`,
       rows: [
-        ['You send', `${prep.wholeBalance ? 'whole balance, ' : ''}${amount(prep.amount, prep.from)} ${prep.from.symbol} from ${prep.fromChain.name}`],
+        ['You send', sentText(prep.amount, prep.from, prep.fromChain, prep.wholeBalance)],
         ['You receive', `${amount(last.toAmount, prep.to)} ${prep.to.symbol} on ${prep.toChain.name}`],
         ['At worst', `${amount(last.toAmountMin, prep.to)} ${prep.to.symbol}`],
         ['Gas and fees', routeCost(prep.route)],
@@ -38,7 +38,7 @@ export async function runSaved(sheet: HTMLElement, saved: SavedRoute, back: () =
       ],
       routes: [prep.route, ...engine.gasRoutes(gas)],
       confirmLabel: 'Run now',
-      notes: [...(prep.usedFallback ? [`The saved path "${saved.via}" is no longer offered; this uses the best route now.`] : []), ...gasNotes(gas)],
+      notes: [...(prep.usedFallback ? [`The saved path "${saved.via}" is no longer offered; this uses the best route now.`] : []), freezeNote(prep.to, prep.toChain), ...gasNotes(gas)].filter((n): n is string => !!n),
     })
     if (!accepted) return back()
     await showJob(sheet, `Running "${saved.name}"`, names, (onEvent) => engine.runWithGas(prep.route, accepted, onEvent, gas, { wholeBalance: prep.wholeBalance }), back)

@@ -122,6 +122,8 @@ export async function planSweep(input: SweepInput): Promise<SweepPlan> {
   /** Why a quoted route is not worth running, or undefined if it is. */
   const notWorth = (route: Route, from: Token, amount: bigint): string | undefined => {
     const value = valueUsd(from, amount)
+    // Price lists write 0 for a price they do not know.
+    if (value === 0) return 'its value is unknown, so it cannot be compared with the fees'
     const net = routeNetUsd(route)
     if (net !== undefined && net <= 0) return 'fees and gas are higher than the amount received'
     if (value !== undefined && route.legs.reduce((s, q) => s + q.costUsd, 0) >= value) return 'fees and gas are higher than its value'

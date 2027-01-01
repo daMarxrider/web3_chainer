@@ -1,14 +1,14 @@
 import { formatUnits } from 'viem'
 import { claim, CLAIM_WAIT_TEXT, isClaimed, type Claim } from './claims.ts'
 import { RunBusyError } from './errors.ts'
-import { gasReserve } from './gasreserve.ts'
+import { lessGas } from './gasreserve.ts'
 import { geoAllowed } from './geo.ts'
 import { checkTransferLimit } from './limit.ts'
 import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
 import { isGasCoin } from './tokens.ts'
 import { addressKey } from './tokenlist.ts'
-import { executeQuote, getTransfer, pickUpTransfer, whyStopped, type TransferRecord } from './transfer.ts'
+import { executeQuote, getTransfer, nothingLeftWallet, pickUpTransfer, whyStopped, type TransferRecord } from './transfer.ts'
 import type { BridgeProvider, ChainAdapter, Prefer, Quote, QuoteRequest, Signer, Store, Token } from './types.ts'
 
 // ---- multi-hop route search ---------------------------------------------
@@ -142,6 +142,8 @@ export interface PipelineLeg {
   /** `received` is what the leg was expected to deliver, as the bridge did not report the amount. */
   receivedIsEstimate?: boolean
   error?: string
+  /** A failed leg only: its money left the wallet, or may have, and is not known to be back. */
+  mayHaveLeft?: boolean
 }
 
 export interface PipelineRecord {
@@ -318,9 +320,7 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
 
   // Sending a whole balance of the coin that pays for gas must leave enough of it behind.
   if (leg.amount === 'all' && isGasCoin(leg.from, adapter.chain)) {
-    const reserve = await gasReserve(quote, adapter)
-    if (reserve >= amount) throw new Error(`The ${leg.from.symbol} balance is too small to cover gas for this leg`)
-    amount -= reserve
+    amount = await lessGas(quote, adapter, amount)
     quote = await quoteFor(amount)
   }
 
@@ -419,6 +419,7 @@ async function runLegs(record: PipelineRecord, deps: PipelineDeps): Promise<Pipe
     } catch (err) {
       leg.state = 'failed'
       leg.error = (err as Error).message
+      leg.mayHaveLeft = await mayHaveLeft(leg, deps.store)
       record.state = 'failed'
       await save(deps.store, record)
       deps.onEvent(record, i, `Failed: ${leg.error}`)
@@ -428,4 +429,23 @@ async function runLegs(record: PipelineRecord, deps: PipelineDeps): Promise<Pipe
   record.state = 'done'
   await save(deps.store, record)
   return record
+}
+
+/** Whether the money of a stopped leg may be gone. A journal that cannot be read proves nothing, so then it may be. */
+async function mayHaveLeft(leg: PipelineLeg, store: Store): Promise<boolean> {
+  if (!leg.transferId) return false
+  try {
+    const transfer = await getTransfer(store, leg.transferId)
+    return transfer !== null && !nothingLeftWallet(transfer)
+  } catch {
+    return true
+  }
+}
+
+/** Where a run stopped and where the money of its legs is, for the end of a failed run. */
+export function stoppedText(record: PipelineRecord): string {
+  const i = record.legs.findIndex((l) => l.state === 'failed')
+  const earlier = i > 0 ? ' Earlier legs are complete' : ''
+  if (record.legs[i]?.mayHaveLeft) return `Stopped at leg ${i + 1}.${earlier && `${earlier}.`} What this leg sent has left the wallet, or may have, and is not known to be back.`
+  return `Stopped at leg ${i + 1}.${earlier && `${earlier} and their funds are in your wallet.`}`
 }
