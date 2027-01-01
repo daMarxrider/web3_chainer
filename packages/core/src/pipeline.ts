@@ -1,10 +1,11 @@
 import { formatUnits } from 'viem'
 import { claim, CLAIM_WAIT_TEXT, isClaimed, type Claim } from './claims.ts'
+import { gasReserve } from './gasreserve.ts'
 import { geoAllowed } from './geo.ts'
 import { checkTransferLimit } from './limit.ts'
 import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
-import { isNative } from './tokens.ts'
+import { isGasCoin } from './tokens.ts'
 import { executeQuote, pickUpTransfer, whyStopped, type TransferRecord } from './transfer.ts'
 import type { BridgeProvider, ChainAdapter, Prefer, Quote, QuoteRequest, Signer, Store, Token } from './types.ts'
 
@@ -221,20 +222,6 @@ export interface PipelineDeps {
   beforeSign?(): Promise<void>
 }
 
-/**
- * How much of the chain's own coin to keep back when all of it is sent: twice the leg's gas cost. Taken from
- * the quote, or from the chain's current fee when the coin has no price or the quote names no cost.
- */
-async function gasReserve(quote: Quote, adapter: ChainAdapter): Promise<bigint> {
-  const { from, fromAddress } = quote.request
-  if (from.priceUsd && quote.costUsd > 0) return BigInt(Math.ceil(((quote.costUsd * 2) / from.priceUsd) * 10 ** from.decimals))
-  try {
-    return 2n * (await adapter.sendCost(fromAddress))
-  } catch (err) {
-    throw new Error(`The gas to keep back for sending all ${from.symbol} could not be worked out, so nothing was sent: ${(err as Error).message}`, { cause: err })
-  }
-}
-
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const failNoSigner = (wallet: string): never => {
   throw new Error(`This leg is signed by the wallet "${wallet}", which is not available to this run`)
@@ -295,8 +282,8 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
   }
   let quote = await quoteFor(amount)
 
-  // Sending a whole balance of the chain's own coin must leave enough behind to pay for gas.
-  if (leg.amount === 'all' && isNative(leg.from)) {
+  // Sending a whole balance of the coin that pays for gas must leave enough of it behind.
+  if (leg.amount === 'all' && isGasCoin(leg.from, adapter.chain)) {
     const reserve = await gasReserve(quote, adapter)
     if (reserve >= amount) throw new Error(`The ${leg.from.symbol} balance is too small to cover gas for this leg`)
     amount -= reserve

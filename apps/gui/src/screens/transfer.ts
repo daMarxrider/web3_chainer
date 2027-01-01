@@ -1,4 +1,4 @@
-import { freezeNote, geoKeys, geoNotices, parseUnits, resolveRecipient, routeEta, routeNetUsd, type Chain, type Route, type Token } from '@chainer/core'
+import { freezeNote, geoKeys, geoNotices, isGasCoin, parseUnits, resolveRecipient, routeEta, routeNetUsd, type Chain, type Route, type Token } from '@chainer/core'
 import { amount, duration, h, replace, shortAddress, usd } from '../dom.ts'
 import { engine, type GasPlan } from '../engine.ts'
 import { help, type HelpText } from '../help.ts'
@@ -247,7 +247,7 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
     }
     const last = route.legs.at(-1)!
     const rows: [string, string][] = [
-      ['You send', `${req.wholeBalance ? `whole balance, now ${amount(req.amount, req.from)}` : amount(req.amount, req.from)} ${req.from.symbol} from ${req.fromChain.name}${req.wholeBalance && req.from.address.startsWith('0x0000') ? ', less what the gas needs' : ''}`],
+      ['You send', `${req.wholeBalance ? `whole balance, now ${amount(req.amount, req.from)}` : amount(req.amount, req.from)} ${req.from.symbol} from ${req.fromChain.name}${req.wholeBalance && isGasCoin(req.from, req.fromChain) ? ', less what the gas needs' : ''}`],
       ['You receive', `${amount(last.toAmount, req.to)} ${req.to.symbol} on ${req.toChain.name}`],
       ['At worst', `${amount(last.toAmountMin, req.to)} ${req.to.symbol}`],
       ['Gas and fees', usd(route.legs.reduce((s, q) => s + q.costUsd, 0))],

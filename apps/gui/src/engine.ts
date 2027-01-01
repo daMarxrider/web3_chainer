@@ -10,6 +10,7 @@ import {
   evmAdapter,
   findChain,
   findPipelineRoutes,
+  gasReserve,
   lifiProvider,
   lifiToken,
   lifiTokens,
@@ -48,6 +49,7 @@ import {
   savedToken,
   saveRoute,
   saveSchedule,
+  isGasCoin,
   isNative,
   type SavedRoute,
   type SavedSweep,
@@ -575,7 +577,8 @@ class Engine {
       holdings,
       target,
       // On chains like Arc the gas coin is also a token; it must keep some back like the native coin does.
-      isGasCoin: (t) => isNative(t) || t.symbol.toLowerCase() === fromChain.nativeSymbol.toLowerCase(),
+      isGasCoin: (t) => isGasCoin(t, fromChain),
+      keepBack: (q) => gasReserve(q, this.adapterFor(fromChain)),
       findRoute: async (from, to, amount) => {
         const { routes, errors } = await this.findRoutes(from, to, amount, toAddress)
         // Nothing found because sources failed is not the same as no route: the planner shows why.

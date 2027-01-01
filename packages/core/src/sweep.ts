@@ -1,6 +1,6 @@
 import { routeNetUsd, type Route } from './pipeline.ts'
 import { isNative } from './tokens.ts'
-import type { Token } from './types.ts'
+import type { Quote, Token } from './types.ts'
 
 /** A token the wallet holds on the source chain. */
 export interface Holding {
@@ -33,6 +33,8 @@ export interface SweepInput {
    * exists as a token (USDC on Arc) must say so, or a sweep would send the gas away with everything else.
    */
   isGasCoin?(token: Token): boolean
+  /** The least to hold back of the gas coin for its own transfer, whatever the quoted cost says (see gasReserve). */
+  keepBack?(quote: Quote): Promise<bigint>
   /** Best route for one transfer, or undefined when there is none. */
   findRoute(from: Token, to: Token, amount: bigint): Promise<Route | undefined>
 }
@@ -128,8 +130,11 @@ export async function planSweep(input: SweepInput): Promise<SweepPlan> {
         const first = await search(input.findRoute, native.token, to, amount)
         if (!first.route) why = first.failed ?? 'no route'
         else {
-          amount -= toNative(firstLegCost(first.route) * GAS_MARGIN)
-          if (amount <= 0n) why = 'the balance is too small to cover the gas of its own transfer'
+          const quoted = toNative(firstLegCost(first.route) * GAS_MARGIN)
+          const least = (await input.keepBack?.(first.route.legs[0]!).catch((err: Error) => void (why = err.message))) ?? 0n
+          amount -= quoted > least ? quoted : least
+          if (why) route = undefined
+          else if (amount <= 0n) why = 'the balance is too small to cover the gas of its own transfer'
           else {
             const second = await search(input.findRoute, native.token, to, amount)
             route = second.route

@@ -75,6 +75,18 @@ test('a token that is also the chain gas coin goes last with gas held back', asy
   assert.equal(plan.items[0]!.amount, 20_000_000n - 1_500_000n)
 })
 
+test('at least what the chain itself asks for is held back of the gas coin, also when the quote names a tiny cost', async () => {
+  const sweep = (keepBack: () => Promise<bigint>) => planSweep({ holdings: [{ token: ETH, balance: eth(1) }], target: dest, findRoute: async (f, t, a) => route(f, t, a, 0.001), keepBack })
+  assert.deepEqual((await sweep(() => Promise.resolve(eth(0.25)))).items.map((i) => i.amount), [eth(0.75)])
+  // $0.001 x 3 at $2000 is more than this estimate, so the quote decides.
+  assert.deepEqual((await sweep(() => Promise.resolve(1n))).items.map((i) => i.amount), [eth(1) - 1_500_000_000_000n])
+})
+
+test('the gas coin is skipped with the reason when what it must keep cannot be worked out', async () => {
+  const plan = await planSweep({ holdings: [{ token: ETH, balance: eth(1) }], target: dest, findRoute: async (f, t, a) => route(f, t, a, 1), keepBack: () => Promise.reject(new Error('the node is down')) })
+  assert.deepEqual([plan.items, plan.skipped.map((s) => s.reason)], [[], ['the node is down']])
+})
+
 test('empty balances are ignored', async () => {
   const plan = await planSweep({ holdings: [{ token: USDC, balance: 0n }], target: dest, findRoute: async () => undefined })
   assert.deepEqual(plan, { items: [], skipped: [] })
