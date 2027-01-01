@@ -90,6 +90,8 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
 
   // ---- JSON-RPC nodes ----
 
+  /** Transactions sent on each chain: the next one's nonce, so that two payments never have the same hash. */
+  const broadcasts = new Map<string, number>()
   const NOT_FOUND = Symbol('method not found')
   function rpc(key: string, method: string, params: unknown[]): unknown {
     const chain = chainByKey(key)!
@@ -108,8 +110,9 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
       case 'eth_estimateGas':
         return '0x5208'
       case 'eth_getTransactionCount':
-        return '0x0'
+        return `0x${(broadcasts.get(key) ?? 0).toString(16)}`
       case 'eth_sendRawTransaction':
+        broadcasts.set(key, (broadcasts.get(key) ?? 0) + 1)
         log({ kind: 'broadcast', chain: key, raw: params[0] as string })
         return keccak256(params[0] as Hex)
       case 'eth_getTransactionReceipt':
