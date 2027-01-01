@@ -5,6 +5,7 @@ import { solanaRpc } from '../chains/solana.ts'
 import { estimateGasUsd } from '../gastopup.ts'
 import { fetchJson } from '../http.ts'
 import type { Action, BridgeProvider, Chain, FetchFn, Quote, QuoteRequest, TransferStatus } from '../types.ts'
+import { isMinted, mintByHand, type MintTarget } from './cctp-by-hand.ts'
 import { FORWARD_HOOK, forwardHookWithSetup, SOLANA_DOMAIN, solanaBurnTransaction, solanaBurnUsd, solanaRecipient } from './cctp-solana.ts'
 
 /**
@@ -72,9 +73,14 @@ interface FeeEntry {
   forwardFee: { low: number; med: number; high: number }
 }
 
+/** How long an attested burn may wait for its mint before the user is told how to mint it; normally it takes seconds. */
+const MINT_OVERDUE_MS = 10 * 60_000
+
 interface IrisMessages {
   messages?: {
     status?: string
+    /** The message as the destination chain takes it, in hex. */
+    message?: string | null
     /**
      * Circle's API reference shows PENDING and COMPLETE. Its own SDK (@circle-fin/provider-cctp-v2) also has
      * CONFIRMED, sent but not final yet, and FAILED.
@@ -203,6 +209,14 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
     return { recipient: mintRecipient, hook: forwardHookWithSetup(request.toAddress) }
   }
 
+  /** When each burn was first seen attested but not minted. Counted anew after a restart. */
+  const attestedAt = new Map<string, number>()
+  const isOverdue = (txId: string) => {
+    const since = attestedAt.get(txId) ?? Date.now()
+    attestedAt.set(txId, since)
+    return Date.now() - since >= MINT_OVERDUE_MS
+  }
+
   return {
     name: 'cctp',
     traits: { nonCustodial: true, needsApiKey: false },
@@ -263,9 +277,10 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
 
     async getStatus(txId, ref): Promise<TransferStatus> {
       const host = ref.testnet ? IRIS.testnet : IRIS.mainnet
+      const messageUrl = `${host}/v2/messages/${ref.srcDomain}?transactionHash=${txId}`
       let body: IrisMessages
       try {
-        body = await fetchJson<IrisMessages>(fetchFn, `${host}/v2/messages/${ref.srcDomain}?transactionHash=${txId}`)
+        body = await fetchJson<IrisMessages>(fetchFn, messageUrl)
       } catch (err) {
         // Iris answers 404 until it has seen the burn: that is the normal first state, not an error.
         const text = (err as Error).message
@@ -276,16 +291,30 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
       const state = message.forwardState?.toUpperCase()
       const mint = message.destinationMintTxHash ?? message.forwardTxHash ?? undefined
       const done: TransferStatus = { state: 'done', detail: 'Minted by the Forwarding Service', destTxId: mint }
-      if (state === 'FAILED') return { state: 'failed', detail: 'The Forwarding Service reported a failure; the USDC is burned and can still be minted by hand with the attestation' }
+
+      const to = CCTP_CHAINS.find((c) => String(c.domain) === message.decodedMessage?.destinationDomain && c.testnet === !!ref.testnet)
+      const chain = chains.find((c) => c.id === to?.id)
+      const target: MintTarget | undefined = chain && to && { chain, domain: to.domain }
+      const mintedAnyway = async () => !!target && (await isMinted(fetchFn, target, message.message))
+      const byHand: TransferStatus = { state: 'done', detail: 'Minted on the destination chain' }
+
+      if (state === 'FAILED') {
+        // Somebody may have minted it since. What Circle names here can be its own failed try, so the chain decides.
+        if (chain && message.destinationMintTxHash && (await succeeded(chain, fetchFn, message.destinationMintTxHash))) return { ...byHand, destTxId: message.destinationMintTxHash }
+        if (await mintedAnyway()) return byHand
+        return { state: 'failed', detail: `Circle's Forwarding Service reported a failure. The USDC is burned but not lost: it can still be minted by hand. ${mintByHand(target, messageUrl, message.message)}` }
+      }
       if (state === 'COMPLETE' || message.destinationMintTxHash) return done
+
+      let detail = message.status === 'complete' ? 'Attested; waiting for the mint on the destination chain' : 'Waiting for the attestation'
       // Any other state with a transaction, also one Circle adds later: the destination chain decides, so it cannot wait for ever.
       if (mint && state !== 'PENDING') {
-        const to = CCTP_CHAINS.find((c) => String(c.domain) === message.decodedMessage?.destinationDomain && c.testnet === !!ref.testnet)
-        const chain = chains.find((c) => c.id === to?.id)
         if (chain && (await succeeded(chain, fetchFn, mint))) return done
-        return { state: 'pending', detail: `${state ? `Circle reports the mint as "${state}"` : 'Circle has sent the mint'}; waiting until it is confirmed on ${chain?.name ?? 'the destination chain'}` }
+        detail = `${state ? `Circle reports the mint as "${state}"` : 'Circle has sent the mint'}; waiting until it is confirmed on ${chain?.name ?? 'the destination chain'}`
       }
-      return { state: 'pending', detail: message.status === 'complete' ? 'Attested; waiting for the mint on the destination chain' : 'Waiting for the attestation' }
+      if (message.status !== 'complete' || !isOverdue(txId)) return { state: 'pending', detail }
+      if (await mintedAnyway()) return byHand
+      return { state: 'pending', detail: `${detail}. That takes unusually long. It can still come, but need not be waited for: the USDC can also be minted by hand. ${mintByHand(target, messageUrl, message.message)}` }
     },
   }
 }
