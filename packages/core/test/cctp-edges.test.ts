@@ -141,6 +141,7 @@ test('a recipient that is not an EVM address is refused before anything is built
 
 // ---- status ----
 
+const MINT = `0x${'ab'.repeat(32)}`
 const statusWith = (messages: unknown) => cctpProvider(iris([], messages).fetchFn, chains).getStatus('0xabc', { srcDomain: 6, testnet: 0, expected: '1' })
 
 test('a burn Circle has not seen yet is waited for', async () => {
@@ -158,6 +159,48 @@ test('an attested burn not yet minted is waiting for the mint', async () => {
 test('a forwarding failure is reported with how the USDC can still be recovered', async () => {
   const s = await statusWith({ messages: [{ status: 'complete', forwardState: 'failed' }] })
   assert.deepEqual(s, { state: 'failed', detail: 'The Forwarding Service reported a failure; the USDC is burned and can still be minted by hand with the attestation' })
+})
+
+test('a pending mint is waited for and a failed one is reported, also when Circle already names a transaction', async () => {
+  const forward = async (forwardState: string) => (await statusWith({ messages: [{ status: 'complete', forwardState, forwardTxHash: MINT }] })).state
+  assert.deepEqual([await forward('PENDING'), await forward('FAILED')], ['pending', 'failed'])
+})
+
+test('a mint Circle calls complete, or has seen on the destination chain, is done', async () => {
+  assert.deepEqual(await statusWith({ messages: [{ status: 'complete', forwardState: 'COMPLETE', forwardTxHash: MINT }] }), { state: 'done', detail: 'Minted by the Forwarding Service', destTxId: MINT })
+  assert.deepEqual(await statusWith({ messages: [{ status: 'complete', forwardTxHash: '0x1', destinationMintTxHash: MINT }] }), { state: 'done', detail: 'Minted by the Forwarding Service', destTxId: MINT })
+})
+
+/** The status of a mint to Arbitrum (domain 3) in `forwardState`, when the chain's node has `receipt` for its transaction. */
+async function seenOnChain(forwardState: string | undefined, receipt: 'success' | 'reverted' | 'none' | 'unreachable', destinationDomain: string | undefined = '3') {
+  const asked: string[] = []
+  const api = iris([], { messages: [{ status: 'complete', forwardState, forwardTxHash: MINT, decodedMessage: destinationDomain ? { destinationDomain } : null }] })
+  const fetchFn = (async (input: string | Request, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : input
+    if (!url.startsWith('https://gas.node')) return api.fetchFn(url)
+    const { id, method, params } = JSON.parse(init?.body as string) as { id: number; method: string; params: string[] }
+    asked.push(`${method} ${params[0]}`)
+    if (receipt === 'unreachable') return new Response('{}', { status: 400 })
+    const result = receipt === 'none' ? null : { transactionHash: MINT, status: receipt === 'success' ? '0x1' : '0x0', blockNumber: '0x1', transactionIndex: '0x0', gasUsed: '0x1', cumulativeGasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], type: '0x2' }
+    return new Response(JSON.stringify({ jsonrpc: '2.0', id, result }))
+  }) as typeof fetch
+  const status = await cctpProvider(fetchFn, chains).getStatus('0xabc', { srcDomain: 6, testnet: 0, expected: '1' })
+  return { status, asked }
+}
+
+test('a mint in any other state is done once its transaction is confirmed on the destination chain', async () => {
+  for (const state of ['CONFIRMED', 'SOMETHING_NEW', undefined]) {
+    const { status, asked } = await seenOnChain(state, 'success')
+    assert.deepEqual(status, { state: 'done', detail: 'Minted by the Forwarding Service', destTxId: MINT })
+    assert.deepEqual(asked, [`eth_getTransactionReceipt ${MINT}`])
+  }
+})
+
+test('a mint in an unknown state that is not confirmed stays pending and names the state', async () => {
+  for (const receipt of ['none', 'reverted', 'unreachable'] as const) assert.deepEqual((await seenOnChain('SOMETHING_NEW', receipt)).status, { state: 'pending', detail: 'Circle reports the mint as "SOMETHING_NEW"; waiting until it is confirmed on arb' })
+  assert.deepEqual((await seenOnChain(undefined, 'none')).status, { state: 'pending', detail: 'Circle has sent the mint; waiting until it is confirmed on arb' })
+  const { status, asked } = await seenOnChain('SOMETHING_NEW', 'success', '999')
+  assert.deepEqual([status.state, status.detail, asked], ['pending', 'Circle reports the mint as "SOMETHING_NEW"; waiting until it is confirmed on the destination chain', []])
 })
 
 test('the status of a burn on a test network is asked from Circle’s sandbox', async () => {
