@@ -250,6 +250,24 @@ export class Page {
     }
   }
 
+  /**
+   * Makes the page take itself for the Tauri app: its store is kept in memory, and every other
+   * command it calls is added to `window.calls` as [command, arguments, page text at that moment]
+   * and answered with an empty object. Call before `open`.
+   */
+  async asTauriApp(): Promise<void> {
+    await this.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      window.calls = []
+      const files = new Map()
+      window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+        if (command === 'store_get') return files.get(args.key) ?? null
+        if (command === 'store_set') return void files.set(args.key, args.value)
+        if (command === 'store_keys') return [...files.keys()].filter((k) => k.startsWith(args.prefix))
+        window.calls.push([command, args, document.body.innerText])
+        return {}
+      } }` })
+  }
+
   /** Opens the app; `storage` is written to localStorage before it starts. */
   async open(storage: Record<string, string> = {}): Promise<void> {
     await this.send('Page.navigate', { url: `${this.b.origin}/robots.txt` })
