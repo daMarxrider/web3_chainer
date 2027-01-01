@@ -22,6 +22,7 @@ import {
   utxoKey,
   type Signer,
 } from '../src/index.ts'
+import { previousTx } from '../../../testing/utxo.ts'
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
 const seed = mnemonicToSeedSync(MNEMONIC)
@@ -147,16 +148,18 @@ test('Dogecoin: BlockCypher balance, a deposit with memo, and the broadcast tran
   const me = chainAddress(signer, chainOf('doge'))
   const vault = dogeCodec.encode(hash160(secp256k1.getPublicKey(Uint8Array.from({ length: 32 }, (_, i) => i + 9), true)))
   let pushed = ''
+  const coin = previousTx([{ amount: 1_000_000_000n, script: hex.encode(ownScript) }])
   const node = fakeNode({
+    [`/txs/${coin.txid}?limit=1&includeHex=true`]: () => ok({ hex: coin.raw }),
     [`/addrs/${me}/balance`]: () => ok({ final_balance: 1_000_000_000 }),
-    [`/addrs/${me}?unspentOnly=true&limit=200`]: () => ok({ txrefs: [{ tx_hash: 'cc'.repeat(32), tx_output_n: 0, value: 1_000_000_000, double_spend: false }] }),
+    [`/addrs/${me}?unspentOnly=true&limit=200`]: () => ok({ txrefs: [{ tx_hash: coin.txid, tx_output_n: 0, value: 1_000_000_000, double_spend: false }] }),
     '/v1/doge/main': () => ok({ medium_fee_per_kb: 100_000_000 }),
     '/txs/push': (init) => {
       pushed = JSON.parse(String(init!.body)).tx
       return ok({ tx: { hash: 'dd'.repeat(32) } }, 201)
     },
   })
-  const adapter = bitcoinAdapter(chainOf('doge'), { fetch: node.fetchFn, blockcypher: true })
+  const adapter = bitcoinAdapter(chainOf('doge'), { fetch: node.fetchFn, blockcypher: true, pauseMs: 0 })
   assert.deepEqual(await adapter.getBalances(me, [{ chainKey: 'doge', address: 'dogecoin', symbol: 'DOGE', decimals: 8 }]), [1_000_000_000n])
   const id = await adapter.send({ kind: 'utxo-send', chainKey: 'doge', to: vault, amount: 500_000_000n, memo: '=:ETH.ETH:0xabc:100' }, signer)
   assert.equal(id, 'dd'.repeat(32))
@@ -177,11 +180,14 @@ test('Dash: BlockCypher coins and broadcast, unconfirmed coins are not spent', a
   const dashCodec = addressCodec(UTXO_COINS.dash!)
   const vault = dashCodec.encode(hash160(secp256k1.getPublicKey(Uint8Array.from({ length: 32 }, (_, i) => i + 5), true)))
   let pushed = ''
+  const other = { amount: 1n, script: '51' }
+  const coin = previousTx([other, other, { amount: 50_000_000n, script: hex.encode(outputScript(dashCodec.decode(me))) }])
   const node = fakeNode({
+    [`/txs/${coin.txid}?limit=1&includeHex=true`]: () => ok({ hex: coin.raw }),
     [`/addrs/${me}?unspentOnly=true&limit=200`]: () =>
       ok({
         unconfirmed_txrefs: [{ tx_hash: 'ee'.repeat(32), tx_output_n: 0, value: 900_000_000, double_spend: false }],
-        txrefs: [{ tx_hash: 'ff'.repeat(32), tx_output_n: 2, value: 50_000_000, double_spend: false }],
+        txrefs: [{ tx_hash: coin.txid, tx_output_n: 2, value: 50_000_000, double_spend: false }],
       }),
     '/v1/dash/main': () => ok({ medium_fee_per_kb: 20_000 }),
     '/txs/push': (init) => {
@@ -189,12 +195,12 @@ test('Dash: BlockCypher coins and broadcast, unconfirmed coins are not spent', a
       return ok({ tx: { hash: '11'.repeat(32) } }, 201)
     },
   })
-  const adapter = bitcoinAdapter(chainOf('dash'), { fetch: node.fetchFn, blockcypher: true })
+  const adapter = bitcoinAdapter(chainOf('dash'), { fetch: node.fetchFn, blockcypher: true, pauseMs: 0 })
   await assert.rejects(adapter.send({ kind: 'utxo-send', chainKey: 'dash', to: vault, amount: 100_000_000n }, signer), /Not enough DASH/)
   assert.equal(await adapter.send({ kind: 'utxo-send', chainKey: 'dash', to: vault, amount: 20_000_000n }, signer), '11'.repeat(32))
   const { inputs: ins, outputs: outs } = decodeBroadcast(pushed)
   assert.equal(ins.length, 1)
-  assert.equal(hex.encode(ins[0]!.txid), 'ff'.repeat(32))
+  assert.equal(hex.encode(ins[0]!.txid), coin.txid)
   assert.equal(outs[0]!.amount, 20_000_000n)
 })
 
@@ -236,11 +242,13 @@ test('Bitcoin Cash: REST coins, CashAddr recipient and a fork-id signed broadcas
 
 test('a fee out of proportion refuses to send', async () => {
   const me = chainAddress(signer, chainOf('doge'))
+  const coin = previousTx([{ amount: 100_000_000_000n, script: hex.encode(ownScript) }])
   const node = fakeNode({
-    [`/addrs/${me}?unspentOnly=true&limit=200`]: () => ok({ txrefs: [{ tx_hash: 'cc'.repeat(32), tx_output_n: 0, value: 100_000_000_000, double_spend: false }] }),
+    [`/txs/${coin.txid}?limit=1&includeHex=true`]: () => ok({ hex: coin.raw }),
+    [`/addrs/${me}?unspentOnly=true&limit=200`]: () => ok({ txrefs: [{ tx_hash: coin.txid, tx_output_n: 0, value: 100_000_000_000, double_spend: false }] }),
     '/v1/doge/main': () => ok({ medium_fee_per_kb: 50_000_000_000 }),
   })
-  const adapter = bitcoinAdapter(chainOf('doge'), { fetch: node.fetchFn, blockcypher: true })
+  const adapter = bitcoinAdapter(chainOf('doge'), { fetch: node.fetchFn, blockcypher: true, pauseMs: 0 })
   const vault = dogeCodec.encode(hash160(secp256k1.getPublicKey(Uint8Array.from({ length: 32 }, (_, i) => i + 9), true)))
   await assert.rejects(adapter.send({ kind: 'utxo-send', chainKey: 'doge', to: vault, amount: 100_000_000n }, signer), /too high/)
 })

@@ -23,7 +23,7 @@ const u64 = (n: bigint) => {
 }
 const varint = (n: number) => (n < 0xfd ? Uint8Array.of(n) : Uint8Array.of(0xfd, n & 0xff, n >> 8))
 const withLength = (b: Uint8Array) => concatBytes(varint(b.length), b)
-const hexToBytes = (h: string) => Uint8Array.from(h.match(/../g)!.map((x) => parseInt(x, 16)))
+export const hexToBytes = (h: string) => Uint8Array.from(h.match(/../g)!.map((x) => parseInt(x, 16)))
 export const bytesToHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 const push = (data: Uint8Array) => concatBytes(Uint8Array.of(data.length), data)
 
@@ -178,6 +178,45 @@ export function sighash(inputs: LegacyInput[], outputs: LegacyOutput[], index: n
     ),
   )
 }
+
+/** Thrown when a raw transaction is not the one it was asked for. */
+export class WrongTransactionError extends Error {}
+
+/**
+ * Output `vout` of the raw transaction `txid`, read from the transaction itself. Without the fork id a
+ * signature does not commit to what the spent coins hold, so a wrong value from the data source would be
+ * burned as a fee; the id is the hash of the whole transaction, so what passes this check is what the coin holds.
+ */
+export function previousOutput(raw: Uint8Array, txid: string, vout: number): LegacyOutput {
+  if (bytesToHex(sha256d(raw).reverse()) !== txid.toLowerCase()) throw new WrongTransactionError(`The transaction given for ${txid} does not match its id`)
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
+  let at = 4 // the version
+  const count = (): number => {
+    const first = view.getUint8(at++)
+    if (first < 0xfd) return first
+    const bytes = first === 0xfd ? 2 : 4
+    if (first === 0xff) throw new Error(`The transaction ${txid} cannot be read`)
+    at += bytes
+    return bytes === 2 ? view.getUint16(at - 2, true) : view.getUint32(at - 4, true)
+  }
+  for (let inputs = count(); inputs > 0; inputs--) {
+    at += 36
+    const script = count()
+    at += script + 4
+  }
+  const outputs = count()
+  if (vout >= outputs) throw new Error(`The transaction ${txid} has no output ${vout}`)
+  for (let i = 0; ; i++) {
+    const amount = view.getBigUint64(at, true)
+    at += 8
+    const length = count()
+    if (i === vout) return { amount, script: raw.slice(at, at + length) }
+    at += length
+  }
+}
+
+/** Dash's special transactions carry their type in the upper half of the version, and an extra payload at the end. */
+export const isDashSpecial = (raw: Uint8Array) => raw.length > 4 && (raw[0]! | (raw[1]! << 8)) >= 3 && (raw[2] !== 0 || raw[3] !== 0)
 
 /** Signs every input (all must be pay-to-pubkey-hash coins of the key) and returns the raw transaction. */
 export function signLegacyTx(opts: { inputs: LegacyInput[]; outputs: LegacyOutput[]; privateKey: Uint8Array; publicKey: Uint8Array; forkId: boolean }): Uint8Array {

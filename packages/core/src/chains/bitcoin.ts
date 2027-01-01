@@ -22,7 +22,7 @@ const MAX_MEMO = 80
 /** Fee of a SegWit transaction with a recipient, change and (if any) a memo. */
 const sendFee = (inputs: number, memoBytes: number, rate: number) => BigInt(Math.ceil((11 + 68 * inputs + 31 + 31 + (memoBytes ? memoBytes + 11 : 0)) * rate))
 
-export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string; blockcypher?: boolean }): ChainAdapter {
+export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string; blockcypher?: boolean; pauseMs?: number }): ChainAdapter {
   const coin: UtxoCoin | undefined = UTXO_COINS[chain.key]
   if (!coin) throw new Error(`${chain.name} is not a supported Bitcoin-family chain`)
   if (coin.legacy) return legacyUtxoAdapter(chain, coin, opts)

@@ -4,8 +4,9 @@ import { hex } from '@scure/base'
 import { mnemonicToSeedSync } from '@scure/bip39'
 import * as btc from '@scure/btc-signer'
 import { mnemonicToAccount } from 'viem/accounts'
-import { BUILTIN_CHAINS, bitcoinAdapter, chainAddress, legacyUtxoAdapter, UTXO_COINS, type Chain, type Signer } from '../src/index.ts'
+import { BUILTIN_CHAINS, bitcoinAdapter, chainAddress, addressCodec, legacyUtxoAdapter, outputScript, UTXO_COINS, type Chain, type Signer } from '../src/index.ts'
 import { must } from '../../../testing/kit.ts'
+import { previousTx } from '../../../testing/utxo.ts'
 
 // ---- fixtures ----
 
@@ -17,7 +18,8 @@ const bch = BUILTIN_CHAINS.find((c) => c.key === 'bch')!
 const dogeTwoNodes: Chain = { ...doge, rpcUrls: ['https://first.node/v1/doge/main', 'https://second.node/v1/doge/main'] }
 const myDoge = chainAddress(signer, doge)
 const myBch = chainAddress(signer, bch)
-const COIN = 'aa'.repeat(32)
+/** The transaction that gave the wallet its 100 DOGE coin. */
+const { txid: COIN, raw: COIN_TX } = previousTx([{ amount: 10_000_000_000n, script: hex.encode(outputScript(addressCodec(UTXO_COINS.doge!).decode(myDoge))) }])
 
 type Handler = (init?: RequestInit) => Response | 'network-error'
 /** A node at the fetch boundary: the first handler whose key the "host path" ends with answers. */
@@ -41,12 +43,13 @@ const ok = (v: unknown) => () => new Response(JSON.stringify(v))
 const dogeNode = (extra: Record<string, Handler> = {}, coins: unknown[] = [{ tx_hash: COIN, tx_output_n: 0, value: 10_000_000_000, double_spend: false }], fee: unknown = {}) =>
   nodeAt({
     [`/addrs/${myDoge}?unspentOnly=true&limit=200`]: ok({ txrefs: coins }),
+    [`/txs/${COIN}?limit=1&includeHex=true`]: ok({ hex: COIN_TX }),
     '/txs/push': ok({ tx: { hash: 'pushed-hash' } }),
     '/v1/doge/main': ok(fee),
     ...extra, // a test's own answer for a path replaces the default
   })
 const sendDoge = (n: ReturnType<typeof nodeAt>, amount: bigint, extra: { memo?: string } = {}, who: Signer = signer) =>
-  legacyUtxoAdapter(doge, UTXO_COINS.doge!, { fetch: n.fetchFn, blockcypher: true }).send({ kind: 'utxo-send', chainKey: 'doge', to: myDoge, amount, memo: extra.memo }, who)
+  legacyUtxoAdapter(doge, UTXO_COINS.doge!, { fetch: n.fetchFn, blockcypher: true, pauseMs: 0 }).send({ kind: 'utxo-send', chainKey: 'doge', to: myDoge, amount, memo: extra.memo }, who)
 /** Outputs and fee of the pushed transaction, given what its inputs held. */
 const pushed = (n: ReturnType<typeof nodeAt>, inputs = 10_000_000_000n) => {
   const tx = btc.RawTx.decode(hex.decode(n.pushed[0]!))
