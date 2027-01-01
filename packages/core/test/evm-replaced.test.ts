@@ -50,7 +50,7 @@ function world(over: Partial<World> = {}) {
   const receipt = (hash: unknown) => mined()?.hash === hash && { transactionHash: hash, status: mined()?.reverted ? '0x0' : '0x1', blockNumber: hex(mined()?.block ?? 0), blockHash: `0x${'22'.repeat(32)}`, logs: [], gasUsed: '0x1', cumulativeGasUsed: '0x1', effectiveGasPrice: '0x1', transactionIndex: '0x0', type: '0x2', from: WALLET, to: BRIDGE, contractAddress: null, logsBloom: `0x${'00'.repeat(256)}` }
   const known = (hash: unknown) => {
     const other = mined()
-    if (other?.hash === hash) return tx(other)
+    if (other && other.hash === hash) return tx(other)
     const raw = w.remembersSent && sent.find((r) => keccak256(r) === hash)
     return raw ? { ...tx({ hash: keccak256(raw), block: 0 }), blockNumber: null, blockHash: null, transactionIndex: null } : null
   }
