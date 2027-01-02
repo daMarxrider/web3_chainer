@@ -1,10 +1,10 @@
 import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token'
 import { address, getAddressEncoder } from '@solana/kit'
-import { toHex, zeroAddress, type Hex } from 'viem'
+import { pad, toHex, zeroAddress, type Hex } from 'viem'
 import { readAccounts, readSolanaTx, simulateSolanaTx, type AccountState, type SolanaRpc } from '../chains/solana-tx.ts'
 import { isNative } from '../tokens.ts'
 import type { Chain, Quote } from '../types.ts'
-import { readBridgeCall, readSwapCall, type LifiBridgeCall, type Taken } from './lifi-data.ts'
+import { isIntent, readBridgeCall, readSwapCall, type LifiBridgeCall, type LifiIntent, type Taken } from './lifi-data.ts'
 import type { LifiStep } from './lifi.ts'
 import { isTokenAccount, SYSTEM_PROGRAM, TOKEN_2022, tokenAccount, tokenControl, WSOL } from './raydium-check.ts'
 
@@ -73,20 +73,35 @@ function checkTaken(taken: Taken[], { quote: { request }, from }: LifiTerms): vo
   if (sum > request.amount) refuse(`it takes ${String(sum)} units of the token; ${String(request.amount)} were agreed`)
 }
 
+/** An address as a bridge writes it into 32 bytes. */
+const in32Bytes = (chain: Chain, a: string): Hex => (chain.family === 'solana' ? toHex(new Uint8Array(getAddressEncoder().encode(address(a)))) : pad(a.toLowerCase() as Hex, { size: 32 }))
+
+/** An order names all that matters: who gets what, how much at least, and where the money goes back to. */
+function checkIntent(order: LifiIntent, swapsOnArrival: boolean, { quote: { request }, least, from, to }: LifiTerms): void {
+  if (!sameOn(from, order.refundTo, request.fromAddress)) refuse(`what comes back goes to ${order.refundTo}`)
+  if (to.family !== 'evm' && to.family !== 'solana') return
+  if (order.recipient !== in32Bytes(to, request.toAddress)) refuse('it pays another recipient')
+  // With a swap on arrival the order is for the token before that swap. On one chain nothing needs that.
+  if (swapsOnArrival && from.id !== to.id) return
+  if (swapsOnArrival) refuse('it swaps once more after the order')
+  if (order.outputToken !== in32Bytes(to, request.to.address)) refuse('it delivers another token')
+  if (order.outputAmount < least) refuse(`it lets ${String(order.outputAmount)} units arrive; at least ${String(least)} were agreed`)
+}
+
 /** Polymer mints USDC on Solana into a token account that its contract cannot check. */
 async function checkPolymer(own: NonNullable<LifiBridgeCall['polymer']>, { quote: { request }, from, to }: LifiTerms): Promise<void> {
   if (own.refundTo && !sameOn(from, own.refundTo, request.fromAddress)) refuse(`what is left over goes to ${own.refundTo}`)
   if (to.family !== 'solana') return
   const owner = address(request.toAddress)
   const [account] = await findAssociatedTokenPda({ owner, mint: address(request.to.address), tokenProgram: TOKEN_PROGRAM_ADDRESS })
-  const inHex = (a: typeof owner) => toHex(new Uint8Array(getAddressEncoder().encode(a)))
-  if (own.solanaReceiver !== inHex(owner) || own.solanaAccount !== inHex(account)) refuse('it pays another recipient')
+  if (own.solanaReceiver !== in32Bytes(to, owner) || own.solanaAccount !== in32Bytes(to, account)) refuse('it pays another recipient')
 }
 
 /** What LI.FI's contract is told to do: for whom, where, and how much it takes. */
 async function checkData(data: string, terms: LifiTerms): Promise<void> {
   const { quote: { request }, least, from, to } = terms
-  if (from.id === to.id) {
+  const oneChain = from.id === to.id
+  if (oneChain && !isIntent(data)) {
     const swap = readable(readSwapCall, data)
     if (!sameOn(to, swap.receiver, request.toAddress)) refuse(`it pays ${swap.receiver}, not the recipient`)
     if (swap.minAmountOut < least) refuse(`it lets ${String(swap.minAmountOut)} units arrive; at least ${String(least)} were agreed`)
@@ -98,6 +113,7 @@ async function checkData(data: string, terms: LifiTerms): Promise<void> {
   checkTaken(bridge.taken, terms)
   if (sameOn(from, bridge.sendingAssetId, request.from.address) && bridge.minAmount > request.amount) refuse(`it bridges ${String(bridge.minAmount)} units of the token; ${String(request.amount)} were agreed`)
   if (bridge.polymer) await checkPolymer(bridge.polymer, terms)
+  if (bridge.intent) checkIntent(bridge.intent, bridge.hasDestinationCall, terms)
   // For other chains the field holds a placeholder, and the recipient is in the bridge's own data.
   if (to.family !== 'evm' || sameOn(to, bridge.receiver, request.toAddress)) return
   // With a swap on arrival it may name LI.FI's contract there, which passes the money on.
