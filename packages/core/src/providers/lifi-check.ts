@@ -116,9 +116,8 @@ async function checkData(data: string, terms: LifiTerms): Promise<void> {
   if (bridge.intent) checkIntent(bridge.intent, bridge.hasDestinationCall, terms)
   // For other chains the field holds a placeholder, and the recipient is in the bridge's own data.
   if (to.family !== 'evm' || sameOn(to, bridge.receiver, request.toAddress)) return
-  // With a swap on arrival it may name LI.FI's contract there, which passes the money on.
-  const named = bridge.hasDestinationCall && data.toLowerCase().includes(request.toAddress.slice(2).toLowerCase())
-  if (!named) refuse(`it pays ${bridge.receiver}, not the recipient`)
+  // With a swap on arrival it may name a contract that is to pass the money on. That cannot be proved from here.
+  refuse(`it pays ${bridge.receiver}, not the recipient`)
 }
 
 async function checkEvm({ estimate, transactionRequest: tx }: LifiStep, terms: LifiTerms): Promise<void> {

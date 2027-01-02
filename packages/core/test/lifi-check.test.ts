@@ -7,6 +7,7 @@ import { lifiData, type Changes } from '../../../testing/lifidata.ts'
 import { bodyText, jsonResponse, must, requestOf, urlOf } from '../../../testing/kit.ts'
 import { MY_USDC, MY_USDT, MY_WSOL, ownAccount, SOL_COIN, SOLANA, STRANGER, USDC, USDC_TOKEN, USDT, WALLET } from '../../../testing/raydium.ts'
 import { DEPOSIT, solanaAddress, solanaAnswer, tokenAccountOf, unsignedTransaction, walletAccount, type Accounts, type FakeSolana } from '../../../testing/solananode.ts'
+import { KNOWN_CALLS } from '../src/providers/lifi-data.ts'
 import { lifiChains, lifiProvider, normalizeLifiStep, type Chain, type FetchFn, type LifiStep, type QuoteRequest, type Token } from '../src/index.ts'
 
 const SETTINGS = { lifi: { allowBridges: [], denyBridges: [] } }
@@ -80,7 +81,7 @@ const WRONG_TRANSACTION: [string, (s: LifiStep) => void, RegExp][] = [
   ['that pays somebody else and names the recipient behind it', (s) => {
     setWord(s, 8, ELSEWHERE)
     txOf(s).data += SENDER.slice(2).padStart(64, '0')
-  }, /it pays 0x9{40}, not the recipient/],
+  }, /unusual layout/],
   ['that gives what the swap leaves over to somebody else', (s) => setWord(s, 38, ELSEWHERE), /left over goes to 0x9{40}/],
   ['that bridges more than the amount', (s) => setWord(s, 9, '0x5d21dba00'), /it bridges 25000000000 units of the token; 25000000 were agreed/],
   ['that goes to another chain', (s) => setWord(s, 10, '0x1'), /goes to the chain 1, not to Arbitrum/],
@@ -163,11 +164,24 @@ await test('swaps before a bridge may take the token sent, up to the amount, and
   await assert.rejects(madeUp({ bridge: { sendingAssetId: ELSEWHERE } }), /takes another token from the wallet/)
 })
 
-await test('with a swap on arrival another contract may be named, if the recipient is in the data', async () => {
+await test('another contract as the recipient is refused, also when it says that a swap follows on arrival', async () => {
   const viaContract = { receiver: ELSEWHERE, bridge: { hasDestinationCall: true } } as const
   await assert.rejects(madeUp(viaContract), /it pays 0x9{40}/)
-  const named = buildEvm((s) => (txOf(s).data = lifiData(s, viaContract) + SENDER.slice(2).padStart(64, '0')))
-  assert.equal((await named).kind, 'evm-tx')
+})
+
+await test('only known functions in the layout LI.FI writes are accepted, each for its own purpose', async () => {
+  const withData = (change: (data: string, s: LifiStep) => string) => buildEvm((s) => (txOf(s).data = change(lifiData(s), s)))
+  assert.equal((await withData((d) => d)).kind, 'evm-tx')
+  await assert.rejects(withData((d) => `0xdeadbeef${d.slice(10)}`), /data cannot be read.*unknown function 0xdeadbeef/)
+  await assert.rejects(withData((d) => `${d}${'00'.repeat(32)}`), /data cannot be read.*unusual layout/)
+  await assert.rejects(withData((_, s) => lifiData({ ...s, action: { ...s.action, toChainId: s.action.fromChainId } })), /no transfer to another chain/)
+  await assert.rejects(madeUp({ bridge: { hasSourceSwaps: true } }), /unclear whether it swaps first/)
+})
+
+await test('every function LI.FI publishes for a bridge is known, with and without a swap before it', () => {
+  const names = [...KNOWN_CALLS.values()].map((c) => c.name)
+  assert.equal(new Set(names).size, KNOWN_CALLS.size)
+  assert.deepEqual([names.filter((n) => n.startsWith('startBridge')).length, names.filter((n) => n.startsWith('swapAndStart')).length, names.filter((n) => n.startsWith('swapTokens')).length], [32, 32, 6])
 })
 
 await test('a swap on one chain pays the recipient, takes the amount and holds the worst case', async () => {

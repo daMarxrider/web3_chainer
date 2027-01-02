@@ -1,4 +1,4 @@
-import { decodeAbiParameters, parseAbiParameters, slice, toFunctionSelector, type Address, type Hex } from 'viem'
+import { decodeAbiParameters, encodeAbiParameters, parseAbiParameters, slice, toFunctionSelector, type AbiParameter, type Address, type Hex } from 'viem'
 
 /**
  * Reads the calls of LI.FI's contract, as published in https://github.com/lifinance/contracts (src/Facets).
@@ -13,25 +13,69 @@ const POLYMER = 'uint256 polymerTokenFee, uint256 maxCCTPFee, bytes32 nonEVMRece
 const INTENT = `bytes32 dstCallReceiver, bytes32 recipient, address depositAndRefundAddress, uint256 nonce, uint32 expires, uint32 fillDeadline, address inputOracle, bytes32 outputOracle, bytes32 outputSettler, bytes32 outputToken, uint128 outputAmountMultiplier, (${SWAP})[] dstCallSwapData, bytes outputContext`
 const TEXTS = 'bytes32 transactionId, string integrator, string referrer, address receiver, uint256 minAmountOut'
 
-export const BRIDGE_ONLY = parseAbiParameters(`(${BRIDGE}) bridge`)
-export const SWAP_AND_BRIDGE = parseAbiParameters(`(${BRIDGE}) bridge, (${SWAP})[] swaps`)
-export const POLYMER_ONLY = parseAbiParameters(`(${BRIDGE}) bridge, (${POLYMER}) polymer`)
-export const SWAP_AND_POLYMER = parseAbiParameters(`(${BRIDGE}) bridge, (${SWAP})[] swaps, (${POLYMER}) polymer`)
-export const INTENT_ONLY = parseAbiParameters(`(${BRIDGE}) bridge, (${INTENT}) intent`)
-export const SWAP_AND_INTENT = parseAbiParameters(`(${BRIDGE}) bridge, (${SWAP})[] swaps, (${INTENT}) intent`)
-export const ONE_SWAP = parseAbiParameters(`${TEXTS}, (${SWAP}) swap`)
-export const MANY_SWAPS = parseAbiParameters(`${TEXTS}, (${SWAP})[] swaps`)
+/** The fields as types only, as they stand in a function's signature. */
+const bare = (fields: string) => `(${fields.replace(/ \w+(?=[,)]|$)/g, '')})`.replaceAll(' ', '')
 
-const bare = (fields: string) => `(${fields.replace(/ \w+(?=[,)]|$)/g, '')})`
-const selectorOf = (name: string, ...types: string[]) => toFunctionSelector(`${name}(${types.join(',')})`.replaceAll(' ', ''))
-const textTypes = bare(TEXTS).slice(1, -1)
+/**
+ * The bridges' own data, by the name in `startBridgeTokensVia…` and `swapAndStartBridgeTokensVia…`; empty for
+ * those without any. From LI.FI's source of 23 December 2026 (commit a145ac6). Left out, as they have another form:
+ * Across' "Packed" and "Min" functions, and `startBridgeAttested`.
+ */
+const OWN_DATA: Record<string, string> = {
+  AcrossV4: '(bytes32,bytes32,bytes32,bytes32,uint256,uint128,bytes32,uint32,uint32,uint32,bytes)',
+  AcrossV4Swap: '(uint8,bytes,bytes)',
+  AllBridge: '(bytes32,uint256,bytes32,uint256,uint8,bool)',
+  ArbitrumBridge: '(uint256,uint256,uint256)',
+  CelerCircleBridge: '(uint256,uint32)',
+  Centrifuge: '(uint256,address)',
+  Chainflip: `(bytes,uint32,address,${bare(SWAP)}[],uint256,bytes)`,
+  DeBridgeDln: '(bytes,bytes,bytes,uint256)',
+  Eco: '(bytes,address,uint64,uint64,bytes,bytes32,address,uint256,bytes)',
+  Frax: '(address,uint32,uint256,address,bytes32)',
+  Garden: '(address,address,uint256,bytes32,bytes32)',
+  GasZip: '(bytes32,uint256)',
+  Glacis: '(bytes32,address,uint256,bytes32)',
+  GnosisBridge: '',
+  LayerSwap: '(bytes32,address,address,bytes32,bytes,uint256)',
+  M0: '(bytes32,address,address,bytes32,bytes32,uint128,uint32)',
+  Mayan: '(bytes32,address,bytes,address,bytes,address,uint256,address,uint256)',
+  MegaETHBridge: '(address,uint32,bool)',
+  NEARIntents: '(bytes32,bytes32,address,bytes32,uint256,uint256,address,bytes)',
+  OmniBridge: '',
+  OptimismBridge: '(address,uint32,bool)',
+  PaxosTransit: '(((uint32,address,address),uint256,address,uint256,uint256,address,bytes32,uint256,bytes32),bytes,uint256,address)',
+  PolygonBridge: '',
+  RelayDepository: '(bytes32,address)',
+  Squid: '(uint8,string,string,string,address,(uint8,address,uint256,bytes,bytes)[],bytes,uint256,bool)',
+  Stargate: '(uint16,(uint32,bytes32,uint256,uint256,bytes,bytes,bytes),(uint256,uint256),address)',
+  Superset: '(bytes,uint256,address,address,uint256,uint32,bytes,uint256)',
+  Symbiosis: '(address,bytes32,bytes,bytes,address,address,address[],address,bytes,bool,address,address,bytes,uint256,uint256,bytes)',
+  ThorSwap: '(address,string,uint256)',
+  Unit: '(address,bytes,uint256)',
+  PolymerCCTP: `(${POLYMER}) polymer`,
+  LiFiIntentEscrowV2: `(${INTENT}) intent`,
+}
 
-export const POLYMER_SELECTOR = selectorOf('startBridgeTokensViaPolymerCCTP', bare(BRIDGE), bare(POLYMER))
-export const SWAP_POLYMER_SELECTOR = selectorOf('swapAndStartBridgeTokensViaPolymerCCTP', bare(BRIDGE), `${bare(SWAP)}[]`, bare(POLYMER))
-export const INTENT_SELECTOR = selectorOf('startBridgeTokensViaLiFiIntentEscrowV2', bare(BRIDGE), bare(INTENT))
-export const SWAP_INTENT_SELECTOR = selectorOf('swapAndStartBridgeTokensViaLiFiIntentEscrowV2', bare(BRIDGE), `${bare(SWAP)}[]`, bare(INTENT))
-export const ONE_SWAP_SELECTORS = ['ERC20ToERC20', 'ERC20ToNative', 'NativeToERC20'].map((kind) => selectorOf(`swapTokensSingleV3${kind}`, textTypes, bare(SWAP)))
-export const MANY_SWAPS_SELECTORS = ['swapTokensGeneric', ...['ERC20ToERC20', 'ERC20ToNative', 'NativeToERC20'].map((kind) => `swapTokensMultipleV3${kind}`)].map((name) => selectorOf(name, textTypes, `${bare(SWAP)}[]`))
+interface KnownCall {
+  name: string
+  kind: 'bridge' | 'swap-and-bridge' | 'one-swap' | 'swaps'
+  params: readonly AbiParameter[]
+}
+/** Every function of LI.FI's contract that this app lets a wallet call, by selector. */
+export const KNOWN_CALLS = new Map<Hex, KnownCall>()
+const know = (name: string, types: string[], kind: KnownCall['kind'], params: string[]) =>
+  KNOWN_CALLS.set(toFunctionSelector(`${name}(${types.filter(Boolean).join(',')})`), { name, kind, params: parseAbiParameters(params.filter(Boolean).join(', ')) as readonly AbiParameter[] })
+
+for (const [name, own] of Object.entries(OWN_DATA)) {
+  const types = own.includes(' ') ? bare(own.replace(/^\(|\) \w+$/g, '')) : own
+  know(`startBridgeTokensVia${name}`, [bare(BRIDGE), types], 'bridge', [`(${BRIDGE}) bridge`, own])
+  know(`swapAndStartBridgeTokensVia${name}`, [bare(BRIDGE), `${bare(SWAP)}[]`, types], 'swap-and-bridge', [`(${BRIDGE}) bridge`, `(${SWAP})[] swaps`, own])
+}
+for (const tokens of ['ERC20ToERC20', 'ERC20ToNative', 'NativeToERC20']) {
+  const texts = bare(TEXTS).slice(1, -1)
+  know(`swapTokensSingleV3${tokens}`, [texts, bare(SWAP)], 'one-swap', [TEXTS, `(${SWAP}) swap`])
+  know(`swapTokensMultipleV3${tokens}`, [texts, `${bare(SWAP)}[]`], 'swaps', [TEXTS, `(${SWAP})[] swaps`])
+}
 
 /** What a call takes out of the wallet: a token and how much of it. */
 export interface Taken {
@@ -62,41 +106,67 @@ export interface LifiSwapCall {
   taken: Taken[]
 }
 
-const deposits = (swaps: readonly { sendingAssetId: Address; fromAmount: bigint; requiresDeposit: boolean }[]): Taken[] => swaps.filter((s) => s.requiresDeposit).map((s) => ({ token: s.sendingAssetId, amount: s.fromAmount }))
+interface Bridge {
+  sendingAssetId: Address
+  receiver: Address
+  minAmount: bigint
+  destinationChainId: bigint
+  hasSourceSwaps: boolean
+  hasDestinationCall: boolean
+}
+interface Swap {
+  sendingAssetId: Address
+  fromAmount: bigint
+  requiresDeposit: boolean
+}
+interface Polymer {
+  nonEVMReceiver: Hex
+  solanaReceiverATA: Hex
+  refundRecipient: Address
+}
+interface Intent {
+  recipient: Hex
+  depositAndRefundAddress: Address
+  outputToken: Hex
+  outputAmountMultiplier: bigint
+}
 
-/** A call that bridges; throws when the data has another form. */
+/** The call by its function and arguments. Only the one way in which LI.FI writes it is accepted. */
+function readCall(data: Hex): { kind: KnownCall['kind']; args: Record<string, unknown> } {
+  const selector = slice(data, 0, 4).toLowerCase() as Hex
+  const known = KNOWN_CALLS.get(selector)
+  if (!known) throw new Error(`unknown function ${selector}`)
+  const given = slice(data, 4).toLowerCase()
+  const values = decodeAbiParameters(known.params, given as Hex)
+  if (encodeAbiParameters(known.params, values) !== given) throw new Error('unusual layout')
+  return { kind: known.kind, args: Object.fromEntries(known.params.map((p, i) => [p.name ?? 'own', values[i]])) }
+}
+
+const deposits = (swaps: readonly Swap[]): Taken[] => swaps.filter((s) => s.requiresDeposit).map((s) => ({ token: s.sendingAssetId, amount: s.fromAmount }))
+
+/** A call that bridges; throws for any other one. */
 export function readBridgeCall(data: Hex): LifiBridgeCall {
-  const [selector, args] = [slice(data, 0, 4), slice(data, 4)]
-  const [bridge] = decodeAbiParameters(BRIDGE_ONLY, args)
-  const taken = bridge.hasSourceSwaps ? deposits(decodeAbiParameters(SWAP_AND_BRIDGE, args)[1]) : [{ token: bridge.sendingAssetId, amount: bridge.minAmount }]
-  const call: LifiBridgeCall = { ...bridge, taken }
-  if (selector === SWAP_POLYMER_SELECTOR) {
-    const own = decodeAbiParameters(SWAP_AND_POLYMER, args)[2]
-    call.polymer = { solanaReceiver: own.nonEVMReceiver, solanaAccount: own.solanaReceiverATA, refundTo: own.refundRecipient }
+  const { kind, args } = readCall(data)
+  if (kind !== 'bridge' && kind !== 'swap-and-bridge') throw new Error('it is no transfer to another chain')
+  const { bridge, swaps, polymer, intent } = args as { bridge: Bridge; swaps?: Swap[]; polymer?: Polymer; intent?: Intent }
+  if (bridge.hasSourceSwaps !== (swaps !== undefined)) throw new Error('unclear whether it swaps first')
+  return {
+    ...bridge,
+    taken: swaps ? deposits(swaps) : [{ token: bridge.sendingAssetId, amount: bridge.minAmount }],
+    // Without a swap nothing is left over.
+    polymer: polymer && { solanaReceiver: polymer.nonEVMReceiver, solanaAccount: polymer.solanaReceiverATA, refundTo: swaps && polymer.refundRecipient },
+    intent: intent && { recipient: intent.recipient, refundTo: intent.depositAndRefundAddress, outputToken: intent.outputToken, outputAmount: (bridge.minAmount * intent.outputAmountMultiplier) / 10n ** 18n },
   }
-  if (selector === POLYMER_SELECTOR) {
-    const own = decodeAbiParameters(POLYMER_ONLY, args)[1]
-    call.polymer = { solanaReceiver: own.nonEVMReceiver, solanaAccount: own.solanaReceiverATA }
-  }
-  if (selector === SWAP_INTENT_SELECTOR || selector === INTENT_SELECTOR) {
-    const own = selector === INTENT_SELECTOR ? decodeAbiParameters(INTENT_ONLY, args)[1] : decodeAbiParameters(SWAP_AND_INTENT, args)[2]
-    call.intent = { recipient: own.recipient, refundTo: own.depositAndRefundAddress, outputToken: own.outputToken, outputAmount: (bridge.minAmount * own.outputAmountMultiplier) / 10n ** 18n }
-  }
-  return call
+}
+
+/** A call that swaps on one chain; throws for any other one. */
+export function readSwapCall(data: Hex): LifiSwapCall {
+  const { kind, args } = readCall(data)
+  if (kind !== 'one-swap' && kind !== 'swaps') throw new Error('it is no swap on one chain')
+  const { receiver, minAmountOut, swap, swaps = [] } = args as { receiver: Address; minAmountOut: bigint; swap?: Swap; swaps?: Swap[] }
+  // The functions for one swap take the token without looking at `requiresDeposit`.
+  return { receiver, minAmountOut, taken: deposits(swap ? [{ ...swap, requiresDeposit: true }] : swaps) }
 }
 
 /** Whether the data is an order of LI.FI's intents, which can be for one chain as well. */
-export const isIntent = (data: string) => [INTENT_SELECTOR, SWAP_INTENT_SELECTOR].includes(data.slice(0, 10).toLowerCase() as Hex)
-
-/** A call that swaps on one chain; throws when the function is unknown or the data has another form. */
-export function readSwapCall(data: Hex): LifiSwapCall {
-  const [selector, args] = [slice(data, 0, 4), slice(data, 4)]
-  if (ONE_SWAP_SELECTORS.includes(selector)) {
-    const [, , , receiver, minAmountOut, swap] = decodeAbiParameters(ONE_SWAP, args)
-    // These functions take the token without looking at `requiresDeposit`.
-    return { receiver, minAmountOut, taken: deposits([{ ...swap, requiresDeposit: true }]) }
-  }
-  if (!MANY_SWAPS_SELECTORS.includes(selector)) throw new Error(`unknown function ${selector}`)
-  const [, , , receiver, minAmountOut, swaps] = decodeAbiParameters(MANY_SWAPS, args)
-  return { receiver, minAmountOut, taken: deposits(swaps) }
-}
+export const isIntent = (data: string) => !!KNOWN_CALLS.get(data.slice(0, 10).toLowerCase() as Hex)?.name.endsWith('LiFiIntentEscrowV2')
