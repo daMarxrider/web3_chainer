@@ -5,7 +5,7 @@ import { invoke } from '@tauri-apps/api/core'
  * under a key that only a fingerprint opens. On by default: a password unlock turns it on, unless
  * the owner turned it off or a newly added fingerprint did. Elsewhere `status` reports it unavailable.
  */
-const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
 /** Why a prompt ended without a password: the user chose the password, the key is gone, etc. */
 export type Outcome = { ok: true } | { ok: false; reason: 'cancelled' | 'invalidated' | 'unavailable' | 'off' | 'error'; message?: string }

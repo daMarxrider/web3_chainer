@@ -94,6 +94,45 @@ describe('the GUI shell', { concurrency: 6, skip: browserMissing }, () => {
     await page.waitFor('document.querySelector("#u1")')
   })
 
+  /** What the page asked of the screen protection, and whether `text` was on the page at that moment. */
+  const protection = (page: Page, text: string) =>
+    page.evaluate(`window.calls.filter(([c]) => c === 'screen_protect').map(([, a, shown]) => [a.on, shown.includes(${JSON.stringify(text)})])`)
+
+  test('the screen is protected before the seed phrase is shown, and until it is gone', async (t) => {
+    const page = await pageFor(t)
+    await page.asTauriApp()
+    await walletStep(page)
+    await page.fill('input[name=password]', PASSWORD)
+    await page.fill('input[name=password2]', PASSWORD)
+    await submitWallet(page)
+    await page.waitFor('document.querySelectorAll(".phrase li").length === 12', 30_000)
+    const heading = 'Write this down and keep it offline'
+    assert.deepEqual(await protection(page, heading), [[true, false]])
+    await page.click('#wrote')
+    await page.click('button', 'Open the wallet')
+    await page.waitFor('document.querySelector("#u1")', 30_000)
+    assert.deepEqual(await protection(page, heading), [[true, false], [false, false]])
+  })
+
+  test('the screen is protected while a seed phrase or key can be typed in', async (t) => {
+    const page = await pageFor(t)
+    await page.asTauriApp()
+    await walletStep(page)
+    const on = async () => ((await protection(page, '')) as [boolean, boolean][]).map(([on]) => on)
+    assert.deepEqual(await on(), [])
+    await page.click('button', 'Import a seed phrase or key')
+    assert.deepEqual(await on(), [true])
+    await page.click('button', 'Make a new wallet instead')
+    assert.deepEqual(await on(), [true, false])
+    await page.click('button', 'Import a seed phrase or key')
+    await page.fill('textarea[name=secret]', SEED)
+    await page.fill('input[name=password]', PASSWORD)
+    await page.fill('input[name=password2]', PASSWORD)
+    await submitWallet(page)
+    await page.waitFor('document.querySelector("#u1")', 30_000)
+    assert.deepEqual(await on(), [true, false, true, false])
+  })
+
   test('closing the app before the seed phrase was written down leaves no wallet without a backup', async (t) => {
     const page = await pageFor(t)
     await walletStep(page)

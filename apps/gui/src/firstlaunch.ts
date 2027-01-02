@@ -4,6 +4,7 @@ import { engine } from './engine.ts'
 import { disableFingerprint, fingerprintByDefault, fingerprintPassword, fingerprintStatus } from './fingerprint.ts'
 import { icon } from './icons.ts'
 import { savePrefs, prefs, THEMES, type ThemeName } from './prefs.ts'
+import { protectScreen } from './screen.ts'
 
 export const DISCLAIMER = [
   ['Loss of funds.', 'The author is not liable for any loss of money or tokens, including losses caused by bugs or errors in this software, by failures or changes in the bridges, exchanges, networks and other third-party services it talks to, or by price movements, fees and slippage.'],
@@ -40,6 +41,12 @@ function themePreview(theme: ThemeName, label: string, blurb: string, chosen: bo
 /** First launch: theme and disclaimer, then a wallet. Resolves when a wallet exists and the disclaimer is accepted. */
 export function firstLaunch(root: HTMLElement): Promise<void> {
   return new Promise((done) => {
+    /** Takes the seed phrase or key off the screen before the protection ends. */
+    const finish = () => {
+      replace(root)
+      void protectScreen(false)
+      done()
+    }
     const step = (n: 1 | 2) => (n === 1 ? stepWelcome() : stepWallet())
 
     const stepWelcome = () => {
@@ -77,6 +84,7 @@ export function firstLaunch(root: HTMLElement): Promise<void> {
       importBtn.addEventListener('click', () => {
         mode.value = mode.value === 'create' ? 'import' : 'create'
         secret.hidden = mode.value === 'create'
+        void protectScreen(mode.value === 'import')
         importBtn.textContent = mode.value === 'create' ? 'Import a seed phrase or key' : 'Make a new wallet instead'
         submit.textContent = mode.value === 'create' ? 'Create wallet' : 'Import wallet'
       })
@@ -93,11 +101,11 @@ export function firstLaunch(root: HTMLElement): Promise<void> {
             if (mode.value === 'import') {
               if (!secret.value.trim()) throw new Error('Paste a seed phrase or a private key')
               await addAccount(engine.store, 'main', secret.value, pw.value)
-              done()
+              finish()
               return
             }
             checkNewPassword(pw.value)
-            showPhrase(newMnemonic(), pw.value)
+            await showPhrase(newMnemonic(), pw.value)
           } catch (err) {
             msg.textContent = (err as Error).message
             submit.disabled = false
@@ -118,14 +126,15 @@ export function firstLaunch(root: HTMLElement): Promise<void> {
 
     // The wallet is saved only once the words are written down: closing the app on this screen starts over
     // with new words, instead of leaving a wallet that nobody has a backup of.
-    const showPhrase = (phrase: string, password: string) => {
+    const showPhrase = async (phrase: string, password: string) => {
+      await protectScreen(true)
       const msg = h('p', { class: 'form-error', role: 'alert' })
       const save = async () => {
         go.disabled = ok.disabled = true
         msg.textContent = ''
         try {
           await addAccount(engine.store, 'main', phrase, password)
-          done()
+          finish()
         } catch (err) {
           msg.textContent = `The wallet could not be saved: ${(err as Error).message}`
           go.disabled = ok.disabled = false
