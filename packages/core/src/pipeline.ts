@@ -1,14 +1,14 @@
 import { formatUnits } from 'viem'
 import { claim, CLAIM_WAIT_TEXT, isClaimed, type Claim } from './claims.ts'
 import { RunBusyError } from './errors.ts'
-import { gasReserve } from './gasreserve.ts'
+import { lessGas } from './gasreserve.ts'
 import { geoAllowed } from './geo.ts'
 import { checkTransferLimit } from './limit.ts'
 import { findRoutes, mostValueFirst, netUsd } from './optimizer.ts'
 import { isAvoided, type Settings } from './settings.ts'
 import { isGasCoin } from './tokens.ts'
 import { addressKey } from './tokenlist.ts'
-import { executeQuote, pickUpTransfer, whyStopped, type TransferRecord } from './transfer.ts'
+import { executeQuote, getTransfer, nothingLeftWallet, pickUpTransfer, whyStopped, type TransferRecord } from './transfer.ts'
 import type { BridgeProvider, ChainAdapter, Prefer, Quote, QuoteRequest, Signer, Store, Token } from './types.ts'
 
 // ---- multi-hop route search ---------------------------------------------
@@ -141,7 +141,11 @@ export interface PipelineLeg {
   received?: string
   /** `received` is what the leg was expected to deliver, as the bridge did not report the amount. */
   receivedIsEstimate?: boolean
+  /** Why the transfer's journal entry could not be read, for a finished leg that needed it. */
+  unreadable?: string
   error?: string
+  /** A failed leg only: its money left the wallet, or may have, and is not known to be back. */
+  mayHaveLeft?: boolean
 }
 
 export interface PipelineRecord {
@@ -165,7 +169,22 @@ const save = (store: Store, record: PipelineRecord) => store.set(`${PREFIX}${rec
 export async function listPipelines(store: Store): Promise<PipelineRecord[]> {
   const keys = await store.keys(PREFIX)
   const records = await Promise.all(keys.map(async (k) => JSON.parse((await store.get(k))!) as PipelineRecord))
+  await Promise.all(records.flatMap((r) => r.legs).map((leg) => markEstimate(leg, store)))
   return records.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+}
+
+/** Runs of earlier versions do not say whether `received` is only what was expected; the leg's transfer does. */
+async function markEstimate(leg: PipelineLeg, store: Store): Promise<void> {
+  if (leg.state !== 'done' || !leg.transferId || (leg.receivedIsEstimate !== undefined && !leg.unreadable)) return
+  try {
+    const transfer = await getTransfer(store, leg.transferId)
+    if (transfer) leg.receivedIsEstimate = transfer.receivedAmount === undefined
+    leg.unreadable = undefined
+  } catch (err) {
+    // One bad entry must not hide the other runs. Nothing shows that the bridge reported the amount.
+    leg.receivedIsEstimate = true
+    leg.unreadable = (err as Error).message
+  }
 }
 
 const claimName = (record: PipelineRecord) => `run-${record.id}`
@@ -310,9 +329,7 @@ async function runLeg(record: PipelineRecord, i: number, deps: PipelineDeps): Pr
 
   // Sending a whole balance of the coin that pays for gas must leave enough of it behind.
   if (leg.amount === 'all' && isGasCoin(leg.from, adapter.chain)) {
-    const reserve = await gasReserve(quote, adapter)
-    if (reserve >= amount) throw new Error(`The ${leg.from.symbol} balance is too small to cover gas for this leg`)
-    amount -= reserve
+    amount = await lessGas(quote, adapter, amount)
     quote = await quoteFor(amount)
   }
 
@@ -354,7 +371,7 @@ async function deliveredBy(previous: PipelineLeg, leg: PipelineLeg, balanceNow: 
     if (balance >= least) return min(received, balance)
     if (reads > ARRIVAL_READS) {
       const amountOf = (n: bigint) => `${formatUnits(n, leg.from.decimals)} ${leg.from.symbol}`
-      throw new Error(`The leg before delivered ${amountOf(received)}, but the wallet shows only ${amountOf(balance)} on ${leg.from.chainKey}. Nothing was sent. Resume once all of it shows, or start a new transfer from there.`)
+      throw new Error(`The leg before ${previous.receivedIsEstimate ? 'was expected to deliver' : 'delivered'} ${amountOf(received)}, but the wallet shows only ${amountOf(balance)} on ${leg.from.chainKey}. Nothing was sent. Resume once all of it shows, or start a new transfer from there.`)
     }
     if (reads === 1) deps.say('Waiting until the balance shows what arrived')
     await sleep(deps.pollMs ?? 10_000)
@@ -393,6 +410,7 @@ export async function runPipeline(record: PipelineRecord, deps: PipelineDeps): P
     // The caller's copy may be older than what another runner has done since: the journal decides.
     const saved = await deps.store.get(`${PREFIX}${record.id}.json`)
     if (saved) record.legs = (JSON.parse(saved) as PipelineRecord).legs
+    await Promise.all(record.legs.map((leg) => markEstimate(leg, deps.store)))
     return await runLegs(record, guarded(deps, mine))
   } finally {
     await mine.release()
@@ -411,6 +429,7 @@ async function runLegs(record: PipelineRecord, deps: PipelineDeps): Promise<Pipe
     } catch (err) {
       leg.state = 'failed'
       leg.error = (err as Error).message
+      leg.mayHaveLeft = await mayHaveLeft(leg, deps.store)
       record.state = 'failed'
       await save(deps.store, record)
       deps.onEvent(record, i, `Failed: ${leg.error}`)
@@ -420,4 +439,23 @@ async function runLegs(record: PipelineRecord, deps: PipelineDeps): Promise<Pipe
   record.state = 'done'
   await save(deps.store, record)
   return record
+}
+
+/** Whether the money of a stopped leg may be gone. A journal that cannot be read proves nothing, so then it may be. */
+async function mayHaveLeft(leg: PipelineLeg, store: Store): Promise<boolean> {
+  if (!leg.transferId) return false
+  try {
+    const transfer = await getTransfer(store, leg.transferId)
+    return transfer !== null && !nothingLeftWallet(transfer)
+  } catch {
+    return true
+  }
+}
+
+/** Where a run stopped and where the money of its legs is, for the end of a failed run. */
+export function stoppedText(record: PipelineRecord): string {
+  const i = record.legs.findIndex((l) => l.state === 'failed')
+  const earlier = i > 0 ? ' Earlier legs are complete' : ''
+  if (record.legs[i]?.mayHaveLeft) return `Stopped at leg ${i + 1}.${earlier && `${earlier}.`} What this leg sent has left the wallet, or may have, and is not known to be back.`
+  return `Stopped at leg ${i + 1}.${earlier && `${earlier} and their funds are in your wallet.`}`
 }

@@ -57,6 +57,21 @@ describe('sending and following runs', { concurrency: 4 }, () => {
     assert.equal(r.out.trim().split('\n').at(-1), `Done. Received 99.95 USDC at ${ME}`)
   })
 
+  test('an amount the bridge did not report is called expected, at the end and in the status', async (t) => {
+    const dir = await home(t)
+    const r = await chainer(dir, standardWorld({ received: 'unreported' }), send100, { input: 'y\n' })
+    assert.equal(r.out.trim().split('\n').at(-1), `Done. Expected 99.9 USDC at ${ME}; the amount that arrived was not reported.`)
+    const status = await chainer(dir, standardWorld(), ['status', must(runIdOf(r.out), 'the run')])
+    assert.match(status.out, /via lifi\/stargate: expected 99\.9 USDC, arrival amount not reported$/m)
+  })
+
+  test('with --json the route and the recipient are shown before the question, and stdout stays free of them', async (t) => {
+    const r = await chainer(await home(t), standardWorld(), [...send100, '--json'], { input: 'n\n' })
+    assert.match(r.err, /^Route: {5}lifi\/stargate$/m)
+    assert.match(r.err, new RegExp(`^Recipient: ${ME}$`, 'm'))
+    assert.equal(r.out.includes('Recipient'), false)
+  })
+
   test('--yes sends without asking', async (t) => {
     const r = await chainer(await home(t), standardWorld(), [...send100, '--yes'])
     assert.equal(r.broadcasts.length, 2)
@@ -145,7 +160,7 @@ describe('sending and following runs', { concurrency: 4 }, () => {
   test('a recipient without gas on the destination gets a top-up, shown before sending', async (t) => {
     // 1 gwei x 150 000 gas = 0.00015 ETH = $0.45, twice = $0.90 = 0.9 USDC
     const r = await chainer(await home(t), noGasOnBase(), [...send100, '--dry-run'])
-    assert.match(r.out, /^Extra: {5}0\.9 USDC for gas as ETH on Base \(the recipient has none\), via lifi\/stargate$/m)
+    assert.match(r.out, /^Extra: {5}0\.9 USDC -> ETH on Base after the transfer \(the recipient has none\), via lifi\/stargate, gas and fees \$0\.10$/m)
   })
 
   test('a top-up is sent after the main transfer', async (t) => {
@@ -160,7 +175,7 @@ describe('sending and following runs', { concurrency: 4 }, () => {
 
   test('a fixed top-up is used as given', async (t) => {
     const r = await chainer(await home(t), noGasOnBase(), [...send100, '--dry-run', '--gas-topup', '$3'])
-    assert.match(r.out, /^Extra: {5}3 USDC for gas/m)
+    assert.match(r.out, /^Extra: {5}3 USDC -> ETH/m)
   })
 
   test('a top-up without a route says so and the transfer still goes ahead', async (t) => {
@@ -186,7 +201,7 @@ describe('sending and following runs', { concurrency: 4 }, () => {
     })
     const r = await chainer(await home(t), world, ['send', '100', 'USDC', 'arb', 'LINK', 'eth', '--dry-run', '--gas-topup', 'off'])
     const withGas = await chainer(await home(t), world, ['send', '100', 'USDC', 'arb', 'LINK', 'eth', '--dry-run'])
-    assert.deepEqual([r.out.includes('Gas ahead'), /^Gas ahead: about \$0\.20 of USDC -> ETH on eth \(needed for the next leg\), via lifi\/stargate$/m.test(withGas.out)], [false, true])
+    assert.deepEqual([r.out.includes('Gas ahead'), /^Gas ahead: 0\.2 USDC -> ETH on eth \(needed for the next leg\), via lifi\/stargate, gas and fees \$0\.10$/m.test(withGas.out)], [false, true])
   })
 
   // ---- status and resume ----

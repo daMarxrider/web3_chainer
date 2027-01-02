@@ -1,7 +1,7 @@
-import { routeEta, type SavedRoute } from '@chainer/core'
-import { amount, duration, h, replace, usd } from '../dom.ts'
+import { freezeNote, routeEta, type SavedRoute } from '@chainer/core'
+import { amount, duration, h, replace } from '../dom.ts'
 import { engine } from '../engine.ts'
-import { confirmRun } from './confirm.ts'
+import { confirmRun, gasNotes, gasRows, routeCost, routeVia, sentText } from './confirm.ts'
 import { showJob } from './job.ts'
 import { reviewAndRunSweep } from './sweep.ts'
 
@@ -17,30 +17,30 @@ export async function runSaved(sheet: HTMLElement, saved: SavedRoute, back: () =
   try {
     if (saved.kind === 'sweep') {
       const { plan, toAddress, fromChain, toChain } = await engine.prepareSavedSweep(saved)
-      return reviewAndRunSweep(sheet, plan, toAddress, fromChain, toChain, back)
+      return reviewAndRunSweep(sheet, plan, toAddress, fromChain, toChain, back, false)
     }
     const prep = await engine.prepareSaved(saved)
     const last = prep.route.legs.at(-1)!
-    const gas = await engine.planGas(prep.route, prep.amount, prep.balance)
+    const gas = await engine.planGas(prep.route, prep.amount, prep.spendable)
+    const chains = await engine.chains()
+    const names = (key: string) => chains.find((c) => c.key === key)?.name ?? key
     const accepted = await confirmRun(sheet, {
       title: `Run "${saved.name}"`,
       rows: [
-        ['You send', `${prep.wholeBalance ? 'whole balance, ' : ''}${amount(prep.amount, prep.from)} ${prep.from.symbol} from ${prep.fromChain.name}`],
+        ['You send', sentText(prep.amount, prep.from, prep.fromChain, prep.wholeBalance)],
         ['You receive', `${amount(last.toAmount, prep.to)} ${prep.to.symbol} on ${prep.toChain.name}`],
         ['At worst', `${amount(last.toAmountMin, prep.to)} ${prep.to.symbol}`],
-        ['Gas and fees', usd(prep.route.legs.reduce((s, q) => s + q.costUsd, 0))],
-        ['Route', prep.route.legs.map((q) => `${q.provider}/${q.tool}`).join(' > ')],
+        ['Gas and fees', routeCost(prep.route)],
+        ['Route', routeVia(prep.route)],
         ['Time', `about ${duration(routeEta(prep.route))}`],
         ['Recipient', prep.toAddress],
-        ...gas.stops.map((t): [string, string] => ['Gas ahead', `${amount(t.route.legs[0]!.request.amount, prep.from)} ${prep.from.symbol} into ${t.stop.chainKey}'s coin first, via ${t.route.legs.map((q) => `${q.provider}/${q.tool}`).join(' > ')}`]),
-        ...(gas.topUp ? ([['Gas top-up', `${amount(gas.topUp.legs[0]!.request.amount, prep.from)} ${prep.from.symbol} into ${prep.toChain.name}'s coin after the transfer`]] as [string, string][]) : []),
+        ...gasRows(gas, names),
       ],
       routes: [prep.route, ...engine.gasRoutes(gas)],
       confirmLabel: 'Run now',
-      notes: prep.usedFallback ? [`The saved path "${saved.via}" is no longer offered; this uses the best route now.`] : [],
+      notes: [...(prep.usedFallback ? [`The saved path "${saved.via}" is no longer offered; this uses the best route now.`] : []), freezeNote(prep.to, prep.toChain), ...gasNotes(gas)].filter((n): n is string => !!n),
     })
     if (!accepted) return back()
-    const names = (key: string) => (key === prep.fromChain.key ? prep.fromChain.name : key === prep.toChain.key ? prep.toChain.name : key)
     await showJob(sheet, `Running "${saved.name}"`, names, (onEvent) => engine.runWithGas(prep.route, accepted, onEvent, gas, { wholeBalance: prep.wholeBalance }), back)
   } catch (e) {
     replace(sheet, h('h1', { class: 'sheet-title' }, saved.name), h('p', { class: 'form-error', role: 'alert' }, (e as Error).message), h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: back }, 'Back')))

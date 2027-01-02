@@ -11,3 +11,6 @@ export const isNative = (token: Pick<Token, 'address'>) => NATIVE_ADDRESSES.has(
  * coin under another address (USDC). Sending all of it would leave nothing to pay for the transaction.
  */
 export const isGasCoin = (token: Pick<Token, 'address' | 'symbol'>, chain: Pick<Chain, 'nativeSymbol'>) => isNative(token) || token.symbol.toLowerCase() === chain.nativeSymbol.toLowerCase()
+
+/** USD value of an amount, or undefined when nobody knows it: price lists leave such a price out or write 0. */
+export const knownUsd = (token: Pick<Token, 'decimals' | 'priceUsd'>, amount: bigint): number | undefined => (token.priceUsd ? (Number(amount) / 10 ** token.decimals) * token.priceUsd : undefined)

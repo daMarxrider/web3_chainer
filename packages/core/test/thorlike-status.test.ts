@@ -80,7 +80,7 @@ test('a refund is a failed transfer that says the deposit went back', async () =
 await test('a swap refunded only in part does not count as back in the wallet', async () => {
   const answer = { ...stages({ outbound_signed: { completed: true } }), out_txs: [{ id: 'OUT', coins: [] }], planned_out_txs: [{ refund: true }, { refund: false }] }
   const result = await statusOf(answer).result
-  assert.deepEqual([result.state, result.returned], ['failed', false])
+  assert.deepEqual(result, { state: 'failed', detail: 'thorchain refunded only a part of the deposit to the sender and swapped the rest', returned: false })
 })
 
 test('a paid-out swap reports the amount in the token’s decimals and the payout transaction', async () => {
