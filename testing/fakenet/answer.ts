@@ -80,7 +80,9 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
     if (p === '/v1/advanced/stepTransaction') {
       const step = body as { action: { fromToken: { address: string }; fromAmount: string; toAddress: string } }
       const value = step.action.fromToken.address === ZERO ? `0x${BigInt(step.action.fromAmount).toString(16)}` : '0x0'
-      return json({ ...step, transactionRequest: { to: DIAMOND, data: `0xdeadbeef${step.action.toAddress.slice(2).toLowerCase().padStart(64, '0')}`, value, gasLimit: '0x493e0' } })
+      // As in real ones, an EVM recipient can be read in the data.
+      const recipient = /^0x/.test(step.action.toAddress) ? step.action.toAddress.slice(2).toLowerCase().padStart(64, '0') : ''
+      return json({ ...step, transactionRequest: { to: DIAMOND, data: `0xdeadbeef${recipient}`, value, gasLimit: '0x493e0' } })
     }
     if (p === '/v1/status') {
       return json({ status: world.status ?? 'DONE', substatus: world.status === 'FAILED' ? 'NOT_PROCESSABLE_REFUND_NEEDED' : 'COMPLETED', receiving: { ...(world.received ? { amount: world.received } : {}), txHash: '0xdestination' } })
