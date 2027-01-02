@@ -109,7 +109,7 @@ async function oldRun(entry: string): Promise<{ at: ReturnType<typeof world>; re
 await test('a journal entry that cannot be read is named and does not hide the runs', async () => {
   for (const entry of ['{"id":', '', 'null']) {
     const { at } = await oldRun(entry)
-    const leg = firstLeg(must((await listPipelines(at.store))[0], 'the run'))
+    const leg = firstLeg(must((await listPipelines(at.store)).runs[0], 'the run'))
     assert.deepEqual([leg.receivedIsEstimate, leg.unreadable], [true, 'The journal entry journal/old.json cannot be read'])
   }
 })
@@ -119,7 +119,7 @@ await test('the amount an old run only expected stays expected when the run is r
   // 5 % less than expected arrived.
   const adapter = at.deps.adapterFor('a')
   at.deps.adapterFor = () => ({ ...adapter, getBalances: (_, tokens) => Promise.resolve(tokens.map(() => 950_000n)) })
-  const done = await runPipeline(must((await listPipelines(at.store))[0], 'the run'), at.deps)
+  const done = await runPipeline(must((await listPipelines(at.store)).runs[0], 'the run'), at.deps)
   assert.deepEqual([done.id, done.state, firstLeg(done).receivedIsEstimate, at.counts.sends], [record.id, 'done', true, 1])
 })
 

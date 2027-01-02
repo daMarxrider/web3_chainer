@@ -183,13 +183,13 @@ describe('remaining paths', { concurrency: 4 }, () => {
     const world = viaEthereum({ routes: viaEthereum().routes!.slice(0, 2) })
     // The whole USDC balance is swept, so nothing is left to pay the stop-over gas with.
     const r = await chainer(await home(t), world, ['sweep', 'arb', 'eth', '--target', 'LINK', '--tokens', 'USDC', '--yes'])
-    assert.deepEqual([r.code, /^ {2}USDC: The wallet cannot pay the gas for Ethereum \(about 0\.20 USD\) on top of the transfer; send a smaller amount, or turn the gas top-up off$/m.test(r.out), r.broadcasts], [1, true, []])
+    assert.deepEqual([r.code, /^ {2}USDC: The wallet cannot pay the gas for Ethereum \(about 0\.20 USD\) on top of the transfer; send a smaller amount, or turn the gas top-up off \(--gas-topup off\)$/m.test(r.out), r.broadcasts], [1, true, []])
   })
 
   test('a sweep shows the worst case and the gas it sends ahead before it asks', async (t) => {
     const r = await chainer(await home(t), coinOverEthereum(), ['sweep', 'arb', 'eth', '--target', 'LINK'], { input: 'n\n' })
     assert.match(r.out, /^TOKEN\s+AMOUNT\s+-> RECEIVE\s+AT WORST\s/m)
-    assert.match(r.out, /^Gas ahead: 0\.000066 ETH -> ETH on eth \(needed for the next leg\), via lifi\/stargate, gas and fees \$0\.10$/m)
+    assert.match(r.out, /^Gas ahead: 0\.000067 ETH -> ETH on eth \(needed for the next leg\), via lifi\/stargate, gas and fees \$0\.10$/m)
     assert.deepEqual([r.out.indexOf('Gas ahead') < r.out.indexOf('Cancelled.'), r.broadcasts], [true, []])
   })
 

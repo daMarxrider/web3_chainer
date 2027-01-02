@@ -1,6 +1,7 @@
 import type { PipelineRecord } from '@chainer/core'
 import { h, replace, amount } from '../dom.ts'
 import { engine } from '../engine.ts'
+import { icon } from '../icons.ts'
 import { arrivedText } from './job.ts'
 import { resumeRun } from './resume.ts'
 
@@ -10,10 +11,11 @@ export async function historyScreen(sheet: HTMLElement): Promise<void> {
   const nameOf = (key: string) => all.find((c) => c.key === key)?.name ?? key
   const runs = await engine.history()
   const running = await engine.runningNow(runs)
+  const damaged = (await engine.damagedRuns()).map((d) => h('p', { class: 'notice' }, icon('warn'), ` ${d.problem}`))
   const stateText = (r: PipelineRecord) => (running.has(r.id) ? 'running' : r.state === 'running' ? 'unfinished' : r.state)
   const box = h('div', { class: 'table-wrap' })
   if (runs.length === 0) {
-    replace(sheet, h('h1', { class: 'sheet-title' }, 'Activity'), h('p', { class: 'empty' }, `No transfers yet on ${engine.testMode ? 'test' : 'real'} networks.`))
+    replace(sheet, h('h1', { class: 'sheet-title' }, 'Activity'), ...damaged, h('p', { class: 'empty' }, damaged.length > 0 ? 'No other transfers.' : `No transfers yet on ${engine.testMode ? 'test' : 'real'} networks.`))
     return
   }
   replace(
@@ -36,5 +38,5 @@ export async function historyScreen(sheet: HTMLElement): Promise<void> {
       ),
     ),
   )
-  replace(sheet, h('h1', { class: 'sheet-title' }, 'Activity'), box)
+  replace(sheet, h('h1', { class: 'sheet-title' }, 'Activity'), ...damaged, box)
 }

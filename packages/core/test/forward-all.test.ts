@@ -85,5 +85,5 @@ await test('a finished run of an earlier version is listed with its unreported a
   const { record, deps } = await forward([DELIVERED])
   for (const leg of record.legs) delete leg.receivedIsEstimate
   await deps.store.set(`pipelines/${record.id}.json`, JSON.stringify(record))
-  assert.equal((await listPipelines(deps.store))[0]?.legs[1]?.receivedIsEstimate, true)
+  assert.equal((await listPipelines(deps.store)).runs[0]?.legs[1]?.receivedIsEstimate, true)
 })

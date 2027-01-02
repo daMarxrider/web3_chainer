@@ -35,8 +35,12 @@ type Special = (url: URL, body: string) => unknown
 
 export const net: { world: World; log: LogLine[]; special: Special } = { world: standardWorld(), log: [], special: () => undefined }
 
+/** One network for each app, as it counts the transactions sent; it answers from whatever world is set at the moment. */
+const newNetwork = () => fakeNetwork(new Proxy({} as World, { get: (_, key) => Reflect.get(net.world, key) as unknown }), (l) => net.log.push(l))
+let network = newNetwork()
+
 /** What the fake network itself answers. */
-export const plainAnswer = (url: string, method?: string, body?: string) => fakeNetwork(net.world, (l) => net.log.push(l))(url, { method, body })
+export const plainAnswer = (url: string, method?: string, body?: string) => network(url, { method, body })
 
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input)
@@ -65,6 +69,7 @@ export async function freshApp(world: World = standardWorld()): Promise<void> {
   scheduler.stopScheduler()
   items.clear()
   Object.assign(net, { world, log: [], special: () => undefined })
+  network = newNetwork()
   engine.lock()
   engine.setTestMode(false)
   await addKey('main', SEED)

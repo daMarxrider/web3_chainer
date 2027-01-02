@@ -45,6 +45,11 @@ export interface RouteSearchOptions {
   maxHops: number
   /** The wallet's own address on a chain, where stop-over funds wait. Defaults to the sender's address (all-EVM routes). */
   addressOn?: (chainKey: string) => string | Promise<string>
+  /**
+   * What a leg leaves behind of the token it sends: the gas of a leg that sends the coin paying for it, and
+   * 0 for every other token. Without it, the worst case of a route over such a stop-over is more than arrives.
+   */
+  keepBack?: (quote: Quote) => Promise<bigint>
 }
 
 /**
@@ -80,6 +85,14 @@ export async function findPipelineRoutes(
     toAddress: final ? request.toAddress : ((await options.addressOn?.(to.chainKey)) ?? request.fromAddress),
   })
 
+  /** The best way on from a stop-over, for what is left of the arrival once the gas for it is kept back. */
+  const onward = async (last: Quote, to: Token, final: boolean): Promise<Quote | undefined> => {
+    const q = await best(await hop(last.request.to, to, last.toAmountMin, final))
+    const keep = q && options.keepBack ? await options.keepBack(q) : 0n
+    if (!q || keep === 0n) return q
+    return last.toAmountMin > keep ? best(await hop(last.request.to, to, last.toAmountMin - keep, final)) : undefined
+  }
+
   let frontier: Route[] = []
   for (const q of await Promise.all(hubs.map(async (h) => best(await hop(request.from, h, request.amount, false))))) if (q) frontier.push({ legs: [q] })
 
@@ -87,7 +100,7 @@ export async function findPipelineRoutes(
     const finals = await Promise.all(
       frontier.map(async (route) => {
         const last = route.legs.at(-1)!
-        const q = await best(await hop(last.request.to, request.to, last.toAmountMin, true))
+        const q = await onward(last, request.to, true)
         return q ? { legs: [...route.legs, q] } : undefined
       }),
     )
@@ -104,7 +117,7 @@ export async function findPipelineRoutes(
         return hubs
           .filter((h) => !visited.some((v) => sameToken(v, h)))
           .map(async (h) => {
-            const q = await best(await hop(last.request.to, h, last.toAmountMin, false))
+            const q = await onward(last, h, false)
             if (q && q.toAmount > (next.get(h)?.legs.at(-1)!.toAmount ?? 0n)) next.set(h, { legs: [...route.legs, q] })
           })
       }),
@@ -166,11 +179,41 @@ export interface PipelineRecord {
 const PREFIX = 'pipelines/'
 const save = (store: Store, record: PipelineRecord) => store.set(`${PREFIX}${record.id}.json`, JSON.stringify(record, null, 2))
 
-export async function listPipelines(store: Store): Promise<PipelineRecord[]> {
-  const keys = await store.keys(PREFIX)
-  const records = await Promise.all(keys.map(async (k) => JSON.parse((await store.get(k))!) as PipelineRecord))
-  await Promise.all(records.flatMap((r) => r.legs).map((leg) => markEstimate(leg, store)))
-  return records.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+/** A file of a run that cannot be read. Nobody knows what the run sent, so it never counts as one that sent nothing. */
+export interface DamagedRun {
+  id: string
+  /** What to tell the user, with the name of the file. */
+  problem: string
+}
+
+/** A file that was cut off, or emptied, is an error that names it, never "there is no such run". */
+function readRun(key: string, raw: string): PipelineRecord {
+  let run: Partial<PipelineRecord> | null = null
+  try {
+    run = JSON.parse(raw) as Partial<PipelineRecord> | null
+  } catch {
+    // Reported below, with the name of the file.
+  }
+  if (typeof run?.id !== 'string' || typeof run.createdAt !== 'string' || typeof run.state !== 'string' || !Array.isArray(run.legs) || run.legs.length === 0) {
+    throw new Error(`The run file ${key} cannot be read, so it is unclear what this run sent. Check the recent transactions of the wallet; nothing is sent again automatically.`)
+  }
+  return run as PipelineRecord
+}
+
+/** All runs, oldest first, and apart from them those whose file cannot be read. */
+export async function listPipelines(store: Store): Promise<{ runs: PipelineRecord[]; damaged: DamagedRun[] }> {
+  const runs: PipelineRecord[] = []
+  const damaged: DamagedRun[] = []
+  for (const key of await store.keys(PREFIX)) {
+    const raw = (await store.get(key)) ?? ''
+    try {
+      runs.push(readRun(key, raw))
+    } catch (err) {
+      damaged.push({ id: key.slice(PREFIX.length).replace(/\.json$/, ''), problem: (err as Error).message })
+    }
+  }
+  await Promise.all(runs.flatMap((r) => r.legs).map((leg) => markEstimate(leg, store)))
+  return { runs: runs.sort((a, b) => a.createdAt.localeCompare(b.createdAt)), damaged }
 }
 
 /** Runs of earlier versions do not say whether `received` is only what was expected; the leg's transfer does. */
@@ -243,8 +286,9 @@ export function pipelineFromRoute(route: Route, wallet: string, geoAccepted: str
 function holdMinimum(quote: Quote, planned: PipelineLeg['planned']): Quote {
   if (!planned) return quote
   const amountIn = BigInt(planned.amountIn)
-  // The confirmed rate applied to the amount now sent, rounded up.
-  const least = (BigInt(planned.minOut) * quote.request.amount + amountIn - 1n) / amountIn
+  const minOut = BigInt(planned.minOut)
+  // For more than was planned the confirmed rate counts, rounded up. Less is no reason to accept less.
+  const least = quote.request.amount > amountIn ? (minOut * quote.request.amount + amountIn - 1n) / amountIn : minOut
   if (quote.toAmount < least) throw new Error('The rate for this leg fell below the minimum of the planned route; nothing was sent')
   return { ...quote, confirmedMin: least, toAmountMin: quote.toAmountMin < least ? least : quote.toAmountMin }
 }
@@ -408,8 +452,9 @@ export async function runPipeline(record: PipelineRecord, deps: PipelineDeps): P
   if (!mine) throw new RunBusyError(`This transfer is already running, here or in another window, so nothing was sent. If the app was closed in the middle of it, try again in ${CLAIM_WAIT_TEXT}.`)
   try {
     // The caller's copy may be older than what another runner has done since: the journal decides.
-    const saved = await deps.store.get(`${PREFIX}${record.id}.json`)
-    if (saved) record.legs = (JSON.parse(saved) as PipelineRecord).legs
+    const key = `${PREFIX}${record.id}.json`
+    const saved = await deps.store.get(key)
+    if (saved !== null) record.legs = readRun(key, saved).legs
     await Promise.all(record.legs.map((leg) => markEstimate(leg, deps.store)))
     return await runLegs(record, guarded(deps, mine))
   } finally {

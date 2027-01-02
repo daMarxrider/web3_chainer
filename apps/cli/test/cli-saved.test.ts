@@ -654,7 +654,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
       chains: [...w.chains, { key: 'sol', id: 990020, name: 'Solana', coin: 'SOL', price: 150, svm: true }],
       tokens: [...w.tokens, token('sol', 'USDC', '6'), token('arb', 'AAA', 'a'), token('bas', 'AAA', 'c')],
       routes: [{ ...x, from: 'AAA@arb', to: 'USDC@sol' }, { ...x, from: 'USDC@sol', to: 'AAA@bas' }, { ...x, from: 'AAA@arb', to: 'SOL@sol', rate: 1 / 150 }, { ...x, from: 'AAA@arb', to: 'ETH@bas', rate: 1 / 3000 }],
-      balances: { [KEY_ADDRESS]: { [`arb:0x${'a'.repeat(40)}`]: '200000000' } },
+      balances: { [KEY_ADDRESS]: { [`arb:${ZERO}`]: '10000000000000000', [`arb:0x${'a'.repeat(40)}`]: '200000000' } },
     }
     const r = await chainer(dir, world, ['send', '100', 'AAA', 'arb', 'bas', '--to', FRIEND, '--yes'])
     const runs = JSON.parse((await chainer(dir, world, ['status', '--json'])).out) as { legs: { to: { symbol: string }; toAddress: string }[] }[]

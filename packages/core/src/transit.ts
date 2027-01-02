@@ -2,11 +2,12 @@ import { mnemonicToSeedSync } from '@scure/bip39'
 import { mnemonicToAccount } from 'viem/accounts'
 import { addressSlot, walletAddresses } from './derive.ts'
 import type { Route } from './pipeline.ts'
-import { isNative } from './tokens.ts'
-import type { Chain, Store } from './types.ts'
+import { isGasCoin } from './tokens.ts'
+import type { Chain, Store, Token } from './types.ts'
 import { addAccount, loadKeystore, newMnemonic, type AccountRecord } from './wallet.ts'
 
 type ChainRef = Pick<Chain, 'family' | 'key'>
+type CoinRef = Pick<Chain, 'key' | 'nativeSymbol'>
 
 interface Fresh {
   chainKey: string
@@ -65,8 +66,9 @@ export class TransitPool {
  * be that chain's own coin, so the wallet can pay for the next leg itself, or gas must be sent
  * ahead (`gasSentAhead`, true when the gas top-up setting is on; see gastopup.ts stopOvers).
  */
-export function transitAllowed(route: Route, pool: TransitPool, gasSentAhead = false): boolean {
-  return gasSentAhead || route.legs.slice(0, -1).every((q) => !pool.isTransit(q.request.toAddress) || isNative(q.request.to))
+export function transitAllowed(route: Route, pool: TransitPool, chains: CoinRef[], gasSentAhead = false): boolean {
+  const paysGas = (token: Token) => isGasCoin(token, chains.find((c) => c.key === token.chainKey)!)
+  return gasSentAhead || route.legs.slice(0, -1).every((q) => !pool.isTransit(q.request.toAddress) || paysGas(q.request.to))
 }
 
 /**

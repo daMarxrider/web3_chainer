@@ -51,9 +51,7 @@ import {
   removeAddress,
   resolveRecipient,
   isGasCoin,
-  isNative,
   knownUsd,
-  lessGas,
   stoppedText,
   lifiProvider,
   estimateGasUsd,
@@ -64,13 +62,16 @@ import {
   pickHoldings,
   savedToken,
   planGasTopUp,
-  confirmedStops,
-  sameStop,
+  checkCanFollow,
+  planItemGas,
+  unquotedRoute,
+  planStopGas,
+  reachesRecipient,
+  savedForAll,
+  stopGasNow,
+  type StopGasInput,
   spentOnGas,
   sizeGasTransfer,
-  stopOverUsd,
-  stopOvers,
-  type StopOver,
   type StopTopUp,
   planSweep,
   planSweepGas,
@@ -109,11 +110,11 @@ import {
   type PipelineLeg,
   type PipelineRecord,
   type Prefer,
+  type Quote,
   type QuoteRequest,
   type Route,
   type Settings,
   type Store,
-  type SweepItem,
   type Token,
 } from '@chainer/core'
 import { dataDir, fetchWithTimeout as fetchFn, fileStore } from './env.ts'
@@ -545,6 +546,12 @@ async function buildPlan(args: string[]): Promise<Plan> {
   return { request: { from, to, amount, fromAddress: ownAddress(account, fromChain), toAddress, slippage: settings.slippage }, fromChain, toChain, wallet: account.name }
 }
 
+/** What a leg keeps back of the token it sends: gas, when that token pays for it. */
+const keepBackOn = (chains: Chain[]) => async (q: Quote): Promise<bigint> => {
+  const chain = chains.find((c) => c.key === q.request.from.chainKey)!
+  return isGasCoin(q.request.from, chain) ? gasReserve(q, adapterFor(chain)) : 0n
+}
+
 async function search(plan: Plan): Promise<Route[]> {
   const { providers } = await runDeps()
   const chains = await allChains()
@@ -556,9 +563,9 @@ async function search(plan: Plan): Promise<Route[]> {
     const chain = chains.find((c) => c.key === chainKey)!
     return account.addresses[addressSlot(chain)] ?? pool.addressOn(chain)
   }
-  const found = await findPipelineRoutes(plan.request, providers, settings, { prefer: preference(), hubs: hubTokens, maxHops: maxHops(), addressOn })
+  const found = await findPipelineRoutes(plan.request, providers, settings, { prefer: preference(), hubs: hubTokens, maxHops: maxHops(), addressOn, keepBack: keepBackOn(chains) })
   const { errors } = found
-  const routes = found.routes.filter((r) => transitAllowed(r, pool, gasSetting().mode !== 'off'))
+  const routes = found.routes.filter((r) => transitAllowed(r, pool, chains, gasSetting().mode !== 'off'))
   if (routes.length === 0) {
     if (found.routes.length > 0) throw new Error('The only routes stop on a chain where this wallet has no address, with a token other than that chain\'s own coin. Import a seed phrase wallet, or give another route.')
     throw new Error(errors.length ? `No route found. ${errors.join('; ')}` : 'No route found, also not through other chains.')
@@ -617,12 +624,16 @@ async function quoteCommand(args: string[]): Promise<void> {
 }
 
 /** The extra transfer that gives a gas-less recipient some of the destination coin, if the setting asks for one. */
-async function gasTopUpRoute(plan: Plan, sourceBalance: bigint, override?: string): Promise<Route | undefined> {
+async function gasTopUpRoute(plan: Plan, sourceBalance: bigint, stops: StopTopUp[], override?: string): Promise<Route | undefined> {
   // --gas-topup, or the plan file's gasTopUp, overrides the saved setting for this run.
   const text = override ?? opts['gas-topup']
   const setting = text ? parseGasTopUp(text, settings.gasTopUp) : settings.gasTopUp
   if (setting.mode === 'off') return undefined
   const { request, toChain } = plan
+  if (reachesRecipient(stops, toChain.key, request.toAddress)) {
+    out('No gas top-up: the gas sent ahead for the stop-over goes to the recipient already.')
+    return undefined
+  }
   const destNative = await lifiToken(fetchFn, toChain, toChain.nativeSymbol)
   const [have] = await adapterFor(toChain).getBalances(request.toAddress, [destNative])
   // Twice (by default) what one onward transaction costs at the destination's current gas price.
@@ -663,54 +674,34 @@ const transferLimit = () => (opts.testnet ? null : settings.maxUsdPerTransfer)
 /** The gas top-up setting for this run: the saved one, or --gas-topup. */
 const gasSetting = () => (opts['gas-topup'] ? parseGasTopUp(opts['gas-topup'], settings.gasTopUp) : settings.gasTopUp)
 
-/** The stop-over chains of a route that hold none of their own coin right now. */
-async function stopsWithoutGas(route: Route): Promise<{ stop: StopOver; chain: Chain; native: Token }[]> {
+/** What the core needs to plan the gas for stop-overs. */
+async function stopGasInput(override?: string): Promise<StopGasInput> {
   const chains = await allChains()
-  const found: { stop: StopOver; chain: Chain; native: Token }[] = []
-  for (const stop of stopOvers(route, chains)) {
-    const chain = chains.find((c) => c.key === stop.chainKey)!
-    const native = await lifiToken(fetchFn, chain, chain.nativeSymbol)
-    const [have] = await adapterFor(chain).getBalances(stop.address, [native])
-    if (have === 0n) found.push({ stop, chain, native })
+  const chainOf = (token: Token) => chains.find((c) => c.key === token.chainKey)!
+  return {
+    setting: override ? parseGasTopUp(override, settings.gasTopUp) : gasSetting(),
+    chains,
+    fetchFn,
+    coinOf: (chain) => lifiToken(fetchFn, chain, chain.nativeSymbol),
+    balanceOf: async (chain, address, token) => (await adapterFor(chain).getBalances(address, [token]))[0]!,
+    routes: async (request) => search({ request: { ...request, slippage: settings.slippage }, fromChain: chainOf(request.from), toChain: chainOf(request.to), wallet: await walletNameFor(request.fromAddress) }),
+    limitUsd: transferLimit(),
+    off: 'off (--gas-topup off)',
   }
-  return found
 }
 
-/**
- * Gas for the chains a route stops on. A stop-over holding a token other than the chain's coin
- * needs some of that coin to pay for the next leg, so a small extra transfer from the source
- * wallet goes there first, sized from the next leg's own quoted cost (times the multiplier, or
- * the fixed value). Nothing is returned for stop-overs that already have gas, hold the coin or are
- * in `covered` (an earlier transfer of the same sweep sends gas there).
- */
-async function stopOverTopUps(route: Route, sourceBalance: bigint, mainAmount: bigint, override?: string, covered: StopOver[] = []): Promise<StopTopUp[]> {
-  const setting = override ? parseGasTopUp(override, settings.gasTopUp) : gasSetting()
-  if (setting.mode === 'off') return []
-  const chains = await allChains()
-  const first = route.legs[0]!.request
-  const found: StopTopUp[] = []
-  let spent = mainAmount
-  for (const { stop, chain, native } of await stopsWithoutGas(route)) {
-    if (covered.some((c) => sameStop(c, stop))) continue
-    const estimated = stop.nextCostUsd > 0 || setting.mode !== 'multiplier' ? undefined : await estimateGasUsd(chain, fetchFn)
-    const { usd, why } = stopOverUsd(setting, stop, estimated)
-    if (!usd) throw new Error(`Cannot send gas ahead to ${chain.name}: ${why ?? 'no amount'}`)
-    const price = first.from.priceUsd
-    if (!price) throw new Error(`Cannot send gas ahead to ${chain.name}: the price of ${first.from.symbol} is unknown`)
-    const amount = BigInt(Math.ceil((usd / price) * 10 ** first.from.decimals))
-    if (spent + amount > sourceBalance) throw new Error(`The wallet cannot pay the gas for ${chain.name} (about ${usd.toFixed(2)} USD) on top of the transfer; send a smaller amount, or turn the gas top-up off`)
-    const wallet = await walletNameFor(first.fromAddress)
-    // The transfer to the stop-over address must be one leg, or it would need stop-overs of its own.
-    const quote = async (a: bigint) => (await search({ request: { ...first, to: native, amount: a, toAddress: stop.address }, fromChain: chains.find((c) => c.key === first.from.chainKey)!, toChain: chain, wallet })).filter((r) => r.legs.length === 1)
-    // Without enough gas there the main transfer would be stuck on the way, so it is not started then.
-    const sized = await sizeGasTransfer({ source: first.from, native, usd, spendable: sourceBalance - spent, limitUsd: transferLimit(), quote }).catch((err: unknown) => ({ route: undefined, why: (err as Error).message }))
-    if (sized.why) throw new Error(`Cannot send gas ahead to ${chain.name}: ${sized.why}. Turn the gas top-up off (--gas-topup off) or get some ${chain.nativeSymbol} there first.`)
-    if (!sized.route) throw new Error(`No direct route to send gas ahead to ${chain.name}; turn the gas top-up off or use a seed phrase wallet`)
-    const sent = sized.route.legs[0]!.request.amount
-    spent += sent
-    found.push({ stop, route: sized.route, usd: (Number(sent) / 10 ** first.from.decimals) * price })
-  }
-  return found
+/** Throws unless the wallet can still pay for the main transfer after the gas it sends ahead. */
+async function checkMainCanFollow(main: Quote, stops: StopTopUp[]): Promise<void> {
+  if (stops.length === 0) return
+  const chain = (await allChains()).find((c) => c.key === main.request.from.chainKey)!
+  await checkCanFollow(main, stops, adapterFor(chain), await lifiToken(fetchFn, chain, chain.nativeSymbol))
+}
+
+/** Gas for the chains a route stops on, to be confirmed with it (see planStopGas). `spendable` is for the route and this gas. */
+async function stopOverTopUps(route: Route, spendable: bigint, override?: string): Promise<StopTopUp[]> {
+  const stops = await planStopGas(route, spendable, await stopGasInput(override))
+  await checkMainCanFollow(route.legs[0]!, stops)
+  return stops
 }
 
 /** Name of the wallet that owns an address. */
@@ -732,11 +723,12 @@ function printTopUp(route: Route | undefined, toChain: Chain): void {
 }
 
 /** Sends the stop-over gas before the main route starts; if one fails the main route is never started. */
-async function runStopOverTopUps(stops: StopTopUp[], wallet: string, accepted: string[], main: { request: Pick<QuoteRequest, 'from' | 'amount'>; toAmountUsd?: number }): Promise<void> {
+async function runStopOverTopUps(stops: StopTopUp[], wallet: string, accepted: string[], main: Quote): Promise<void> {
   if (stops.length === 0) return
   // The main transfer reads the limit again when it starts; here so that no gas is sent ahead for a transfer that is refused then.
   await refreshSettings()
   if (!opts.testnet) checkTransferLimit(settings, main.request.from, main.request.amount, main.toAmountUsd)
+  await checkMainCanFollow(main, stops)
   await assertOwnStops(store, stops.map((s) => s.stop.address))
   for (const s of stops) {
     out()
@@ -762,9 +754,9 @@ async function sendCommand(args: string[]): Promise<void> {
   out(`Route:     ${routeVia(routes[0]!)}`)
   out(`Recipient: ${request.toAddress}`)
   warnReceived([freezeNote(request.to, plan.toChain)])
-  const stops = await stopOverTopUps(routes[0]!, balance!, request.amount)
+  const stops = await stopOverTopUps(routes[0]!, balance!)
   printStopOvers(stops)
-  const topUp = await gasTopUpRoute(plan, balance! - spentOnGas(stops))
+  const topUp = await gasTopUpRoute(plan, balance! - spentOnGas(stops), stops)
   printTopUp(topUp, plan.toChain)
   if (opts['dry-run']) return out('Dry run: nothing was signed or sent.')
   if (!opts.yes && !(await confirm(`Send ${fmt(request.amount, request.from)}${stops.length ? ', the gas for the stop-overs' : ''}${topUp ? ' and the gas top-up' : ''} over this route?`))) return out('Cancelled.')
@@ -777,18 +769,6 @@ async function sendCommand(args: string[]): Promise<void> {
 }
 
 // ---- sweep ----------------------------------------------------------------
-
-/** The confirmed gas transfers one transfer of a sweep still needs when its turn comes; never one that was not confirmed. */
-async function sweepGasNow({ route, gas = [], from, amount }: SweepItem): Promise<StopTopUp[]> {
-  if (gasSetting().mode === 'off' && gas.length === 0) return []
-  const stops = confirmedStops(gas, (await stopsWithoutGas(route)).map((x) => x.stop))
-  if (stops.length === 0) return []
-  // Transfers before this one may have used some of the same coin; no gas is sent ahead for one that cannot follow.
-  const chain = (await allChains()).find((c) => c.key === from.chainKey)!
-  const [balance] = await adapterFor(chain).getBalances(route.legs[0]!.request.fromAddress, [from])
-  if (amount + spentOnGas(stops) > balance!) throw new Error(`the wallet no longer holds enough ${from.symbol} for this transfer and the gas it sends ahead; nothing was sent`)
-  return stops
-}
 
 async function sweepCommand(args: string[]): Promise<void> {
   if (args.length !== 2) throw new Error('Use: chainer sweep <from-chain> <to-chain> [--tokens USDC,DAI] [--target USDC]')
@@ -817,18 +797,18 @@ async function sweepCommand(args: string[]): Promise<void> {
   const hubs = await hubTokens()
   const findRoute = async (from: Token, to: Token, amount: bigint): Promise<Route | undefined> => {
     const request: QuoteRequest = { from, to, amount, fromAddress, toAddress, slippage: settings.slippage }
-    const { routes, errors } = await findPipelineRoutes(request, providers, settings, { prefer: preference(), hubs: async () => hubs, maxHops: maxHops(), addressOn })
+    const { routes, errors } = await findPipelineRoutes(request, providers, settings, { prefer: preference(), hubs: async () => hubs, maxHops: maxHops(), addressOn, keepBack: keepBackOn(chains) })
     // Nothing found because sources failed is not the same as no route: the planner shows why.
     if (!routes[0] && errors.length) throw new Error(errors.join('; '))
     return routes[0]
   }
 
   out(`Looking up routes for ${holdings.filter((h) => h.balance > 0n).length} token(s) on ${fromChain.name}...`)
-  const holdingOf = (t: Token) => holdings.find((h) => h.token.address === t.address)?.balance ?? 0n
   const found = await planSweep({ holdings, target, findRoute, isGasCoin: (t) => isGasCoin(t, fromChain), keepBack: (q) => gasReserve(q, adapterFor(fromChain)) })
   found.skipped.push(...skipped)
   // Gas for the stop-overs is worked out now, so that it is confirmed with the sweep.
-  const plan = await planSweepGas(found, (item, covered) => stopOverTopUps(item.route, holdingOf(item.from), item.amount, undefined, covered))
+  const gasInput = await stopGasInput()
+  const plan = await planSweepGas(found, (item, left) => planItemGas(item, left, gasInput, adapterFor(fromChain), (amount) => findRoute(item.from, item.to, amount)))
   const gasRefused = plan.items.length < found.items.length
   const gasAhead = plan.items.flatMap((i) => i.gas ?? [])
   if (opts.json) return printJson({ items: plan.items.map((i) => ({ from: i.from.symbol, to: i.to.symbol, amount: i.amount.toString(), via: routeVia(i.route), toAmount: i.route.legs.at(-1)!.toAmount, toAmountMin: i.route.legs.at(-1)!.toAmountMin, netUsd: routeNetUsd(i.route), gasAhead: (i.gas ?? []).map((g) => ({ chain: g.stop.chainKey, amount: g.route.legs[0]!.request.amount, via: routeVia(g.route) })) })), skipped: plan.skipped.map((s) => ({ token: s.token.symbol, reason: s.reason })) })
@@ -873,7 +853,8 @@ async function sweepCommand(args: string[]): Promise<void> {
     out(`[${n + 1}/${plan.items.length}] ${item.from.symbol}`)
     try {
       checkLimit(item.amount, item.from)
-      const stops = await sweepGasNow(item)
+      // What the stop-overs hold is read again; gas that was not confirmed is never sent.
+      const stops = await stopGasNow(item.route, item.gas ?? [], gasInput)
       await runStopOverTopUps(stops, account.name, accepted, item.route.legs[0]!)
       await execute(await buildPipeline(item.route, account.name, accepted))
     } catch (err) {
@@ -1089,13 +1070,10 @@ async function routeCommand(args: string[]): Promise<void> {
     if (amount <= 0n || amount > balance!) throw new Error(`The wallet holds ${fmt(balance!, from)} on ${fromChain.name}, not enough for this saved route`)
     checkLimit(amount, from)
     const plan: Plan = { request: { from, to, amount, fromAddress, toAddress, slippage: settings.slippage }, fromChain, toChain, wallet: account.name }
-    let routes = await search(plan)
-    if (saved.amount === 'all' && isGasCoin(from, fromChain)) {
-      // Less than the balance goes: the routes are searched again for what the run will send.
-      plan.request.amount = await lessGas(routes[0]!.legs[0]!, adapterFor(fromChain), amount)
-      routes = await search(plan)
-    }
-    const choice = chooseSaved(saved, routes)
+    const searchFor = (value: bigint) => search({ ...plan, request: { ...plan.request, amount: value } })
+    // Of the coin that pays for gas less than the balance goes, by what the route that runs needs.
+    const choice = saved.amount === 'all' ? await savedForAll(saved, amount, { search: searchFor, keepBack: keepBackOn([fromChain]) }) : { ...chooseSaved(saved, await searchFor(amount)), amount }
+    plan.request.amount = choice.amount
     if (unattended?.feesBelowUsd !== undefined && !feesAcceptable(choice.route, unattended.feesBelowUsd)) {
       waitingForFees = true
       return out(`Gas and fees are ${usd(routeCostUsd(choice.route))}, above the limit of ${usd(unattended.feesBelowUsd)}; waiting.`)
@@ -1108,9 +1086,9 @@ async function routeCommand(args: string[]): Promise<void> {
     warnReceived([freezeNote(to, toChain)])
     // When everything goes, nothing is left for an extra transfer.
     const spendable = saved.amount === 'all' ? plan.request.amount : balance!
-    const stops = await stopOverTopUps(choice.route, spendable, plan.request.amount)
+    const stops = await stopOverTopUps(choice.route, spendable)
     printStopOvers(stops)
-    const topUp = await gasTopUpRoute(plan, spendable - spentOnGas(stops))
+    const topUp = await gasTopUpRoute(plan, spendable - spentOnGas(stops), stops)
     printTopUp(topUp, toChain)
     if (opts['dry-run']) return out('Dry run: nothing was signed or sent.')
     if (!opts.yes && !(await confirm(`Run "${saved.name}" now${stops.length ? ', with the stop-over gas' : ''}${topUp ? ' and the gas top-up' : ''}?`))) return out('Cancelled.')
@@ -1119,9 +1097,7 @@ async function routeCommand(args: string[]): Promise<void> {
     await unattended?.begin()
     await saveTransit(choice.route)
     await runStopOverTopUps(stops, account.name, accepted, choice.route.legs[0]!)
-    const record = await buildPipeline(choice.route, account.name, accepted)
-    if (saved.amount === 'all') record.legs[0]!.amount = 'all'
-    if (await execute(record)) await runGasTopUp(topUp, account.name)
+    if (await execute(await buildPipeline(choice.route, account.name, accepted))) await runGasTopUp(topUp, account.name)
     return
   }
   throw new Error('Use: chainer route save | save-sweep | list | show | remove | run')
@@ -1253,25 +1229,20 @@ async function pipelineCommand(sub: string | undefined, file: string | undefined
   // the extra against. Worked out before the one question, which covers it.
   let stops: StopTopUp[] = []
   let topUp: Route | undefined
+  // The legs are not quoted yet, so the next leg's cost is unknown and the node's gas estimate is used.
+  const unquoted = unquotedRoute(record.legs, record.fromAddress, settings.slippage)
   const [firstLeg, lastLeg] = [record.legs[0]!, record.legs.at(-1)!]
   if (firstLeg.amount !== 'all') {
     const chains = await allChains()
     const [fromChain, toChain] = [chains.find((c) => c.key === firstLeg.from.chainKey)!, chains.find((c) => c.key === lastLeg.to.chainKey)!]
     const fromAddress = firstLeg.fromAddress ?? record.fromAddress
     const amount = BigInt(firstLeg.amount)
-    // The legs are not quoted yet, so the next leg's cost is unknown and the node's gas estimate is used.
-    const asRoute = {
-      legs: record.legs.map((l) => ({
-        request: { from: l.from, to: l.to, amount: l.amount === 'all' ? 0n : BigInt(l.amount), fromAddress: l.fromAddress ?? record.fromAddress, toAddress: l.toAddress, slippage: settings.slippage },
-        costUsd: 0,
-      })),
-    } as unknown as Route
     try {
       const [balance] = await adapterFor(fromChain).getBalances(fromAddress, [firstLeg.from])
-      stops = await stopOverTopUps(asRoute, balance!, amount, plan.gasTopUp)
+      stops = await stopOverTopUps(unquoted, balance!, plan.gasTopUp)
       printStopOvers(stops)
       const main: Plan = { request: { from: firstLeg.from, to: lastLeg.to, amount, fromAddress, toAddress: lastLeg.toAddress, slippage: settings.slippage }, fromChain, toChain, wallet: account.name }
-      topUp = await gasTopUpRoute(main, balance! - spentOnGas(stops), plan.gasTopUp)
+      topUp = await gasTopUpRoute(main, balance! - spentOnGas(stops), stops, plan.gasTopUp)
       printTopUp(topUp, toChain)
     } catch (err) {
       if (!opts['dry-run']) throw err
@@ -1300,23 +1271,28 @@ async function pipelineCommand(sub: string | undefined, file: string | undefined
   if (!opts.yes && !(await confirm(`Run this plan${stops.length ? ', sending the gas for the stop-overs first' : ''}${topUp ? `${stops.length ? ' and' : ', with'} the gas top-up last` : ''}? Each leg starts by itself once the previous one has arrived.`))) return out('Cancelled.')
   // The bridges are picked while the plan runs, so the form covers every geo-restricted bridge it might use.
   record.geoAccepted = await askGeoForPlan()
-  // Gas is only sent ahead for a fixed first amount.
-  await runStopOverTopUps(stops, account.name, record.geoAccepted, { request: { from: firstLeg.from, amount: firstLeg.amount === 'all' ? 0n : BigInt(firstLeg.amount) } })
+  await runStopOverTopUps(stops, account.name, record.geoAccepted, unquoted.legs[0]!)
   if (await execute(record)) await runGasTopUp(topUp, account.name)
 }
 
 async function findRun(id: string | undefined): Promise<PipelineRecord> {
   if (!id) throw new Error('Give the id of a run (see "chainer status")')
-  const matches = (await listPipelines(runStore)).filter((r) => r.id.startsWith(id))
-  if (matches.length !== 1) throw new Error(matches.length ? `"${id}" matches several runs; give more characters` : `No run with id "${id}"${opts.testnet ? '' : ' (add --testnet for test runs)'}`)
+  const { runs, damaged } = await listPipelines(runStore)
+  const matches = runs.filter((r) => r.id.startsWith(id))
+  const unreadable = damaged.filter((d) => d.id.startsWith(id))
+  if (matches.length === 0 && unreadable.length === 1) throw new Error(unreadable[0]!.problem)
+  const count = matches.length + unreadable.length
+  if (count !== 1) throw new Error(count ? `"${id}" matches several runs; give more characters` : `No run with id "${id}"${opts.testnet ? '' : ' (add --testnet for test runs)'}`)
   return matches[0]!
 }
 
 async function statusCommand(id: string | undefined): Promise<void> {
   if (id) return printPipeline(await findRun(id))
-  const records = await listPipelines(runStore)
+  const { runs: records, damaged } = await listPipelines(runStore)
+  // On stderr, so that the output with --json stays as it is.
+  for (const d of damaged) console.error(`Warning: ${d.problem}`)
   if (opts.json) return printJson(records)
-  if (records.length === 0) return out('No runs yet.')
+  if (records.length === 0) return out(damaged.length ? 'No runs that can be read.' : 'No runs yet.')
   table([
     ['ID', 'STARTED', 'STATE', 'LEGS', 'TRANSFER'],
     ...records.map((r) => {

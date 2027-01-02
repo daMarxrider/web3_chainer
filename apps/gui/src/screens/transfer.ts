@@ -229,7 +229,8 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
 
   // ---- one confirmation, then the job ----
 
-  const confirm = async (req: Awaited<ReturnType<typeof readForm>>, route: Route, balance: bigint) => {
+  const confirm = async (found: Awaited<ReturnType<typeof readForm>>, listed: Route, balance: bigint) => {
+    let [req, route] = [found, listed]
     if (balance < req.amount) {
       results.prepend(h('p', { class: 'form-error', role: 'alert' }, `The wallet holds ${amount(balance, req.from)} ${req.from.symbol} on ${req.fromChain.name}, less than you want to send.`))
       return
@@ -237,6 +238,12 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
     // Gas for chains the route stops on, and for a recipient with none, is worked out before the one confirmation.
     let gas: GasPlan
     try {
+      // The list is quoted for what its first route leaves for gas; the chosen one may need more.
+      if (found.wholeBalance) {
+        const own = await engine.routeForBalance(listed, balance)
+        route = own.route
+        req = { ...found, amount: own.amount }
+      }
       gas = await engine.planGas(route, req.amount, req.wholeBalance ? req.amount : balance)
     } catch (err) {
       results.prepend(h('p', { class: 'form-error', role: 'alert' }, (err as Error).message))
@@ -261,7 +268,7 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
       notes: [...req.tokenNotes, ...gasNotes(gas)],
     })
     if (!accepted) return
-    void showJob(sheet, 'Transfer in progress', byName, (onEvent) => engine.runWithGas(route, accepted, onEvent, gas, { wholeBalance: req.wholeBalance }), () => void transferScreen(sheet))
+    void showJob(sheet, 'Transfer in progress', byName, (onEvent) => engine.runWithGas(route, accepted, onEvent, gas), () => void transferScreen(sheet))
   }
 
   // Runs the journal says are not finished, with a way to pick them up again.

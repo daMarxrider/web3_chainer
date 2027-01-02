@@ -41,7 +41,7 @@ export async function runSaved(sheet: HTMLElement, saved: SavedRoute, back: () =
       notes: [...(prep.usedFallback ? [`The saved path "${saved.via}" is no longer offered; this uses the best route now.`] : []), freezeNote(prep.to, prep.toChain), ...gasNotes(gas)].filter((n): n is string => !!n),
     })
     if (!accepted) return back()
-    await showJob(sheet, `Running "${saved.name}"`, names, (onEvent) => engine.runWithGas(prep.route, accepted, onEvent, gas, { wholeBalance: prep.wholeBalance }), back)
+    await showJob(sheet, `Running "${saved.name}"`, names, (onEvent) => engine.runWithGas(prep.route, accepted, onEvent, gas), back)
   } catch (e) {
     replace(sheet, h('h1', { class: 'sheet-title' }, saved.name), h('p', { class: 'form-error', role: 'alert' }, (e as Error).message), h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: back }, 'Back')))
   }

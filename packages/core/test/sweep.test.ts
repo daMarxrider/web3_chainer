@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { planSweep, planSweepGas, sameStop, sweepNotes, sweepTarget, TokenIndex, type Chain, type Quote, type Route, type StopOver, type StopTopUp, type SweepItem, type Token } from '../src/index.ts'
+import { planSweep, planSweepGas, sweepNotes, sweepTarget, TokenIndex, type Chain, type Quote, type Route, type StopOver, type StopTopUp, type SweepItem, type Token } from '../src/index.ts'
 
 const tok = (symbol: string, chainKey: string, price: number, decimals = 6, address = symbol): Token => ({ chainKey, address, symbol, decimals, priceUsd: price })
 const ETH = tok('ETH', 'arb', 2000, 18, '0x0000000000000000000000000000000000000000')
@@ -293,19 +293,24 @@ test('a token whose price is listed as 0 is skipped because its value is unknown
 
 // ---- gas sent ahead ----
 
-const stopOn = (chainKey: string): StopOver => ({ chainKey, address: '0xme', arriving: USDC, nextCostUsd: 1 })
+const stopOn = (chainKey: string): StopOver => ({ chainKey, address: '0xme', arriving: USDC, nextCostUsd: 1, legs: 1 })
 const gasFor = (stop: StopOver): StopTopUp => ({ stop, route: route(USDC, ETH, 2_000_000n, 0.1), usd: 2 })
 const itemOf = (token: Token): SweepItem => ({ from: token, to: token, amount: 1n, route: route(token, token, 1n, 0.1) })
 
-test('gas one transfer sends to a stop-over is not planned again for the next one over it', async () => {
-  const plan = await planSweepGas({ items: [itemOf(USDC), itemOf(DAI)], skipped: [] }, async (_item, covered) => [stopOn('eth')].filter((s) => !covered.some((c) => sameStop(c, s))).map(gasFor))
-  assert.deepEqual(plan.items.map((i) => i.gas?.length), [1, 0])
+test('what a transfer leaves on a stop-over is passed on to the next one, but not that of a skipped one', async () => {
+  const seen: (number | undefined)[] = []
+  const plan = await planSweepGas({ items: [itemOf(USDC), itemOf(ETH), itemOf(DAI)], skipped: [] }, (item, left) => {
+    seen.push(left.get('eth'))
+    left.set('eth', item.from === USDC ? 1 : 5)
+    return item.from === ETH ? Promise.reject(new Error('no')) : Promise.resolve({ ...item, gas: [gasFor(stopOn('eth'))] })
+  })
+  assert.deepEqual([seen, plan.items.map((i) => i.gas?.length)], [[undefined, 1, 1], [1, 1]])
 })
 
 test('a transfer whose gas cannot be arranged is skipped with the reason, and the others stay', async () => {
   const plan = await planSweepGas({ items: [itemOf(USDC), itemOf(DAI)], skipped: [{ token: ETH, reason: 'no route' }] }, async (item) => {
     if (item.from === USDC) throw new Error('The wallet cannot pay the gas')
-    return []
+    return item
   })
   assert.deepEqual([plan.items.map((i) => i.from.symbol), plan.skipped.map((s) => s.reason)], [['DAI'], ['no route', 'The wallet cannot pay the gas']])
 })

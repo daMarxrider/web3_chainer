@@ -108,3 +108,9 @@ await test('what is planned delivers the gas at worst and stays within every lim
   })
   assert.ok(count > 20, `only ${String(count)} were planned`)
 })
+
+await test('a bridge that takes a tenth of every amount is made up for, without sending much too much', async () => {
+  const { sent, worst } = await planned({ usd: 0.9, quote: bridge(0n, 0.8955).quote })
+  assert.ok(worst >= 900_000n)
+  assert.ok(sent < 1_020_000n, String(sent))
+})

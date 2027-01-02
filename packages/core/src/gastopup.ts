@@ -188,6 +188,8 @@ export async function sizeGasTransfer(input: GasTransferInput): Promise<{ route?
   let amount = worth(usd)
   // Set while asking for the most that may be sent, because the first amount had no quote.
   let atMost = false
+  /** The last quote that was too small, in USD. */
+  let short: { sent: number; arrived: number } | undefined
   for (let n = 1; n <= MAX_GAS_QUOTES; n++) {
     if (amount > cap.most) return { why: cap.why }
     const retry = n === 1 && amount < cap.most
@@ -212,7 +214,13 @@ export async function sizeGasTransfer(input: GasTransferInput): Promise<{ route?
     const enough = arrivals.find((a) => a.arrives >= usd)
     if (enough && !atMost) return { route: enough.route }
     if (enough) amount -= BigInt(Math.floor(((enough.arrives - usd) / price) * 10 ** source.decimals))
-    else amount += worth((usd - Math.max(...arrivals.map((a) => a.arrives))) * RAISE_MARGIN)
+    else {
+      const now = { sent: (Number(amount) / 10 ** source.decimals) * price, arrived: Math.max(...arrivals.map((a) => a.arrives)) }
+      // Two quotes show which share of what is added arrives; until then all of it is assumed to.
+      const share = short && now.sent > short.sent ? (now.arrived - short.arrived) / (now.sent - short.sent) : 1
+      amount += worth(((usd - now.arrived) / (share > 0 && share < 1 ? share : 1)) * RAISE_MARGIN)
+      short = now
+    }
     atMost = false
   }
   return { why: 'the quotes changed too much to work out the amount' }
@@ -227,29 +235,36 @@ export interface StopOver {
   address: string
   /** What arrives there. */
   arriving: Token
-  /** Quoted gas and fees of the leg that leaves from there: what the extra gas has to cover. */
+  /** Quoted gas and fees of the legs that leave from there: what the extra gas has to cover. 0 when they are not all known. */
   nextCostUsd: number
+  /** How many legs leave from there. */
+  legs: number
 }
 
 /**
  * The stop-over chains of a route that need gas sent ahead: every chain between two legs where
  * the arriving token is not what gas is paid with there (that one pays for the next leg by itself).
+ * A place where several legs start is listed once, with the cost of all of them.
  */
 export function stopOvers(route: { legs: { request: { from: Token; to: Token; toAddress: string }; costUsd: number }[] }, chains: Pick<Chain, 'key' | 'nativeSymbol'>[]): StopOver[] {
   const found: StopOver[] = []
   route.legs.slice(0, -1).forEach((q, i) => {
     if (isGasCoin(q.request.to, chains.find((c) => c.key === q.request.to.chainKey)!)) return
-    found.push({ chainKey: q.request.to.chainKey, address: q.request.toAddress, arriving: q.request.to, nextCostUsd: route.legs[i + 1]!.costUsd })
+    const stop: StopOver = { chainKey: q.request.to.chainKey, address: q.request.toAddress, arriving: q.request.to, nextCostUsd: route.legs[i + 1]!.costUsd, legs: 1 }
+    const same = found.find((s) => sameStop(s, stop))
+    if (!same) return void found.push(stop)
+    same.nextCostUsd = same.nextCostUsd > 0 && stop.nextCostUsd > 0 ? same.nextCostUsd + stop.nextCostUsd : 0
+    same.legs++
   })
   return found
 }
 
 /**
  * The value of the gas to send ahead for one stop-over: the multiplier (or fixed value) of the
- * next leg's own quoted cost, falling back to the node estimate when the quote carries none.
+ * next legs' own quoted cost, falling back to the node estimate (for each leg) when a quote carries none.
  */
 export function stopOverUsd(setting: GasTopUpSetting, stop: StopOver, estimate: GasEstimate | undefined): { usd?: number; why?: string } {
-  return gasTopUpUsd(setting, stop.nextCostUsd > 0 ? { usd: stop.nextCostUsd } : estimate)
+  return gasTopUpUsd(setting, stop.nextCostUsd > 0 ? { usd: stop.nextCostUsd } : estimate?.usd ? { usd: estimate.usd * stop.legs } : estimate)
 }
 
 /** A small transfer that puts gas on a chain the main route stops on, sent before the route starts. */
@@ -268,13 +283,13 @@ export const sameStop = (a: StopOver, b: StopOver): boolean => a.chainKey === b.
 
 /**
  * The gas transfers to send now, out of those the user `confirmed`, for a transfer confirmed earlier (a sweep
- * runs its transfers one after the other). `lacking` are its stop-overs that hold no gas at this moment. One
+ * runs its transfers one after the other). `lacking` are its stop-overs that hold too little gas at this moment. One
  * that got some meanwhile is left out; one whose gas was never confirmed stops the transfer.
  */
 export function confirmedStops(confirmed: StopTopUp[], lacking: StopOver[]): StopTopUp[] {
   return lacking.map((stop) => {
     const found = confirmed.find((t) => sameStop(t.stop, stop))
-    if (!found) throw new Error(`The stop-over on ${stop.chainKey} has no gas, and sending some there first was not part of what you confirmed; nothing was sent`)
+    if (!found) throw new Error(`The stop-over on ${stop.chainKey} has too little gas, and sending some there first was not part of what you confirmed; nothing was sent`)
     return found
   })
 }

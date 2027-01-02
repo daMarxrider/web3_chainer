@@ -1,5 +1,5 @@
 import type { Route } from './pipeline.ts'
-import type { Store, Token } from './types.ts'
+import type { Quote, Store, Token } from './types.ts'
 
 /**
  * A route kept under a name instead of being run. It stores what the user meant (wallet,
@@ -112,18 +112,59 @@ export const routePath = (route: Route) => route.legs.map((q) => `${q.provider}/
 
 export type SavedChoice = { route: Route; usedFallback: boolean }
 
+/** The freshly searched route a saved transfer means, before its minimum is looked at. */
+function savedPath(saved: Pick<SavedTransfer, 'via' | 'fallback'>, fresh: Route[]): SavedChoice {
+  const same = fresh.find((r) => routePath(r) === saved.via)
+  if (!same && !saved.fallback) throw new Error(`The saved path "${saved.via}" is no longer offered. Run it again with the fallback allowed, or save a new route.`)
+  const route = same ?? fresh[0]
+  if (!route) throw new Error('No route found at the moment')
+  return { route, usedFallback: !same }
+}
+
+/** Searches made at most to find the amount for a whole balance; two are normal. */
+const MAX_WHOLE_SEARCHES = 5
+
+/**
+ * The route and the amount when the whole `balance` of a token goes. Of the coin that pays for gas, `keepBack`
+ * stays: what the route that runs needs, not any other. `pick` says which of the routes that is, and as each
+ * amount is searched again it may change; the amount is then worked out again for the new one.
+ */
+export async function routeForAll(balance: bigint, deps: { search(amount: bigint): Promise<Route[]>; pick(routes: Route[]): Route; keepBack(quote: Quote): Promise<bigint> }): Promise<{ amount: bigint; route: Route; routes: Route[] }> {
+  let amount = balance
+  let routes = await deps.search(amount)
+  let route = deps.pick(routes)
+  for (let n = 1; n < MAX_WHOLE_SEARCHES; n++) {
+    const first = route.legs[0]!
+    const keep = await deps.keepBack(first)
+    const most = balance - keep
+    if (keep > 0n && most <= 0n) throw new Error(`The ${first.request.from.symbol} balance is too small to cover gas for this leg`)
+    if (amount <= most) return { amount, route, routes }
+    amount = most
+    routes = await deps.search(amount)
+    const before = routePath(route)
+    route = deps.pick(routes)
+    // The amount was worked out for this path; what it keeps back has a margin for a gas price that moved since.
+    if (routePath(route) === before) return { amount, route, routes }
+  }
+  throw new Error('The gas to keep back changed with every quote, so the amount could not be worked out. Nothing was sent; try again')
+}
+
+/** routeForAll for a saved transfer: its saved path, or the best route when that is allowed, checked against its minimum. */
+export async function savedForAll(saved: Pick<SavedTransfer, 'via' | 'fallback' | 'minReceive'>, balance: bigint, deps: { search(amount: bigint): Promise<Route[]>; keepBack(quote: Quote): Promise<bigint> }): Promise<SavedChoice & { amount: bigint }> {
+  const { amount, routes } = await routeForAll(balance, { ...deps, pick: (routes) => savedPath(saved, routes).route })
+  return { ...chooseSaved(saved, routes), amount }
+}
+
 /**
  * Picks the route to run for a saved transfer from freshly searched ones: the stored path if it
  * is still offered, else the best route when the user allowed the fallback, else a refusal
  * that says so. A result below the saved minimum always stops the run.
  */
 export function chooseSaved(saved: Pick<SavedTransfer, 'via' | 'fallback' | 'minReceive'>, fresh: Route[]): SavedChoice {
-  const same = fresh.find((r) => routePath(r) === saved.via)
-  if (!same && !saved.fallback) throw new Error(`The saved path "${saved.via}" is no longer offered. Run it again with the fallback allowed, or save a new route.`)
-  const route = same ?? fresh[0]
-  if (!route) throw new Error('No route found at the moment')
+  const choice = savedPath(saved, fresh)
+  const { route } = choice
   if (saved.minReceive !== undefined && route.legs.at(-1)!.toAmountMin < BigInt(saved.minReceive)) {
     throw new Error(`The result (${route.legs.at(-1)!.toAmountMin} at worst) is below the minimum you saved (${saved.minReceive}); nothing was sent`)
   }
-  return { route, usedFallback: !same }
+  return choice
 }

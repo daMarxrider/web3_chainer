@@ -227,7 +227,7 @@ describe('sending and following runs', { concurrency: 4 }, () => {
   test('a route that stops on a chain without gas sends gas there first', async (t) => {
     // USDC arb -> USDC eth (stop-over: no ETH on eth at that address) -> LINK eth; gas ahead = 2 x the next leg's $0.10 cost.
     const world = standardWorld({
-      balances: { [ME]: { [`arb:${TOKENS.usdcArb.address}`]: '1000000000' } },
+      balances: { [ME]: { [`arb:${ZERO}`]: '10000000000000000', [`arb:${TOKENS.usdcArb.address}`]: '1000000000' } },
       routes: [
         { from: 'USDC@arb', to: 'USDC@eth', tool: 'stargate', rate: 0.999 },
         { from: 'USDC@eth', to: 'LINK@eth', tool: '1inch', rate: 0.0666 },

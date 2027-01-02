@@ -131,8 +131,14 @@ await test('a fresh worst case above the confirmed one is kept', async () => {
   assert.deepEqual([quote.toAmountMin, quote.confirmedMin], [1_004_950n, 995_000n])
 })
 
-await test('for another amount than planned, the confirmed rate counts, rounded up', async () => {
-  // 995 000 x 333 / 1 000 000 = 331.335
-  const quote = await builtFrom({ toAmount: 333n, toAmountMin: 330n }, CONFIRMED, '333')
-  assert.equal(quote.confirmedMin, 332n)
+await test('for more than planned, the confirmed rate counts, rounded up', async () => {
+  // 995 000 x 1 000 333 / 1 000 000 = 995 331.335
+  const quote = await builtFrom({ toAmount: 1_000_333n, toAmountMin: 990_000n }, CONFIRMED, '1000333')
+  assert.equal(quote.confirmedMin, 995_332n)
+})
+
+await test('sending less than planned does not lower the confirmed worst case', async () => {
+  assert.equal((await builtFrom({ toAmount: 995_000n, toAmountMin: 990_000n }, CONFIRMED, '999000')).confirmedMin, 995_000n)
+  const short = await runLeg(lifi({ quoted: 994_999, built: [994_999] }).provider, CONFIRMED, '995000')
+  assert.deepEqual([short.state, short.error], ['failed', 'The rate for this leg fell below the minimum of the planned route; nothing was sent'])
 })

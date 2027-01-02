@@ -18,8 +18,8 @@ const gasAmount = (item: SweepItem) => must(item.gas?.[0]?.route.legs[0], 'the g
 
 await test('the gas a sweep sends ahead is known before it starts, and that amount is what is sent', async () => {
   const item = await planned()
-  // Twice the next leg's $0.10, in ETH at $3000, rounded up.
-  assert.equal(gasAmount(item), 66_666_666_666_667n)
+  // Twice the next leg's $0.10 at $3000 is 0.0000667 ETH; the bridge's fee and the allowed price movement come on top.
+  assert.equal(gasAmount(item), 67_086_316_666_668n)
   assert.equal((await engine.runSweepItem(item, [], quiet)).state, 'done')
   assert.deepEqual(deposits().map((d) => [d.chain, d.value ?? 0n]), [['arb', gasAmount(item)], ['arb', item.amount], ['eth', 0n]])
 })
@@ -33,14 +33,14 @@ await test('gas that was not confirmed is never sent, and neither is the transfe
 await test('no gas is sent ahead when the wallet can no longer pay the transfer after it', async () => {
   const item = await planned()
   net.world = coinOverEthereum({ balances: { [ME]: { [`arb:${ZERO}`]: item.amount.toString() } } })
-  await assert.rejects(engine.runSweepItem(item, [], quiet), /no longer holds enough ETH for this transfer and the gas it sends ahead; nothing was sent/)
+  await assert.rejects(engine.runSweepItem(item, [], quiet), /does not hold enough ETH for this transfer, the gas it sends ahead and the network fees; nothing was sent/)
   assert.equal(deposits().length, 0)
 })
 
-await test('gas that is on the stop-over by now is not sent again', async () => {
+await test('enough gas that is on the stop-over by now is not sent again', async () => {
   const item = await planned()
   const world = coinOverEthereum()
-  net.world = { ...world, balances: { [ME]: { ...world.balances?.[ME], [`eth:${ZERO}`]: '1' } } }
+  net.world = { ...world, balances: { [ME]: { ...world.balances?.[ME], [`eth:${ZERO}`]: '33333333333334' } } }
   await engine.runSweepItem(item, [], quiet)
   assert.deepEqual(deposits().map((d) => d.chain), ['arb', 'eth'])
 })

@@ -18,11 +18,11 @@ export function gasRows(gas: GasPlan, chainName: (key: string) => string): [stri
     ...(gas.topUp ? [['Gas top-up', sent(gas.topUp, 'after the transfer (the recipient has none there)')] as [string, string]] : []),
   ]
 }
-/** What a transfer sends. Of the coin that pays for gas, "all" is less than the balance, and the gas price decides how much. */
+/** What a transfer sends. Of the coin that pays for gas, "all" is less than the balance. */
 export function sentText(value: bigint, token: Token, chain: Chain, wholeBalance: boolean): string {
   const what = `${amount(value, token)} ${token.symbol} from ${chain.name}`
   if (!wholeBalance) return what
-  return isGasCoin(token, chain) ? `whole balance less what the gas needs, now about ${what}` : `whole balance, now ${what}`
+  return isGasCoin(token, chain) ? `whole balance less what the gas needs: ${what}` : `whole balance: ${what}`
 }
 /** Why the recipient gets no gas, when a top-up is wanted. */
 export const gasNotes = (gas: GasPlan): string[] => (gas.topUpNote && engine.settings.gasTopUp.mode !== 'off' ? [`No gas top-up: ${gas.topUpNote}.`] : [])

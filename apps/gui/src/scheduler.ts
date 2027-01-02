@@ -70,6 +70,7 @@ async function runOne(s: Schedule, mode: 'run' | 'check', begin: () => Promise<v
     const saved = await engine.loadRoute(s.route)
     say(mode === 'check' ? 'checking fees' : 'quoting')
     const routes: Route[] = []
+    const gasRoutes: Route[] = []
     let skipped = ''
     let start: () => Promise<unknown>
     if (saved.kind === 'transfer') {
@@ -77,14 +78,16 @@ async function runOne(s: Schedule, mode: 'run' | 'check', begin: () => Promise<v
       routes.push(prep.route)
       start = async () => failIfStopped(await engine.runAuto(prep.route, s.geoAccepted, (_r, i, m) => say(`leg ${i + 1}: ${m}`), { wholeBalance: prep.wholeBalance }))
     } else {
-      const { plan } = await engine.prepareSavedSweep(saved)
+      // Nobody confirms it, but the gas sent ahead is worked out as for a confirmation, and nothing else is sent.
+      const plan = await engine.planSweepGas((await engine.prepareSavedSweep(saved)).plan)
       skipped = skippedText(plan)
       routes.push(...plan.items.map((i) => i.route))
+      gasRoutes.push(...plan.items.flatMap((i) => (i.gas ?? []).map((t) => t.route)))
       start = async () => {
         const stopped: string[] = []
         for (const item of plan.items) {
           try {
-            failIfStopped(await engine.runAuto(item.route, s.geoAccepted, (_r, i, m) => say(`${item.from.symbol}, leg ${i + 1}: ${m}`)))
+            failIfStopped(await engine.runSweepItem(item, s.geoAccepted, (_r, i, m) => say(`${item.from.symbol}, leg ${i + 1}: ${m}`)))
           } catch (e) {
             stopped.push(`${item.from.symbol}: ${(e as Error).message}`)
           }
@@ -102,7 +105,7 @@ async function runOne(s: Schedule, mode: 'run' | 'check', begin: () => Promise<v
       }
     }
     // Only confirmations given at creation count; a restricted service they do not cover means no run.
-    const needed = [...new Set(routes.flatMap((r) => geoKeys(r.legs)))]
+    const needed = [...new Set([...routes, ...gasRoutes].flatMap((r) => geoKeys(r.legs)))]
     if (!needed.every((k) => s.geoAccepted.includes(k))) {
       setJob('failed', `Schedule "${s.route}" skipped: needs a location confirmation`)
       return afterRun(s, now, 'skipped: a restricted service was not confirmed when this schedule was created')

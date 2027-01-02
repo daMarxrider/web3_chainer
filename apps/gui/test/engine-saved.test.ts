@@ -99,7 +99,7 @@ function throughSolana(): World {
   const token = (at: string, symbol: string, digit: string) => ({ chain: at, symbol, address: `0x${digit.repeat(40)}`, decimals: 6, price: 1 })
   world.chains = [...world.chains, { key: 'sol', id: 990020, name: 'Solana', coin: 'SOL', price: 150, svm: true }]
   world.tokens = [...world.tokens, token('sol', 'USDC', '6'), token('arb', 'AAA', 'a'), token('arb', 'BBB', 'b'), token('bas', 'AAA', 'c'), token('bas', 'BBB', 'd')]
-  world.balances = { [KEY_ADDRESS]: { [`arb:0x${'a'.repeat(40)}`]: '200000000', [`arb:0x${'b'.repeat(40)}`]: '100000000' } }
+  world.balances = { [KEY_ADDRESS]: { [`arb:${ZERO}`]: '10000000000000000', [`arb:0x${'a'.repeat(40)}`]: '200000000', [`arb:0x${'b'.repeat(40)}`]: '100000000' } }
   world.routes = ['AAA', 'BBB'].flatMap((s) => [
     { from: `${s}@arb`, to: 'USDC@sol', tool: 'x', rate: 0.99 },
     { from: 'USDC@sol', to: `${s}@bas`, tool: 'x', rate: 0.99 },
