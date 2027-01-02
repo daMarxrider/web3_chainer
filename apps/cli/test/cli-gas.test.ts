@@ -127,11 +127,11 @@ describe('gas transfers and whole balances', { concurrency: 4 }, () => {
     ['sweep', () => [...sweepToLink, '--tokens', 'USDC']],
     ['plan', (dir: string) => plan(dir, toLink)],
   ] as const) {
-    test(`a ${what} that cannot pay its network fees after the gas ahead sends nothing`, async (t) => {
+    test(`a ${what} that cannot pay its network fees after the gas ahead is refused before the question`, async (t) => {
       const dir = await home(t)
       // Two transactions cost 0.0006 ETH; the sweep gets a token balance that leaves room for the gas.
       const world = overEthereum({ balances: { [ME]: { [usdcArb]: '1000000000', [`arb:${ZERO}`]: '500000000000000' } } })
-      const r = await chainer(dir, world, [...args(dir), '--yes'], yes)
+      const r = await chainer(dir, world, args(dir), { input: 'n\n' })
       assert.deepEqual([r.code, r.broadcasts], [1, []])
       if (what !== 'sweep') assert.match(lastError(r.err) ?? '', /^Error: The wallet does not hold enough ETH on Arbitrum for the network fees/)
     })
