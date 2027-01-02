@@ -50,6 +50,12 @@ describe('remaining GUI paths', { concurrency: 6, skip: browserMissing }, () => 
     assert.deepEqual(rows.sort(), ['100 USDC on Arbitrum to USDC on Base received 99.9 USDC|-', '100 USDC on Arbitrum to USDC on Base\nrpc down|Resume'].sort())
   })
 
+  test('Activity calls an amount the bridge did not report expected', async (t) => {
+    const page = await appAt(t, 'Activity', standardWorld(), { storage: run('ok', 'done', { receivedIsEstimate: true }) })
+    await page.waitFor('document.querySelector("#sheet table.data tbody tr")')
+    assert.equal(await page.text('#sheet table.data tbody th'), '100 USDC on Arbitrum to USDC on Base expected 99.9 USDC, arrival amount not reported')
+  })
+
   test('a run resumed from Activity finishes', async (t) => {
     const page = await appAt(t, 'Activity', standardWorld(), { storage: run('stuck', 'failed') })
     await page.waitFor('document.querySelector("#sheet table.data button")')

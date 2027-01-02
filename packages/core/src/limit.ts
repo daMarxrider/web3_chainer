@@ -1,3 +1,4 @@
+import { knownUsd } from './tokens.ts'
 import type { Settings } from './settings.ts'
 import type { Token } from './types.ts'
 
@@ -11,9 +12,7 @@ const usd = (n: number) => `$${n.toFixed(2)}`
 export function limitProblem(settings: Settings, token: Token, amount: bigint, quotedUsd?: number): string | undefined {
   const limit = settings.maxUsdPerTransfer
   if (limit === null) return undefined
-  // Price lists write 0 for a price they do not know.
-  const own = token.priceUsd ? (Number(amount) / 10 ** token.decimals) * token.priceUsd : 0
-  const value = Math.max(own, quotedUsd ?? 0)
+  const value = Math.max(knownUsd(token, amount) ?? 0, quotedUsd ?? 0)
   if (value === 0) return `The value of this ${token.symbol} transfer is unknown, so it cannot be checked against your limit of ${usd(limit)}; nothing was sent`
   return value > limit ? `This transfer is worth about ${usd(value)}, above your limit of ${usd(limit)}; nothing was sent` : undefined
 }

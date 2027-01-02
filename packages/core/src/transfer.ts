@@ -1,3 +1,4 @@
+import { inTurn } from './claims.ts'
 import { NeverLandedError, NotSentError, ReplacedError, RunBusyError } from './errors.ts'
 import type { BridgeProvider, ChainAdapter, Quote, RunContext, SentDetails, Signer, Store, Token, TransferStatus } from './types.ts'
 
@@ -27,6 +28,8 @@ export interface TransferRecord {
   txId?: string
   /** What the chain adapter kept about the sent transaction (see ChainAdapter.send). Absent in entries of older versions. */
   sentDetails?: SentDetails
+  /** Set once the confirmed transaction `txId` is settled to be the payment of this transfer and of no other. */
+  counted?: boolean
   destTxId?: string
   receivedAmount?: string
   error?: string
@@ -39,11 +42,25 @@ export interface TransferRecord {
 export type TransferEvent = (record: TransferRecord, message: string) => void
 
 const PREFIX = 'journal/'
-const save = (store: Store, record: TransferRecord) => store.set(`${PREFIX}${record.id}.json`, JSON.stringify(record, null, 2))
+const keyOf = (id: string) => `${PREFIX}${id}.json`
+const save = (store: Store, record: TransferRecord) => store.set(keyOf(record.id), JSON.stringify(record, null, 2))
 
 export async function getTransfer(store: Store, id: string): Promise<TransferRecord | null> {
-  const raw = await store.get(`${PREFIX}${id}.json`)
-  return raw ? (JSON.parse(raw) as TransferRecord) : null
+  const key = keyOf(id)
+  const raw = await store.get(key)
+  return raw === null ? null : readEntry(key, raw)
+}
+
+/** An entry that was cut off, or emptied, says nothing about the money: an error, never "there is no transfer". */
+function readEntry(key: string, raw: string): TransferRecord {
+  let entry: Partial<TransferRecord> | null = null
+  try {
+    entry = JSON.parse(raw) as Partial<TransferRecord> | null
+  } catch {
+    // Reported below, with the name of the file.
+  }
+  if (typeof entry?.state !== 'string') throw new Error(`The journal entry ${key} cannot be read`)
+  return entry as TransferRecord
 }
 
 /**
@@ -55,7 +72,7 @@ export const nothingLeftWallet = (record: TransferRecord): boolean => record.sta
 
 export async function listTransfers(store: Store): Promise<TransferRecord[]> {
   const keys = await store.keys(PREFIX)
-  const records = await Promise.all(keys.map(async (k) => JSON.parse((await store.get(k))!) as TransferRecord))
+  const records = await Promise.all(keys.map(async (k) => readEntry(k, (await store.get(k)) ?? '')))
   return records.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 }
 
@@ -158,6 +175,8 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
     })
   }
 
+  /** Whether signing may have begun. */
+  let signing = false
   try {
     for (const action of await deps.provider.buildActions(quote)) {
       await adapter.prepare(action, signer, (message) => onEvent(record, message))
@@ -165,9 +184,11 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
       record.state = 'signing'
       record.sentDetails = undefined
       await save(store, record)
+      signing = true
       onEvent(record, 'Signing and sending the transaction')
       record.txId = await adapter.send(action, signer, (details) => (record.sentDetails = details))
       record.state = 'submitted'
+      signing = false
       await save(store, record)
       onEvent(record, `Submitted: ${record.txId}`)
     }
@@ -175,12 +196,78 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
     // A failure before signing means nothing moved. A failure while sending is ambiguous
     // (the node may have accepted it before the error), so the record stays "signing", unless
     // the adapter is certain that the transaction did not go out.
-    if (record.state !== 'signing' || err instanceof NotSentError) record.state = 'failed'
+    if (!signing || err instanceof NotSentError) record.state = 'failed'
     record.error = (err as Error).message
     await save(store, record)
     throw err
   }
   return trackTransfer(record, deps)
+}
+
+/** Unreadable entries a transfer was already warned about, as the journal is searched again and again. */
+const warnedOf = new WeakMap<TransferRecord, Set<string>>()
+
+/**
+ * The other transfers of the journal that name a transaction as theirs. An id stands for one signed transaction,
+ * of one wallet on one chain. An entry that cannot be read does not stop other transfers, but it is pointed out;
+ * when the transaction is mentioned in what is left of it, nobody can say whose payment that is: an error.
+ */
+async function othersWith(record: TransferRecord, txId: string, { store, onEvent }: TransferDeps): Promise<TransferRecord[]> {
+  const id = txId.toLowerCase()
+  const found: TransferRecord[] = []
+  for (const key of await store.keys(PREFIX)) {
+    if (key === keyOf(record.id)) continue
+    const raw = (await store.get(key)) ?? ''
+    try {
+      const other = readEntry(key, raw)
+      if (other.txId?.toLowerCase() === id) found.push(other)
+    } catch (err) {
+      const why = (err as Error).message
+      if (raw.toLowerCase().includes(id)) throw new Error(`${why}, but it names the transaction ${txId} too, so it is unclear which transfer that one paid`)
+      const warned = warnedOf.get(record) ?? new Set()
+      if (!warned.has(key)) onEvent(record, `${why}, so it is not known whether it is about the same transaction`)
+      warnedOf.set(record, warned.add(key))
+    }
+  }
+  return found
+}
+
+/**
+ * For deciding which transfer a transaction belongs to: one window or process at a time. `write` saves a record,
+ * unless the turn was lost meanwhile.
+ */
+const decide = <T>(store: Store, work: (write: (record: TransferRecord) => Promise<void>) => Promise<T>): Promise<T> =>
+  inTurn(store, 'transactions', (mine) =>
+    work(async (record) => {
+      if (!(await mine.isOurs())) throw new Error('Another window or process is busy with the same change, so this transfer is not followed further for now. Resume later; it is not sent again.')
+      await save(store, record)
+    }),
+  )
+
+/** Whether the transaction a transfer names is known to be its payment. Entries of older versions say so only by how they ended. */
+const hasPayment = (t: TransferRecord) => t.counted === true || t.state === 'done' || (t.state === 'failed' && !nothingLeftWallet(t))
+
+/**
+ * Counts a confirmed transaction as the payment of this transfer, unless it is that of another one: two identical
+ * transfers signed with the same nonce and fees have one id and are one payment. Gives the reason if it is not ours.
+ */
+async function countPayment(record: TransferRecord, txId: string, deps: TransferDeps): Promise<string | undefined> {
+  if (record.counted) return undefined
+  return decide(deps.store, async (write) => {
+    const owner = (await othersWith(record, txId, deps)).find(hasPayment)
+    if (owner) return `The transaction ${txId} is the payment of an identical transfer (started ${owner.createdAt}). Nothing of this transfer was sent`
+    await write(Object.assign(record, { counted: true }))
+    return undefined
+  })
+}
+
+/** Lets the record go on with the transaction that replaced its own, unless another transfer has it. One at a time, so two cannot both take it. */
+async function adopt(record: TransferRecord, txId: string, deps: TransferDeps): Promise<void> {
+  await decide(deps.store, async (write) => {
+    if ((await othersWith(record, txId, deps)).length > 0) return
+    await write(Object.assign(record, { txId, counted: undefined }))
+    deps.onEvent(record, `Replaced in the wallet by a transaction that does the same: ${txId}. If the same transfer was also started on another device, only one of the two was paid`)
+  })
 }
 
 /**
@@ -189,14 +276,14 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
  */
 async function whyNothingMoved(record: TransferRecord, txId: string, deps: TransferDeps): Promise<string | undefined> {
   try {
-    return (await deps.adapter.waitForConfirmation(txId, record.sentDetails)) ? undefined : 'The transaction reverted on the source chain; the funds did not leave the wallet'
+    const isOfAnother = async (other: string) => (await othersWith(record, other, deps)).length > 0
+    if (!(await deps.adapter.waitForConfirmation(txId, record.sentDetails, isOfAnother))) return 'The transaction reverted on the source chain; the funds did not leave the wallet'
+    return await countPayment(record, txId, deps)
   } catch (err) {
     if (err instanceof NeverLandedError) return err.message
     if (!(err instanceof ReplacedError)) throw err
-    record.txId = err.txId
-    await save(deps.store, record)
-    deps.onEvent(record, `Replaced in the wallet by a transaction that does the same: ${err.txId}`)
-    return whyNothingMoved(record, err.txId, deps)
+    await adopt(record, err.txId, deps)
+    return whyNothingMoved(record, record.txId ?? txId, deps)
   }
 }
 
@@ -261,7 +348,9 @@ export function whyStopped(t: TransferRecord): string {
  * money is in the wallet and the leg may start again, and throws when neither is certain.
  */
 export async function pickUpTransfer(id: string, store: Store, depsFor: (provider: string) => TransferDeps): Promise<TransferRecord | undefined> {
-  let t = await getTransfer(store, id)
+  let t = await getTransfer(store, id).catch((err: Error) => {
+    throw new Error(`${err.message}, so it is unclear whether this leg was sent. Check the recent transactions of the wallet; it is not sent again automatically.`)
+  })
   if (!t || nothingLeftWallet(t)) return undefined
   if (t.state === 'submitted') t = await trackTransfer(t, depsFor(t.provider))
   else if (t.state === 'failed') t = await askAgain(t, depsFor(t.provider))

@@ -45,7 +45,7 @@ export interface World {
   routes?: WorldRoute[]
   /** LI.FI status of every transfer; DONE by default. */
   status?: 'DONE' | 'PENDING' | 'FAILED'
-  /** Base units LI.FI reports as received; unknown by default (the run then counts what it expected). */
+  /** Base units LI.FI reports as received: by default what the last transaction promised; "unreported" leaves the amount out. */
   received?: string
   /** ERC-20 allowance every token already has for the bridge; 0 by default, so an approval is sent. */
   allowance?: string

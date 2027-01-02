@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { loadSettings, saveSettings, type Settings } from '@chainer/core'
-import { must } from '../../../testing/kit.ts'
+import { must, ZERO_ADDRESS as ZERO } from '../../../testing/kit.ts'
 import { standardWorld, TOKENS } from '../../../testing/fakenet/worlds.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 import { addKey, deposits, engine, freshApp, ME, net, PASSWORD, quiet, rent, scheduler, scheduleRent, until } from './engine-kit.ts'
@@ -128,6 +128,51 @@ await test('gas sent ahead goes to a wallet whose key is saved, also after anoth
   const reached = (await engine.history()).map((r) => r.legs[0]?.toAddress ?? '')
   assert.ok(reached.length > 0 && deposits().length > 0)
   assert.deepEqual(reached.filter((a) => !known.has(a)), [])
+})
+
+await test('a saved route for all of the gas coin is quoted for what is sent, and its worst case holds', async () => {
+  await freshApp(standardWorld({ balances: { [ME]: { [`arb:${ZERO}`]: '1000000000000000000' } }, routes: [{ from: 'ETH@arb', to: 'ETH@bas', tool: 'stargate', rate: 1, gasUsd: 30 }] }))
+  const prep = await engine.prepareSaved(rent({ from: 'ETH@arb', to: 'ETH@bas', amount: 'all' }))
+  // Twice the quoted $30 is kept back: 0.02 ETH at $3000.
+  assert.deepEqual([prep.amount, prep.route.legs[0]?.toAmountMin], [980_000_000_000_000_000n, 975_100_000_000_000_000n])
+  await engine.runAuto(prep.route, [], quiet, { wholeBalance: true })
+  assert.deepEqual(deposits().map((d) => d.value), [prep.amount])
+})
+
+await test('a recipient top-up that stops is named in the result of the transfer', async () => {
+  const main = { from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999 }
+  const world = standardWorld({ balances: { [ME]: { [`arb:${ZERO}`]: '10000000000000000', [`arb:${TOKENS.usdcArb.address}`]: '1000000000' } }, routes: [main, { from: 'USDC@arb', to: 'ETH@bas', tool: 'stargate', rate: 0.0003 }] })
+  await freshApp(world)
+  await engine.changeSettings((s) => ({ ...s, gasTopUp: { ...s.gasTopUp, mode: 'multiplier' } }))
+  const prep = await engine.prepareSaved(rent())
+  const gas = await engine.planGas(prep.route, prep.amount, prep.spendable)
+  assert.ok(gas.topUp)
+  // Its route is gone by the time the main transfer has arrived.
+  net.world = { ...world, routes: [main] }
+  const done = await engine.runWithGas(prep.route, [], quiet, gas)
+  assert.equal(done.state, 'done')
+  assert.match(done.topUpStopped ?? '', /[Nn]o /)
+})
+
+await test('a top-up that stops after a plan is named in the result', async () => {
+  const main = { from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999 }
+  const world = standardWorld({ balances: { [ME]: { [`arb:${ZERO}`]: '10000000000000000', [`arb:${TOKENS.usdcArb.address}`]: '1000000000' } }, routes: [main, { from: 'USDC@arb', to: 'ETH@bas', tool: 'stargate', rate: 0.0003 }] })
+  await freshApp(world)
+  await engine.changeSettings((s) => ({ ...s, gasTopUp: { ...s.gasTopUp, mode: 'multiplier' } }))
+  const [from, to] = [await engine.token(await chain('arb'), 'USDC'), await engine.token(await chain('bas'), 'USDC')]
+  const legs = [{ from, to, amount: '100000000', fromAddress: ME, toAddress: ME }]
+  const gas = await engine.planGasForLegs(legs)
+  assert.ok(gas.topUp)
+  net.world = { ...world, routes: [main] }
+  const done = await engine.runPlan(legs, [], quiet, gas)
+  assert.equal(done.state, 'done')
+  assert.match(done.topUpStopped ?? '', /[Nn]o /)
+})
+
+await test('a token listed with the price 0 has an unknown value in the balances', async () => {
+  await freshApp(standardWorld({ tokens: Object.values(TOKENS).map((x) => (x === TOKENS.usdcArb ? { ...x, price: 0 } : x)) }))
+  const held = await engine.balances(await chain('arb'))
+  assert.deepEqual(held.map((h) => [h.token.symbol, h.usd]), [['ETH', 30], ['USDC', undefined]])
 })
 
 await test('the limit per transfer holds for saved routes, sweeps and plans', async () => {

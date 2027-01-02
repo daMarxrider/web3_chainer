@@ -1,15 +1,27 @@
-import type { PipelineRecord } from '@chainer/core'
+import { stoppedText, type PipelineLeg, type PipelineRecord } from '@chainer/core'
 import { amount, h, replace, shortAddress } from '../dom.ts'
-import { engine } from '../engine.ts'
+import { engine, type FinishedRun } from '../engine.ts'
 import { icon } from '../icons.ts'
 import { setJob } from '../status.ts'
 
 type OnEvent = (record: PipelineRecord, leg: number, message: string) => void
 
+/** What a finished leg brought. An amount the bridge did not report is only what was expected, and is called that. */
+export const arrivedText = (leg: PipelineLeg): string =>
+  leg.received === undefined ? 'arrived, amount not known' : leg.receivedIsEstimate ? `expected ${amount(leg.received, leg.to)} ${leg.to.symbol}, ${leg.unreadable ?? 'arrival amount not reported'}` : `received ${amount(leg.received, leg.to)} ${leg.to.symbol}`
+
+/** The same for the end of a run. */
+function doneText(leg: PipelineLeg): string {
+  const at = `at ${shortAddress(leg.toAddress)}`
+  if (leg.received === undefined) return `Done. The amount that arrived ${at} is not known.`
+  const value = `${amount(leg.received, leg.to)} ${leg.to.symbol} ${at}`
+  return leg.receivedIsEstimate ? `Done. Expected ${value}; the amount that arrived was not reported.` : `Done. Received ${value}.`
+}
+
 export interface JobItem {
   /** Heading of this run when there are several (a sweep has one per token). */
   label?: string
-  run: (onEvent: OnEvent) => Promise<PipelineRecord>
+  run: (onEvent: OnEvent) => Promise<FinishedRun>
 }
 
 /**
@@ -48,7 +60,7 @@ async function runJobs(sheet: HTMLElement, title: string, chainName: (key: strin
               { class: 'leg-text' },
               `${sent} ${leg.from.symbol} on ${chainName(leg.from.chainKey)} to ${leg.to.symbol} on ${chainName(leg.to.chainKey)}`,
               leg.via ? h('span', { class: 'via' }, ` via ${leg.via}`) : null,
-              leg.state === 'done' && leg.received ? h('span', { class: 'ok-text' }, ` received ${amount(leg.received, leg.to)}`) : null,
+              leg.state === 'done' ? h('span', { class: 'ok-text' }, ` ${arrivedText(leg)}`) : null,
               leg.state === 'failed' ? h('span', { class: 'err-text' }, ` ${leg.error}`) : null,
             ),
             h('span', { class: 'sr-only' }, state),
@@ -66,12 +78,10 @@ async function runJobs(sheet: HTMLElement, title: string, chainName: (key: strin
       })
       drawLegs(done, done.legs.length - 1)
       if (done.state === 'done') {
-        const final = done.legs.at(-1)!
-        replace(result, h('p', { class: 'banner ok' }, icon('check'), ` Done. Received ${amount(final.received ?? '0', final.to)} ${final.to.symbol} at ${shortAddress(final.toAddress)}.`))
+        replace(result, h('p', { class: 'banner ok' }, icon('check'), ` ${doneText(done.legs.at(-1)!)}${done.topUpStopped ? ` The gas top-up for the recipient stopped: ${done.topUpStopped}` : ''}`))
       } else {
         failures++
-        const bad = done.legs.findIndex((l) => l.state === 'failed')
-        replace(result, h('p', { class: 'banner err' }, icon('warn'), ` Stopped at leg ${bad + 1}.${bad > 0 ? ' Earlier legs are complete and their funds are in your wallet.' : ''} Resume it from Activity once the cause is fixed.`))
+        replace(result, h('p', { class: 'banner err' }, icon('warn'), ` ${stoppedText(done)} Resume it from Activity once the cause is fixed.`))
       }
     } catch (err) {
       failures++

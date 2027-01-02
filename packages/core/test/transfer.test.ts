@@ -203,7 +203,7 @@ test('a transfer id never written reads as nothing', async () => {
 
 test('the journal lists transfers oldest first', async () => {
   const store = memoryStore()
-  await store.set('journal/b.json', JSON.stringify({ id: 'b', createdAt: '2026-11-26T10:00:00Z' }))
-  await store.set('journal/a.json', JSON.stringify({ id: 'a', createdAt: '2026-11-25T10:00:00Z' }))
+  await store.set('journal/b.json', JSON.stringify({ id: 'b', state: 'done', createdAt: '2026-11-26T10:00:00Z' }))
+  await store.set('journal/a.json', JSON.stringify({ id: 'a', state: 'done', createdAt: '2026-11-25T10:00:00Z' }))
   assert.deepEqual((await listTransfers(store)).map((r) => r.id), ['a', 'b'])
 })

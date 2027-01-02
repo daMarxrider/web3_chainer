@@ -36,3 +36,19 @@ export function standardWorld(over: Partial<World> = {}): World {
     ...over,
   }
 }
+
+/**
+ * 1 ETH on Arbitrum that reaches LINK on Ethereum only over USDC there, where the wallet has no ETH for the
+ * next leg. The fake chains do not move funds, so the USDC the first leg delivers is there from the start.
+ */
+export function coinOverEthereum(over: Partial<World> = {}): World {
+  return standardWorld({
+    balances: { [ME]: { [`arb:${ZERO}`]: '1000000000000000000', [`eth:${TOKENS.usdcEth.address}`]: '3000000000' } },
+    routes: [
+      { from: 'ETH@arb', to: 'USDC@eth', tool: 'stargate', rate: 2997 },
+      { from: 'USDC@eth', to: 'LINK@eth', tool: '1inch', rate: 0.0666 },
+      { from: 'ETH@arb', to: 'ETH@eth', tool: 'stargate', rate: 0.999 },
+    ],
+    ...over,
+  })
+}

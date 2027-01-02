@@ -32,6 +32,9 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
 
   // ---- LI.FI ----
 
+  /** What the last transaction LI.FI built promised, which is what it reports as received. */
+  let promised: string | undefined
+
   function lifi(url: URL, body: unknown): Response | undefined {
     const p = url.pathname
     if (p === '/v1/chains') {
@@ -78,18 +81,22 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
       return json({ routes })
     }
     if (p === '/v1/advanced/stepTransaction') {
-      const step = body as { action: { fromToken: { address: string }; fromAmount: string } }
+      const step = body as { action: { fromToken: { address: string }; fromAmount: string }; estimate: { toAmount: string } }
+      promised = step.estimate.toAmount
       const value = step.action.fromToken.address === ZERO ? `0x${BigInt(step.action.fromAmount).toString(16)}` : '0x0'
       return json({ ...step, transactionRequest: { to: DIAMOND, data: '0xdeadbeef', value, gasLimit: '0x493e0' } })
     }
     if (p === '/v1/status') {
-      return json({ status: world.status ?? 'DONE', substatus: world.status === 'FAILED' ? 'NOT_PROCESSABLE_REFUND_NEEDED' : 'COMPLETED', receiving: { ...(world.received ? { amount: world.received } : {}), txHash: '0xdestination' } })
+      const received = world.received === 'unreported' ? undefined : (world.received ?? promised)
+      return json({ status: world.status ?? 'DONE', substatus: world.status === 'FAILED' ? 'NOT_PROCESSABLE_REFUND_NEEDED' : 'COMPLETED', receiving: { ...(received ? { amount: received } : {}), txHash: '0xdestination' } })
     }
     return undefined
   }
 
   // ---- JSON-RPC nodes ----
 
+  /** Transactions sent on each chain: the next one's nonce, so that two payments never have the same hash. */
+  const broadcasts = new Map<string, number>()
   const NOT_FOUND = Symbol('method not found')
   function rpc(key: string, method: string, params: unknown[]): unknown {
     const chain = chainByKey(key)!
@@ -104,12 +111,13 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
       case 'eth_maxPriorityFeePerGas':
         return `0x${BigInt(world.gasPriceWei ?? '1000000000').toString(16)}`
       case 'eth_getBlockByNumber':
-        return { number: '0x10', baseFeePerGas: `0x${BigInt(world.gasPriceWei ?? '1000000000').toString(16)}`, timestamp: '0x0', hash: `0x${'11'.repeat(32)}`, transactions: [] }
+        return { number: '0x10', baseFeePerGas: `0x${BigInt(world.gasPriceWei ?? '1000000000').toString(16)}`, timestamp: '0x0', hash: `0x${'22'.repeat(32)}`, transactions: [] }
       case 'eth_estimateGas':
         return '0x5208'
       case 'eth_getTransactionCount':
-        return '0x0'
+        return `0x${(broadcasts.get(key) ?? 0).toString(16)}`
       case 'eth_sendRawTransaction':
+        broadcasts.set(key, (broadcasts.get(key) ?? 0) + 1)
         log({ kind: 'broadcast', chain: key, raw: params[0] as string })
         return keccak256(params[0] as Hex)
       case 'eth_getTransactionReceipt':

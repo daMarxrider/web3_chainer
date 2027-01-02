@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { keccak256, parseTransaction, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { bodyText, jsonResponse, memoryStore, must, quoteOf, requestOf, token } from '../../../testing/kit.ts'
+import { bodyText, jsonResponse, memoryStore, must, quoteOf, requestOf, token, type MemoryStore } from '../../../testing/kit.ts'
 import { evmAdapter, executeQuote, getTransfer, nothingLeftWallet, pickUpTransfer, type BridgeProvider, type Chain, type FetchFn, type Signer, type TransferDeps, type TransferRecord } from '../src/index.ts'
 
 // ---- a chain with one wallet on it ----
@@ -33,6 +33,8 @@ interface World {
   remembersSent: boolean
   /** Methods the node answers with an error. */
   broken: string[]
+  /** Changes how the node answers for a receipt; `n` counts the questions from 1, from when this is set. */
+  receipt?: (n: number, normal: object | null) => object | null
   /** The oldest block whose state the node still has. */
   oldestState: number
 }
@@ -42,6 +44,7 @@ const tx = (t: Mined) => ({ hash: t.hash, from: WALLET, nonce: hex(NONCE), to: t
 function world(over: Partial<World> = {}) {
   const w: World = { head: 100, finalized: 90, remembersSent: true, broken: [], oldestState: 0, ...over }
   const sent: Hex[] = []
+  let receipts = 0
   /** Nothing takes the place of a transaction that was not sent yet. */
   const mined = () => (sent.length > 0 ? w.mined : undefined)
   const minedIn = (n: number) => [mined()].filter((m) => m !== undefined).filter((m) => m.block === n).map(tx)
@@ -68,17 +71,20 @@ function world(over: Partial<World> = {}) {
       sent.push(raw as Hex)
       return keccak256(raw as Hex)
     },
-    eth_getTransactionReceipt: ([hash]) => receipt(hash) || null,
+    eth_getTransactionReceipt: ([hash]) => (w.receipt ? w.receipt(++receipts, receipt(hash) || null) : receipt(hash) || null),
     eth_getTransactionByHash: ([hash]) => known(hash),
   }
   const fetchFn: FetchFn = (_, init) => {
-    const { method, params, id } = JSON.parse(bodyText(init)) as { method: string; params: unknown[]; id: number }
-    try {
-      if (w.broken.includes(method) || !answers[method]) throw new Error(`no ${method}`)
-      return Promise.resolve(jsonResponse({ jsonrpc: '2.0', id, result: answers[method](params) }))
-    } catch (err) {
-      return Promise.resolve(jsonResponse({ jsonrpc: '2.0', id, error: { code: -32602, message: (err as Error).message } }))
+    const reply = ({ method, params, id }: { method: string; params: unknown[]; id: number }) => {
+      try {
+        if (w.broken.includes(method) || !answers[method]) throw new Error(`no ${method}`)
+        return { jsonrpc: '2.0', id, result: answers[method](params) }
+      } catch (err) {
+        return { jsonrpc: '2.0', id, error: { code: -32602, message: (err as Error).message } }
+      }
     }
+    const asked = JSON.parse(bodyText(init)) as Parameters<typeof reply>[0] | Parameters<typeof reply>[0][]
+    return Promise.resolve(jsonResponse(Array.isArray(asked) ? asked.map(reply) : reply(asked)))
   }
   /** Hashes the bridge was asked about. It knows only what was mined. */
   const asked: string[] = []
@@ -100,6 +106,9 @@ function world(over: Partial<World> = {}) {
   const saved = async () => must(await getTransfer(store, 't'), 'a journal entry')
   return { w, sent, asked, events, store, deps, start, resume, saved }
 }
+
+/** The receipt of a transaction that succeeded in block 80. */
+const OWN_RECEIPT = { status: '0x1', blockNumber: hex(80), blockHash: `0x${'22'.repeat(32)}`, logs: [], gasUsed: '0x1', cumulativeGasUsed: '0x1', effectiveGasPrice: '0x1', transactionIndex: '0x0', type: '0x2', from: WALLET, to: BRIDGE, contractAddress: null, logsBloom: `0x${'00'.repeat(256)}` }
 
 /** Lets time pass until the promise settles; gives its error, or undefined when it went well. */
 async function failureOf(t: TestContext, run: () => Promise<unknown>): Promise<Error | undefined> {
@@ -142,7 +151,7 @@ await test('a speed-up mined long before the app came back is found, though the 
 })
 
 await test('a speed-up that reverted moved nothing', async () => {
-  const at = world({ mined: { ...SPEED_UP, reverted: true } })
+  const at = world({ mined: { ...SPEED_UP, reverted: true }, finalized: 100 })
   const record = await at.start()
   assert.deepEqual([record.state, record.returned, at.asked], ['failed', true, []])
 })
@@ -200,6 +209,193 @@ await test('a replacement that left its block again is looked for anew while wai
   assert.equal((await at.saved()).txId, SECOND_HASH)
 })
 
+// ---- reverted ----
+
+/** A transfer whose own transaction is in block 95, reverted, while only block 90 is final. */
+async function revertedInNewBlock(t: TestContext) {
+  const at = await sentThenClosed(t)
+  const own = keccak256(must(at.sent[0], 'a broadcast'))
+  at.w.mined = { hash: own, block: 95, reverted: true }
+  return { ...at, own }
+}
+
+await test('a revert that is not final yet does not free the money for a second try', async (t) => {
+  const at = await revertedInNewBlock(t)
+  assert.match((await failureOf(t, at.resume))?.message ?? '', /reverted, but that is not certain to stay so: its block is not final yet.*nothing is sent again/s)
+  assert.deepEqual([(await at.saved()).state, nothingLeftWallet(await at.saved())], ['submitted', false])
+})
+
+await test('a reverted transfer that succeeds after a reorganisation is done, and was sent once', async (t) => {
+  const at = await revertedInNewBlock(t)
+  await failureOf(t, at.resume)
+  Object.assign(at.w, { mined: { hash: at.own, block: 96 }, finalized: 99 })
+  assert.deepEqual([(await at.resume())?.state, at.sent.length], ['done', 1])
+})
+
+await test('a revert in a final block moved nothing, so the transfer may start again', async (t) => {
+  const at = await revertedInNewBlock(t)
+  at.w.finalized = 95
+  assert.equal(await at.resume(), undefined)
+  assert.equal(nothingLeftWallet(await at.saved()), true)
+})
+
+await test('a revert stays open while the node cannot say what is final', async (t) => {
+  const at = await revertedInNewBlock(t)
+  at.w.broken = ['eth_getBlockByNumber']
+  assert.match((await failureOf(t, at.resume))?.message ?? '', /reverted, but that is not certain/)
+  assert.equal((await at.saved()).state, 'submitted')
+})
+
+/** A reverted transfer in a final block, for which the node's answers about receipts change; gives why it stays open. */
+async function revertedButDoubtful(t: TestContext, receipt: World['receipt']) {
+  const at = await revertedInNewBlock(t)
+  Object.assign(at.w, { finalized: 95, receipt })
+  const why = (await failureOf(t, at.resume))?.message ?? ''
+  assert.equal(nothingLeftWallet(await at.saved()), false)
+  return why
+}
+const OTHER_BLOCK = `0x${'ff'.repeat(32)}`
+
+await test('a revert seen only on a fork that the chain has left frees nothing', async (t) => {
+  assert.match(await revertedButDoubtful(t, (_, normal) => normal && { ...normal, blockHash: OTHER_BLOCK }), /not certain to stay so: the block it was seen in is not part of the chain/)
+})
+
+await test('a revert that the node no longer confirms once its block is final frees nothing', async (t) => {
+  assert.match(await revertedButDoubtful(t, (n, normal) => (n % 2 ? normal : null)), /contradicting answers/)
+})
+
+await test('a revert that is in another block when asked again frees nothing', async (t) => {
+  assert.match(await revertedButDoubtful(t, (n, normal) => (n % 2 ? normal : normal && { ...normal, blockHash: OTHER_BLOCK })), /contradicting answers/)
+})
+
+await test('a transfer that shows up after its replacement became final does not start again', async (t) => {
+  const at = await sentThenClosed(t)
+  const own = keccak256(must(at.sent[0], 'a broadcast'))
+  Object.assign(at.w, { mined: CANCEL, receipt: (n: number) => (n % 2 ? null : { ...OWN_RECEIPT, transactionHash: own }) })
+  assert.match((await failureOf(t, at.resume))?.message ?? '', /contradicting answers/)
+  assert.equal(nothingLeftWallet(await at.saved()), false)
+})
+
+// ---- two identical transfers, one nonce ----
+
+/** Runs `then` once, right after this side got the claim under which it is decided whose a transaction is. */
+function onceClaimed(store: MemoryStore, then: (claimKey: string) => unknown) {
+  const set = store.set.bind(store)
+  let waiting = true
+  store.set = async (key, value) => {
+    await set(key, value)
+    if (!waiting || !key.startsWith('claims/transactions/') || !value.includes('"held"')) return
+    waiting = false
+    await then(key)
+  }
+}
+
+/** Adds a second, later transfer "u" that does the same with the same nonce, and gives what resuming it does. */
+async function withTwin(at: Awaited<ReturnType<typeof sentThenClosed>>, txId?: Hex) {
+  const first = await at.saved()
+  await at.store.set('journal/u.json', JSON.stringify({ ...first, id: 'u', createdAt: new Date(Date.parse(first.createdAt) + 1000).toISOString(), txId: txId ?? first.txId } satisfies TransferRecord))
+  return { resumeTwin: () => pickUpTransfer('u', at.store, () => at.deps), twin: async () => must(await getTransfer(at.store, 'u'), 'the second entry') }
+}
+
+await test('of two identical transfers with one nonce only the one that landed is done; the other sent nothing', async (t) => {
+  const at = await sentThenClosed(t)
+  const { resumeTwin, twin } = await withTwin(at, SECOND_HASH)
+  at.w.mined = { hash: keccak256(must(at.sent[0], 'a broadcast')), block: 80 }
+  assert.equal(await resumeTwin(), undefined)
+  assert.match((await twin()).error ?? '', /belongs to another transfer.*Nothing of this transfer was sent/)
+  assert.equal((await at.resume())?.state, 'done')
+})
+
+await test('the other one stays open until the one that landed is final', async (t) => {
+  const at = await sentThenClosed(t)
+  const { resumeTwin, twin } = await withTwin(at, SECOND_HASH)
+  at.w.mined = { hash: keccak256(must(at.sent[0], 'a broadcast')), block: 95 }
+  assert.match((await failureOf(t, resumeTwin))?.message ?? '', /not final yet/)
+  assert.deepEqual([(await twin()).state, (await twin()).txId], ['submitted', SECOND_HASH])
+})
+
+await test('two identical transfers do not both go on with the same speed-up', async (t) => {
+  const at = await sentThenClosed(t)
+  const { resumeTwin } = await withTwin(at, SECOND_HASH)
+  at.w.mined = { ...SPEED_UP, block: 80 }
+  const ends = await Promise.all([at.resume(), resumeTwin()])
+  assert.deepEqual(ends.map((r) => r?.state).sort(), ['done', undefined])
+})
+
+await test('two identical transfers that are one and the same transaction are one payment, that of the one that is followed first', async (t) => {
+  const at = await sentThenClosed(t)
+  const { resumeTwin, twin } = await withTwin(at)
+  at.w.mined = { hash: keccak256(must(at.sent[0], 'a broadcast')), block: 100 }
+  assert.equal((await resumeTwin())?.state, 'done')
+  assert.equal(await at.resume(), undefined)
+  assert.match((await at.saved()).error ?? '', /payment of an identical transfer/)
+  assert.equal((await resumeTwin())?.state, 'done')
+  assert.equal((await twin()).state, 'done')
+})
+
+await test('followed at the same time, two transfers with one transaction still are one payment', async (t) => {
+  const at = await sentThenClosed(t)
+  const { resumeTwin } = await withTwin(at)
+  at.w.mined = { hash: keccak256(must(at.sent[0], 'a broadcast')), block: 100 }
+  const ends = await Promise.all([at.resume(), resumeTwin()])
+  assert.deepEqual(ends.map((r) => r?.state).sort(), ['done', undefined])
+})
+
+await test('entries of older versions keep the payment they ended with, also when the bridge failed afterwards', async (t) => {
+  for (const ended of [{ state: 'done' }, { state: 'failed' }] as const) {
+    const at = await sentThenClosed(t)
+    await withTwin(at)
+    const first = await at.saved()
+    await at.store.set('journal/u.json', JSON.stringify({ ...first, id: 'u', ...ended }))
+    at.w.mined = { hash: keccak256(must(at.sent[0], 'a broadcast')), block: 100 }
+    assert.equal(await at.resume(), undefined)
+    assert.equal(nothingLeftWallet(await at.saved()), true)
+  }
+})
+
+await test('a speed-up that another transfer took a moment earlier is not taken too', async (t) => {
+  const at = await sentThenClosed(t)
+  await withTwin(at, SECOND_HASH)
+  at.w.mined = { ...SPEED_UP, block: 95 }
+  const first = await at.saved()
+  onceClaimed(at.store, () => at.store.set('journal/u.json', JSON.stringify({ ...first, id: 'u', txId: OTHER_HASH })))
+  assert.match((await failureOf(t, at.resume))?.message ?? '', /not final yet/)
+  const { state, txId } = await at.saved()
+  assert.deepEqual([state, txId], ['submitted', first.txId])
+})
+
+await test('a side that lost its turn while deciding about a transaction writes nothing', async (t) => {
+  const at = await sentThenClosed(t)
+  const first = await at.saved()
+  at.w.mined = { ...SPEED_UP, block: 80 }
+  onceClaimed(at.store, (key) => at.store.set(key, ''))
+  await assert.rejects(at.resume(), /busy with the same change/)
+  assert.deepEqual(await at.saved(), first)
+})
+
+// ---- entries that cannot be read ----
+
+await test('an unreadable entry of another transfer is named once and does not stop this one', async () => {
+  for (const entry of ['', '{"id":', 'null']) {
+    const at = world()
+    await at.store.set('journal/old.json', entry)
+    at.w.receipt = (_, normal) => normal ?? { ...OWN_RECEIPT, transactionHash: keccak256(must(at.sent[0], 'a broadcast')) }
+    const end = await at.start().catch((err: unknown) => (err as Error).message)
+    assert.match(String(end), /the bridge never saw/)
+    assert.equal((await at.saved()).counted, true)
+    assert.deepEqual(at.events.filter((e) => e.includes('old.json')), ['The journal entry journal/old.json cannot be read, so it is not known whether it is about the same transaction'])
+  }
+})
+
+await test('an unreadable entry that names the same transaction leaves open whose payment it is', async (t) => {
+  const at = await sentThenClosed(t)
+  const own = keccak256(must(at.sent[0], 'a broadcast'))
+  await at.store.set('journal/old.json', `{"id":"old","txId":"${own.toUpperCase().replace('0X', '0x')}","sta`)
+  at.w.mined = { hash: own, block: 100 }
+  await assert.rejects(at.resume(), /journal\/old\.json cannot be read, but it names the transaction 0x.* unclear which transfer/)
+  assert.deepEqual([(await at.saved()).state, nothingLeftWallet(await at.saved())], ['submitted', false])
+})
+
 // ---- what is no proof ----
 
 const UNCLEAR: [string, Partial<World>][] = [
@@ -218,6 +414,14 @@ for (const [what, change] of UNCLEAR) {
 }
 
 // ---- the journal ----
+
+await test('when "signing" cannot be written down, nothing is signed and the transfer may start again', async () => {
+  const at = world()
+  const set = at.store.set.bind(at.store)
+  at.store.set = (key, value) => (value.includes('"signing"') ? Promise.reject(new Error('disk full')) : set(key, value))
+  await assert.rejects(at.start(), /disk full/)
+  assert.deepEqual([at.sent.length, (await at.saved()).state, nothingLeftWallet(await at.saved())], [0, 'failed', true])
+})
 
 await test('the journal keeps what is needed to recognise a replacement', async () => {
   const at = world({ mined: SPEED_UP })
