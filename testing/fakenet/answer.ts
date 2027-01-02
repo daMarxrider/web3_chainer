@@ -114,7 +114,7 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
       case 'eth_maxPriorityFeePerGas':
         return `0x${BigInt(world.gasPriceWei ?? '1000000000').toString(16)}`
       case 'eth_getBlockByNumber':
-        return { number: '0x10', baseFeePerGas: `0x${BigInt(world.gasPriceWei ?? '1000000000').toString(16)}`, timestamp: '0x0', hash: `0x${'11'.repeat(32)}`, transactions: [] }
+        return { number: '0x10', baseFeePerGas: `0x${BigInt(world.gasPriceWei ?? '1000000000').toString(16)}`, timestamp: '0x0', hash: `0x${'22'.repeat(32)}`, transactions: [] }
       case 'eth_estimateGas':
         return '0x5208'
       case 'eth_getTransactionCount':

@@ -45,7 +45,7 @@ function fakeNode(opts: { nativeBalance?: bigint; tokenBalances?: Record<string,
       case 'eth_estimateGas':
         return '0x5208' // 21000
       case 'eth_getBlockByNumber':
-        return { number: '0x10', baseFeePerGas: '0x3b9aca00', timestamp: '0x0', hash: `0x${'11'.repeat(32)}`, transactions: [] }
+        return { number: '0x10', baseFeePerGas: '0x3b9aca00', timestamp: '0x0', hash: `0x${'22'.repeat(32)}`, transactions: [] }
       case 'eth_sendRawTransaction':
         raw.push(params[0] as Hex)
         return keccak256(params[0] as Hex)
