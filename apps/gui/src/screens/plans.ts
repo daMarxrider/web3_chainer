@@ -1,7 +1,7 @@
 import { checkLegsConnect, freezeNote, type Chain, type PipelineLeg, type Token } from '@chainer/core'
 import { amount, duration, h, replace, usd } from '../dom.ts'
 import { engine } from '../engine.ts'
-import { askLocation, confirmRun } from './confirm.ts'
+import { askLocation, confirmRun, gasNotes, gasRows } from './confirm.ts'
 import { showJob } from './job.ts'
 import { tokenPicker, trustNote } from '../tokenpicker.ts'
 
@@ -133,17 +133,17 @@ export async function plansScreen(sheet: HTMLElement): Promise<void> {
     try {
       const { legs, tokens, tokenNotes } = await build()
       const gas = await engine.planGasForLegs(legs)
+      const name = (key: string) => byKey(key)?.name ?? key
       const ok = await confirmRun(sheet, {
         title: 'Run plan',
-        rows: legs.map((l, i): [string, string] => [`Leg ${i + 1}`, `${i === 0 ? amount(l.amount, tokens[i]!.from) : 'all'} ${tokens[i]!.from.symbol} on ${tokens[i]!.fromChain.name} to ${tokens[i]!.to.symbol} on ${tokens[i]!.toChain.name}`]).concat([['Recipient', legs.at(-1)!.toAddress]]),
+        rows: legs.map((l, i): [string, string] => [`Leg ${i + 1}`, `${i === 0 ? amount(l.amount, tokens[i]!.from) : 'all'} ${tokens[i]!.from.symbol} on ${tokens[i]!.fromChain.name} to ${tokens[i]!.to.symbol} on ${tokens[i]!.toChain.name}`]).concat([['Gas and fees', 'not known yet: each leg is quoted when it starts'], ['Recipient', legs.at(-1)!.toAddress], ...gasRows(gas, name)]),
         routes: [],
         confirmLabel: 'Continue',
-        notes: [...tokenNotes, 'The best route for each leg is picked when that leg starts, so the exact bridges are not known yet.', ...gas.stops.map((t) => `Gas ahead: about ${usd(t.usd)} into ${byKey(t.stop.chainKey)?.name ?? t.stop.chainKey}'s coin before the first leg.`), ...(gas.topUp ? [`Gas top-up for the recipient after the last leg.`] : [])],
+        notes: [...tokenNotes, 'The best route for each leg is picked when that leg starts, so the exact bridges are not known yet.', ...gasNotes(gas)],
       })
       if (!ok) return
       const geo = await askLocation(sheet, 'This plan picks its bridges while it runs and may use any of these:')
       if (!geo) return
-      const name = (key: string) => byKey(key)?.name ?? key
       await showJob(sheet, 'Plan in progress', name, (onEvent) => engine.runPlan(legs, geo, onEvent, gas), () => void plansScreen(sheet))
     } catch (e) {
       err.textContent = (e as Error).message

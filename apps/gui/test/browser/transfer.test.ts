@@ -221,6 +221,15 @@ describe('the Transfer screen', { concurrency: 6, skip: browserMissing }, () => 
     assert.deepEqual([await page.text('.job-result'), await page.text('.statusbar .job-text'), sends(page)], ['Done. Received 99.9 USDC at 0x9858Ef…aEda94.', 'Transfer finished', 2])
   })
 
+  test('an amount the bridge did not report is called expected', async (t) => {
+    const page = await transferScreen(t, standardWorld({ received: 'unreported' }))
+    await toReview(page)
+    await page.click('dialog[open] button', 'Send now')
+    await page.waitFor('document.querySelector(".job-result .banner.ok")', 30_000)
+    assert.equal(await page.text('.job-result'), 'Done. Expected 99.9 USDC at 0x9858Ef…aEda94; the amount that arrived was not reported.')
+    assert.match(await page.text('ol.jobs'), /expected 99\.9 USDC, arrival amount not reported/)
+  })
+
   test('the job view lists each step in its log, and Back returns to the form', async (t) => {
     const page = await transferScreen(t)
     await toReview(page)
@@ -237,6 +246,25 @@ describe('the Transfer screen', { concurrency: 6, skip: browserMissing }, () => 
     await page.click('dialog[open] button', 'Send now')
     await page.waitFor('document.querySelector(".job-result .banner.err")', 30_000)
     assert.deepEqual([await page.text('.job-result'), await page.text('.statusbar .job-text')], ['Stopped at leg 1. Resume it from Activity once the cause is fixed.', '1 of 1 stopped'])
+  })
+
+  test('a top-up that stops is named next to what arrived', async (t) => {
+    const main = { from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999 }
+    const world = standardWorld({ balances: { [ME]: { [`arb:${TOKENS.usdcArb.address}`]: '1000000000', 'arb:0x0000000000000000000000000000000000000000': '10000000000000000' } }, routes: [main, { from: 'USDC@arb', to: 'ETH@bas', tool: 'stargate', rate: 0.000333 }] })
+    const page = await transferScreen(t, world)
+    await toReview(page)
+    page.setWorld({ ...world, routes: [main] })
+    await page.click('dialog[open] button', 'Send now')
+    await page.waitFor('document.querySelector(".job-result .banner")', 30_000)
+    assert.match((await page.text('.job-result .banner.ok')) ?? '', /^Done\. Received 99\.9 USDC at .*\. The gas top-up for the recipient stopped: .+/)
+  })
+
+  test('a transfer whose bridge failed does not say that the money is in the wallet', async (t) => {
+    const page = await transferScreen(t, standardWorld({ status: 'FAILED' }))
+    await toReview(page)
+    await page.click('dialog[open] button', 'Send now')
+    await page.waitFor('document.querySelector(".job-result .banner.err")', 30_000)
+    assert.equal(await page.text('.job-result'), 'Stopped at leg 1. What this leg sent has left the wallet, or may have, and is not known to be back. Resume it from Activity once the cause is fixed.')
   })
 
   test('a restricted route needs the location confirmation before Send now works', async (t) => {
@@ -271,7 +299,7 @@ describe('the Transfer screen', { concurrency: 6, skip: browserMissing }, () => 
     const page = await transferScreen(t, world)
     await toReview(page)
     await page.waitFor('[...document.querySelectorAll("dialog[open] dt")].some((d) => d.textContent === "Gas top-up")')
-    assert.equal(await page.evaluate('[...document.querySelectorAll("dialog[open] dt")].find((d) => d.textContent === "Gas top-up").nextElementSibling.textContent'), "0.9 USDC into Base's coin after the transfer (the recipient has none there)")
+    assert.equal(await page.evaluate('[...document.querySelectorAll("dialog[open] dt")].find((d) => d.textContent === "Gas top-up").nextElementSibling.textContent'), "0.9 USDC into Base's coin after the transfer (the recipient has none there), via lifi/stargate, gas and fees $0.10")
   })
 
   test('sending "all" says it sends the whole balance', async (t) => {
@@ -281,6 +309,18 @@ describe('the Transfer screen', { concurrency: 6, skip: browserMissing }, () => 
     await routesShown(page)
     await page.click('button', 'Review and send')
     await page.waitFor('document.querySelector("dialog[open] dd")?.textContent === "whole balance, now 1,000 USDC from Arbitrum"')
+  })
+
+  test('sending "all" of the gas coin shows the amounts for what is sent after the gas', async (t) => {
+    const page = await transferScreen(t, standardWorld({ routes: [{ from: 'ETH@arb', to: 'ETH@bas', tool: 'stargate', rate: 1, gasUsd: 3 }] }))
+    await fillForm(page, { token: 'ETH', amount: 'all' })
+    await findRoutes(page)
+    await routesShown(page)
+    await page.click('button', 'Review and send')
+    await page.waitFor('document.querySelector("dialog[open]")')
+    // 0.01 ETH less twice the quoted $3, which is 0.002 ETH.
+    const rows = await page.evaluate<string[]>('[...document.querySelectorAll("dialog[open] dd")].slice(0, 3).map((d) => d.textContent)')
+    assert.deepEqual(rows, ['whole balance less what the gas needs, now about 0.008 ETH from Arbitrum', '0.008 ETH on Base', '0.00796 ETH'])
   })
 
   // ---- saving a route ----

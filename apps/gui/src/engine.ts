@@ -27,11 +27,16 @@ import {
   isRunning,
   estimateGasUsd,
   persistTransit,
+  confirmedStops,
   planGasTopUp,
+  planSweepGas,
+  sameStop,
+  spentOnGas,
   stopOverUsd,
   stopOvers,
   transitAllowed,
   type StopOver,
+  type StopTopUp,
   listPipelines,
   listRoutes,
   listSchedules,
@@ -53,11 +58,14 @@ import {
   saveSchedule,
   isGasCoin,
   isNative,
+  knownUsd,
+  lessGas,
   type SavedRoute,
   type SavedSweep,
   type SavedTransfer,
   type Schedule,
   type ScheduleRunner,
+  type SweepItem,
   type SweepPlan,
   type PipelineLeg,
   runPipeline,
@@ -115,19 +123,18 @@ export interface Session {
   password: string
 }
 
-/** A small transfer that puts gas on a chain the main route stops on, sent before the route starts. */
-export interface StopTopUp {
-  stop: StopOver
-  route: Route
-  usd: number
-}
-
 /** The extra transfers around a main route: gas for its stop-over chains (before) and for the recipient (after). */
 export interface GasPlan {
   stops: StopTopUp[]
   topUp?: Route
   /** Why no top-up was planned, when it was wanted but not possible or not needed. */
   topUpNote?: string
+}
+
+/** A run with the gas transfers around it, at its end. */
+export type FinishedRun = PipelineRecord & {
+  /** Why the gas top-up for the recipient stopped. */
+  topUpStopped?: string
 }
 
 type RunEvent = (record: PipelineRecord, legIndex: number, message: string) => void
@@ -271,7 +278,7 @@ class Engine {
     const address = this.ownAddress(chain)
     const balances = await this.adapterFor(chain).getBalances(address, tokens)
     return tokens
-      .map((token, i) => ({ token, balance: balances[i]!, usd: token.priceUsd === undefined ? undefined : (Number(balances[i]!) / 10 ** token.decimals) * token.priceUsd }))
+      .map((token, i) => ({ token, balance: balances[i]!, usd: knownUsd(token, balances[i]!) }))
       .filter((h) => h.balance > 0n)
       .sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0))
   }
@@ -311,25 +318,46 @@ class Engine {
     return { routes, errors: found.errors }
   }
 
+  /**
+   * Routes for the whole balance, with the amount they are for. Of the coin that pays for gas less than the
+   * balance goes, so the routes are searched again for what the run will send.
+   */
+  async findRoutesForAll(from: Token, to: Token, balance: bigint, toAddress: string): Promise<{ routes: Route[]; errors: string[]; amount: bigint }> {
+    const found = await this.findRoutes(from, to, balance, toAddress)
+    const chain = (await this.chains()).find((c) => c.key === from.chainKey)!
+    if (!found.routes[0] || !isGasCoin(from, chain)) return { ...found, amount: balance }
+    const amount = await lessGas(found.routes[0].legs[0]!, this.adapterFor(chain), balance)
+    return { ...(await this.findRoutes(from, to, amount, toAddress)), amount }
+  }
+
   // ---- gas: for stop-over chains and for the recipient ----
+
+  /** The stop-over chains of a route that hold none of their own coin right now. */
+  private async stopsWithoutGas(route: Route): Promise<{ stop: StopOver; chain: Chain; native: Token }[]> {
+    const chains = await this.chains()
+    const found: { stop: StopOver; chain: Chain; native: Token }[] = []
+    for (const stop of stopOvers(route)) {
+      const chain = chains.find((c) => c.key === stop.chainKey)!
+      const native = await lifiToken(withTimeout, chain, chain.nativeSymbol)
+      const [have] = await this.adapterFor(chain).getBalances(stop.address, [native])
+      if (have === 0n) found.push({ stop, chain, native })
+    }
+    return found
+  }
 
   /**
    * Gas for the chains a route stops on. A stop-over holding a token other than the chain's coin
    * needs some of that coin to pay for the next leg, so a small transfer from the source wallet goes
    * there first, sized from the next leg's own quoted cost (times the multiplier, or the fixed value).
    */
-  private async stopOverTopUps(route: Route, sourceBalance: bigint, mainAmount: bigint): Promise<StopTopUp[]> {
+  private async stopOverTopUps(route: Route, sourceBalance: bigint, mainAmount: bigint, covered: StopOver[]): Promise<StopTopUp[]> {
     const setting = this.settings.gasTopUp
     if (setting.mode === 'off') return []
-    const chains = await this.chains()
     const first = route.legs[0]!.request
     const found: StopTopUp[] = []
     let spent = mainAmount
-    for (const stop of stopOvers(route)) {
-      const chain = chains.find((c) => c.key === stop.chainKey)!
-      const native = await lifiToken(withTimeout, chain, chain.nativeSymbol)
-      const [have] = await this.adapterFor(chain).getBalances(stop.address, [native])
-      if (have! > 0n) continue
+    for (const { stop, chain, native } of await this.stopsWithoutGas(route)) {
+      if (covered.some((c) => sameStop(c, stop))) continue
       const estimated = stop.nextCostUsd > 0 || setting.mode !== 'multiplier' ? undefined : await estimateGasUsd(chain, withTimeout)
       const { usd, why } = stopOverUsd(setting, stop, estimated)
       if (!usd) throw new Error(`Cannot send gas ahead to ${chain.name}: ${why ?? 'no amount'}`)
@@ -373,12 +401,14 @@ class Engine {
     }
   }
 
-  /** Everything extra that a route needs: gas for its stop-over chains, and optionally a top-up for the recipient. */
-  async planGas(route: Route, mainAmount: bigint, sourceBalance: bigint, options: { recipientTopUp?: boolean } = { recipientTopUp: true }): Promise<GasPlan> {
-    const stops = await this.stopOverTopUps(route, sourceBalance, mainAmount)
-    const spentOnStops = stops.reduce((sum, t) => sum + t.route.legs[0]!.request.amount, 0n)
+  /**
+   * Everything extra that a route needs: gas for its stop-over chains, less those in `covered`, and
+   * optionally a top-up for the recipient.
+   */
+  async planGas(route: Route, mainAmount: bigint, sourceBalance: bigint, options: { recipientTopUp?: boolean; covered?: StopOver[] } = { recipientTopUp: true }): Promise<GasPlan> {
+    const stops = await this.stopOverTopUps(route, sourceBalance, mainAmount, options.covered ?? [])
     if (!options.recipientTopUp) return { stops }
-    const top = await this.recipientTopUp(route, mainAmount, sourceBalance - spentOnStops)
+    const top = await this.recipientTopUp(route, mainAmount, sourceBalance - spentOnGas(stops))
     return { stops, topUp: top.route, topUpNote: top.note }
   }
 
@@ -470,18 +500,23 @@ class Engine {
     }
   }
 
-  /** The recipient's gas top-up runs after the main transfer and never undoes or hides it. */
-  private async runTopUp(plan: GasPlan, geo: string[], onEvent: RunEvent, main: PipelineRecord): Promise<void> {
+  /**
+   * The recipient's gas top-up runs after the main transfer and never undoes or hides it.
+   * Returns why it stopped, or undefined when it arrived or none was planned.
+   */
+  private async runTopUp(plan: GasPlan, geo: string[], onEvent: RunEvent, main: PipelineRecord): Promise<string | undefined> {
     if (!plan.topUp || main.state !== 'done') return
     try {
-      await this.run(plan.topUp, geo, (r, i, m) => onEvent(r, i, `Gas top-up: ${m}`))
+      const done = await this.run(plan.topUp, geo, (r, i, m) => onEvent(r, i, `Gas top-up: ${m}`))
+      return done.legs.find((l) => l.state === 'failed')?.error
     } catch (err) {
       onEvent(main, main.legs.length - 1, `The gas top-up stopped: ${(err as Error).message}`)
+      return (err as Error).message
     }
   }
 
   /** Runs a route together with the gas transfers planned for it (see planGas). */
-  async runWithGas(route: Route, geoAccepted: string[], onEvent: RunEvent, plan: GasPlan, options: { wholeBalance?: boolean } = {}): Promise<PipelineRecord> {
+  async runWithGas(route: Route, geoAccepted: string[], onEvent: RunEvent, plan: GasPlan, options: { wholeBalance?: boolean } = {}): Promise<FinishedRun> {
     await this.load()
     // Checked again right before signing; here so that no gas is sent ahead for a transfer that is refused then.
     const first = route.legs[0]!
@@ -490,24 +525,47 @@ class Engine {
     await this.saveTransit(route)
     await this.runStops(plan, geoAccepted, onEvent)
     const main = await this.run(route, geoAccepted, onEvent, options)
-    await this.runTopUp(plan, geoAccepted, onEvent, main)
-    return main
+    return { ...main, topUpStopped: await this.runTopUp(plan, geoAccepted, onEvent, main) }
   }
 
   /**
-   * Like runWithGas, but the stop-over gas is worked out now, at run time (sweeps, schedules): the wallet
-   * balance is read here, and the recipient top-up is left out. Never starts when the gas cannot be arranged.
+   * Like runWithGas, but the stop-over gas is worked out now, at run time (schedules): the wallet balance is read here, and the recipient top-up is left out. Never starts when the gas cannot be arranged.
    */
   async runAuto(route: Route, geoAccepted: string[], onEvent: RunEvent, options: { wholeBalance?: boolean } = {}): Promise<PipelineRecord> {
-    const first = route.legs[0]!.request
-    const chain = (await this.chains()).find((c) => c.key === first.from.chainKey)!
-    const [balance] = await this.adapterFor(chain).getBalances(first.fromAddress, [first.from])
-    const plan = await this.planGas(route, first.amount, balance!, { recipientTopUp: false })
+    const { amount } = route.legs[0]!.request
+    // When everything goes, nothing is left for an extra transfer.
+    const plan = await this.planGas(route, amount, options.wholeBalance ? amount : await this.sourceBalance(route), { recipientTopUp: false })
     return this.runWithGas(route, geoAccepted, onEvent, plan, options)
   }
 
+  /** What the sending address holds of the token a route sends. */
+  private async sourceBalance(route: Route): Promise<bigint> {
+    const first = route.legs[0]!.request
+    const chain = (await this.chains()).find((c) => c.key === first.from.chainKey)!
+    return (await this.adapterFor(chain).getBalances(first.fromAddress, [first.from]))[0]!
+  }
+
+  /** Plans the gas every transfer of a sweep sends ahead, for the confirmation (see planSweepGas in the core). */
+  async planSweepGas(plan: SweepPlan): Promise<SweepPlan> {
+    return planSweepGas(plan, async ({ route }, covered) => {
+      if (stopOvers(route).length === 0) return []
+      return (await this.planGas(route, route.legs[0]!.request.amount, await this.sourceBalance(route), { covered })).stops
+    })
+  }
+
+  /** Runs one transfer of a confirmed sweep with the gas transfers that were confirmed for it, and no others. */
+  async runSweepItem(item: SweepItem, geoAccepted: string[], onEvent: RunEvent): Promise<PipelineRecord> {
+    const { route, gas = [] } = item
+    const { from, amount } = route.legs[0]!.request
+    const off = this.settings.gasTopUp.mode === 'off' && gas.length === 0
+    const stops = off ? [] : confirmedStops(gas, (await this.stopsWithoutGas(route)).map((x) => x.stop))
+    // Transfers before this one may have used some of the same coin; no gas is sent ahead for one that cannot follow.
+    if (stops.length > 0 && amount + spentOnGas(stops) > (await this.sourceBalance(route))) throw new Error(`The wallet no longer holds enough ${from.symbol} for this transfer and the gas it sends ahead; nothing was sent`)
+    return this.runWithGas(route, geoAccepted, onEvent, { stops })
+  }
+
   /** Runs a hand-written list of legs; each leg takes the best route when it starts. */
-  async runPlan(legs: Omit<PipelineLeg, 'state'>[], geoAccepted: string[], onEvent: RunEvent, plan?: GasPlan): Promise<PipelineRecord> {
+  async runPlan(legs: Omit<PipelineLeg, 'state'>[], geoAccepted: string[], onEvent: RunEvent, plan?: GasPlan): Promise<FinishedRun> {
     const session = this.requireSession()
     checkLegsConnect(legs)
     const { from, amount } = legs[0]!
@@ -516,8 +574,7 @@ class Engine {
     if (plan) await this.runStops(plan, geoAccepted, onEvent)
     const record = newPipeline(session.walletName, legs[0]!.fromAddress!, legs, geoAccepted)
     const main = await this.execute(record, onEvent)
-    if (plan) await this.runTopUp(plan, geoAccepted, onEvent, main)
-    return main
+    return plan ? { ...main, topUpStopped: await this.runTopUp(plan, geoAccepted, onEvent, main) } : main
   }
 
   /** Gas for a hand-written plan: stop-overs and the last chain, sized from the node's estimate because the legs are not quoted yet. Needs a fixed first amount. */
@@ -644,19 +701,23 @@ class Engine {
     return { chain, token: await savedToken(symbol, chain.key === chainKey ? address : undefined, this.lookupOn(chain)) }
   }
 
-  /** Quotes a saved transfer again along its saved path (or the best route if it allows that) and checks its minimum. */
+  /**
+   * Quotes a saved transfer again along its saved path (or the best route if it allows that) and checks its
+   * minimum. `spendable` is what the transfer and the gas sent with it can be paid from.
+   */
   async prepareSaved(saved: SavedTransfer) {
     await this.load()
     await this.requireWalletOf(saved)
     const [a, b] = await Promise.all([this.resolveSaved(saved.from, saved.fromAddress), this.resolveSaved(saved.to, saved.toAddress)])
     const toAddress = await this.recipientOn(b.chain, saved.recipient)
     const [balance] = await this.adapterFor(a.chain).getBalances(this.ownAddress(a.chain), [a.token])
-    const amount = saved.amount === 'all' ? balance! : BigInt(saved.amount)
-    if (amount <= 0n || amount > balance!) throw new Error(`The wallet holds ${balance} (smallest units) of ${a.token.symbol} on ${a.chain.name}, not enough for this saved route`)
-    const { routes, errors } = await this.findRoutes(a.token, b.token, amount, toAddress)
+    const wholeBalance = saved.amount === 'all'
+    const wanted = wholeBalance ? balance! : BigInt(saved.amount)
+    if (wanted <= 0n || wanted > balance!) throw new Error(`The wallet holds ${balance} (smallest units) of ${a.token.symbol} on ${a.chain.name}, not enough for this saved route`)
+    const { routes, errors, amount } = wholeBalance ? await this.findRoutesForAll(a.token, b.token, wanted, toAddress) : { ...(await this.findRoutes(a.token, b.token, wanted, toAddress)), amount: wanted }
     if (routes.length === 0) throw new Error(`No route found${errors.length ? `: ${errors.join('; ')}` : ''}`)
     const choice = chooseSaved(saved, routes)
-    return { ...choice, from: a.token, to: b.token, fromChain: a.chain, toChain: b.chain, amount, balance: balance!, toAddress, wholeBalance: saved.amount === 'all' }
+    return { ...choice, from: a.token, to: b.token, fromChain: a.chain, toChain: b.chain, amount, spendable: wholeBalance ? amount : balance!, toAddress, wholeBalance }
   }
 
   async schedules(): Promise<Schedule[]> {
