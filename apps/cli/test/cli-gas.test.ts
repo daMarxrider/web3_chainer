@@ -8,14 +8,14 @@ import { decodeFunctionData, erc20Abi } from 'viem'
 import { must } from '../../../testing/kit.ts'
 import { coinOverEthereum } from '../../../testing/fakenet/worlds.ts'
 import type { World, WorldRoute } from '../../../testing/fakenet/world.ts'
-import { chainer, home, lastError, ME, noTerminal, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
+import { chainer, DIAMOND, home, lastError, ME, noTerminal, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
 
 const ETHER = 1_000_000_000_000_000_000n
 /** What each transaction to the bridge moves: the coin it carries, or the token approved for it right before. */
 function sent(r: Run): [chain: string, amount: bigint][] {
   let approved = 0n
   return r.broadcasts.flatMap((b): [string, bigint][] => {
-    if (b.data?.startsWith('0xdeadbeef')) return [[b.chain, b.value || approved]]
+    if (b.to === DIAMOND.toLowerCase()) return [[b.chain, b.value || approved]]
     approved = (decodeFunctionData({ abi: erc20Abi, data: must(b.data, 'an approval') }).args as readonly [string, bigint])[1]
     return []
   })

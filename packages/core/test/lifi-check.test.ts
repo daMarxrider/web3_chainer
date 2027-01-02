@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { address, appendTransactionMessageInstructions, blockhash, compileTransaction, createTransactionMessage, getBase64EncodedWireTransaction, pipe, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash } from '@solana/kit'
+import { address, appendTransactionMessageInstructions, getAddressEncoder, blockhash, compileTransaction, createTransactionMessage, getBase64EncodedWireTransaction, pipe, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash } from '@solana/kit'
+import { lifiData, type Changes } from '../../../testing/lifidata.ts'
 import { bodyText, jsonResponse, must, requestOf, urlOf } from '../../../testing/kit.ts'
 import { MY_USDC, MY_USDT, MY_WSOL, ownAccount, SOL_COIN, SOLANA, STRANGER, USDC, USDC_TOKEN, USDT, WALLET } from '../../../testing/raydium.ts'
 import { DEPOSIT, solanaAddress, solanaAnswer, tokenAccountOf, unsignedTransaction, walletAccount, type Accounts, type FakeSolana } from '../../../testing/solananode.ts'
@@ -44,6 +45,11 @@ const buildEvm = (change: (step: LifiStep) => void, request = confirmed(), chain
   return build(step, request, chains)
 }
 const txOf = (step: LifiStep) => must(step.transactionRequest, 'a transaction')
+/** Replaces one 32-byte word of the recorded data: 8 is BridgeData.receiver, 9 minAmount, 10 destinationChainId, 38 Polymer's refundRecipient. */
+const setWord = (step: LifiStep, n: number, hex: string) => {
+  const at = 10 + n * 64
+  txOf(step).data = txOf(step).data.slice(0, at) + hex.slice(2).padStart(64, '0') + txOf(step).data.slice(at + 64)
+}
 
 await test('the transaction LI.FI really built for a transfer passes', async () => {
   const action = await buildEvm(() => undefined)
@@ -70,7 +76,15 @@ for (const [what, change] of OTHER_TRANSFER) {
 const WRONG_TRANSACTION: [string, (s: LifiStep) => void, RegExp][] = [
   ['to another contract', (s) => (txOf(s).to = ELSEWHERE), /goes to 0x9{40}, not to LI\.FI's contract on Base/],
   ['that approves another contract', (s) => (s.estimate.approvalAddress = ELSEWHERE), /asks to let 0x9{40} spend the token/],
-  ['without the recipient in it', (s) => (txOf(s).data = txOf(s).data.replaceAll(SENDER.slice(2).toLowerCase(), '99'.repeat(20))), /recipient does not appear/],
+  ['that pays somebody else', (s) => setWord(s, 8, ELSEWHERE), /it pays 0x9{40}, not the recipient/],
+  ['that pays somebody else and names the recipient behind it', (s) => {
+    setWord(s, 8, ELSEWHERE)
+    txOf(s).data += SENDER.slice(2).padStart(64, '0')
+  }, /it pays 0x9{40}, not the recipient/],
+  ['that gives what the swap leaves over to somebody else', (s) => setWord(s, 38, ELSEWHERE), /left over goes to 0x9{40}/],
+  ['that bridges more than the amount', (s) => setWord(s, 9, '0x5d21dba00'), /it bridges 25000000000 units of the token; 25000000 were agreed/],
+  ['that goes to another chain', (s) => setWord(s, 10, '0x1'), /goes to the chain 1, not to Arbitrum/],
+  ['whose data has no known form', (s) => (txOf(s).data = `0xdeadbeef${SENDER.slice(2).padStart(64, '0')}`), /data cannot be read/],
   ['for another chain', (s) => (txOf(s).chainId = 1), /for the chain 1, not for Base/],
   ['from another wallet', (s) => (txOf(s).from = ELSEWHERE), /for another wallet/],
   ['that takes much more coin than any fee', (s) => (txOf(s).value = `0x${(10n ** 17n).toString(16)}`), /takes 100000000000000000 wei of ETH on top/],
@@ -107,14 +121,88 @@ await test('on a chain whose coin has no price nothing may be taken on top, exce
 
 await test('sending the chain’s coin takes the amount and little more, never less', async () => {
   const amount = 10n ** 18n
-  const sendEth = (value: bigint) => buildEvm((s) => {
+  const unlisted = CHAINS.map((c) => ({ ...c, lifiContract: undefined }))
+  const sendEth = (value: bigint, chains = CHAINS) => buildEvm((s) => {
     s.action.fromToken.address = ETH_BASE.address
     s.action.fromAmount = amount.toString()
     txOf(s).value = `0x${value.toString(16)}`
-  }, { ...confirmed(), from: ETH_BASE, amount })
+    txOf(s).data = lifiData(s)
+  }, { ...confirmed(), from: ETH_BASE, amount }, chains)
   assert.equal((await sendEth(amount)).kind, 'evm-tx')
   await assert.rejects(sendEth(2n * amount), /on top of the amount/)
   await assert.rejects(sendEth(amount - 1n), /sends less than the amount/)
+  await assert.rejects(sendEth(amount, unlisted), /lists no contract on Base/)
+})
+
+await test('the costs shown may double, and 2 USD more may be taken, but not more', async () => {
+  const price = 2000
+  const priced = CHAINS.map((c) => ({ ...c, nativePriceUsd: price }))
+  const taking = (usd: number) => buildEvm((s) => {
+    txOf(s).value = `0x${(BigInt(Math.round((usd / price) * 1e9)) * 10n ** 9n).toString(16)}`
+    s.estimate.feeCosts = [{ amountUSD: '10', included: false }]
+  }, confirmed(), priced)
+  assert.equal((await taking(22)).kind, 'evm-tx')
+  await assert.rejects(taking(22.01), /on top of the amount/)
+})
+
+// ---- what the contract is told to do ----
+
+/** The recorded step with data made up for it. */
+const madeUp = (changes: Changes, { request = confirmed(), edit = () => undefined }: { request?: QuoteRequest; edit?: (s: LifiStep) => void } = {}) => buildEvm((s) => {
+  edit(s)
+  txOf(s).data = lifiData(s, changes)
+}, request)
+const other = (fromAmount: bigint) => ({ sendingAssetId: ELSEWHERE, fromAmount } as const)
+
+await test('swaps before a bridge may take the token sent, up to the amount, and nothing else', async () => {
+  assert.equal((await madeUp({ swaps: [{ fromAmount: 62_500n }, { fromAmount: 24_937_500n }] })).kind, 'evm-tx')
+  // The second swap uses what the first one gave; that is not taken from the wallet.
+  assert.equal((await madeUp({ swaps: [{}, { ...other(99n), requiresDeposit: false }] })).kind, 'evm-tx')
+  await assert.rejects(madeUp({ swaps: [{ fromAmount: 62_501n }, { fromAmount: 24_937_500n }] }), /takes 25000001 units of the token; 25000000 were agreed/)
+  await assert.rejects(madeUp({ swaps: [{}, other(1n)] }), /takes another token from the wallet/)
+  await assert.rejects(madeUp({ bridge: { sendingAssetId: ELSEWHERE } }), /takes another token from the wallet/)
+})
+
+await test('with a swap on arrival another contract may be named, if the recipient is in the data', async () => {
+  const viaContract = { receiver: ELSEWHERE, bridge: { hasDestinationCall: true } } as const
+  await assert.rejects(madeUp(viaContract), /it pays 0x9{40}/)
+  const named = buildEvm((s) => (txOf(s).data = lifiData(s, viaContract) + SENDER.slice(2).padStart(64, '0')))
+  assert.equal((await named).kind, 'evm-tx')
+})
+
+await test('a swap on one chain pays the recipient, takes the amount and holds the worst case', async () => {
+  const request = { ...confirmed(), to: tokenOf({ ...real().action.toToken, address: `0x${'77'.repeat(20)}` }, 'bas') }
+  const edit = (s: LifiStep) => {
+    s.action.toChainId = 8453
+    s.action.toToken.address = request.to.address
+  }
+  const swap = (changes: Changes) => madeUp(changes, { request, edit })
+  assert.equal((await swap({})).kind, 'evm-tx')
+  await assert.rejects(swap({ receiver: ELSEWHERE }), /it pays 0x9{40}/)
+  await assert.rejects(swap({ minAmountOut: 1n }), /lets 1 units arrive/)
+  // These functions take the token whether or not the data says so.
+  await assert.rejects(swap({ swaps: [{ fromAmount: 25_000_001n, requiresDeposit: false }] }), /takes 25000001 units/)
+  await assert.rejects(buildEvm((s) => {
+    edit(s)
+    txOf(s).data = `0xdeadbeef${SENDER.slice(2).padStart(64, '0')}`
+  }, request), /data cannot be read.*unknown function 0xdeadbeef/)
+})
+
+await test('USDC to Solana over Polymer is minted into the recipient’s own account', async () => {
+  const solana = must(CHAINS.find((c) => c.family === 'solana'), 'Solana')
+  const request = { ...confirmed(), to: { ...USDC_TOKEN, chainKey: solana.key }, toAddress: WALLET }
+  const key = (a: string) => `0x${Buffer.from(getAddressEncoder().encode(address(a))).toString('hex')}`
+  const send = (owner: string, account: string) => buildEvm((s) => {
+    Object.assign(s.action, { toChainId: solana.id, toAddress: WALLET })
+    s.action.toToken.address = USDC
+    setWord(s, 8, '0x11f111f111f111F111f111f111F111f111f111F1')
+    setWord(s, 10, `0x${solana.id.toString(16)}`)
+    setWord(s, 35, key(owner))
+    setWord(s, 36, key(account))
+  }, request)
+  assert.equal((await send(WALLET, MY_USDC)).kind, 'evm-tx')
+  await assert.rejects(send(WALLET, MY_USDT), /pays another recipient/)
+  await assert.rejects(send(STRANGER, MY_USDC), /pays another recipient/)
 })
 
 await test('a Bitcoin transaction may not send more than the amount', async () => {
@@ -196,6 +284,7 @@ const BAD_RUNS: [string, Case, RegExp][] = [
   ['takes SOL on top of a token', { after: { ...PAID, [WALLET]: walletAccount(START - 1_000_000_000) } }, /loses 1000000000 lamports/],
   ['takes much more SOL than the amount', { from: SOL_COIN, after: { [WALLET]: walletAccount(START - 2_000_000_000) } }, /loses 2000000000 lamports/],
   ['lets somebody else spend a token later', { after: { ...PAID, [MY_USDT]: usdt(70_000_000n, { delegate: STRANGER }) } }, /changes who controls/],
+  ['raises what somebody else may spend', { before: { [MY_USDT]: usdt(70_000_000n, { delegate: STRANGER, delegatedAmount: 1n }) }, after: { ...PAID, [MY_USDT]: usdt(70_000_000n, { delegate: STRANGER, delegatedAmount: 2n }) } }, /changes who controls/],
   ['gives a token account away', { after: { ...PAID, [MY_USDT]: usdt(70_000_000n, { owner: STRANGER }) } }, /changes who controls/],
   ['hands the wallet to a program', { after: { ...PAID, [WALLET]: walletAccount(START, BRIDGE) } }, /hands it to a program/],
   ['empties the wallet', { after: { ...PAID, [WALLET]: null } }, /empties the wallet/],

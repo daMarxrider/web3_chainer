@@ -550,7 +550,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     assert.match(list.out, /tidy\s+done\s.*nothing to send/)
   })
 
-  const deposits = (r: Run) => r.broadcasts.filter((b) => b.data?.startsWith('0xdeadbeef')).length
+  const deposits = (r: Run) => r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).length
   const once = ['daemon', '--once', '--gas-topup', 'off']
   const inFlight = ({ stdout }: { stdout: string }) => stdout.includes('waiting for the funds to arrive')
 

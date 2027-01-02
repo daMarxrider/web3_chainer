@@ -5,7 +5,7 @@
 import { parseTransaction, type Hex } from 'viem'
 import { addAccount, newSchedule, type SavedTransfer, type Trigger } from '@chainer/core'
 import { fakeNetwork } from '../../../testing/fakenet/answer.ts'
-import type { LogLine, World } from '../../../testing/fakenet/world.ts'
+import { DIAMOND, type LogLine, type World } from '../../../testing/fakenet/world.ts'
 import { standardWorld } from '../../../testing/fakenet/worlds.ts'
 
 export const SEED = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
@@ -54,7 +54,7 @@ export const scheduler = await import('../src/scheduler.ts')
 
 /** Transactions to the bridge itself, without the token approvals. */
 export const deposits = () =>
-  net.log.flatMap((l) => (l.kind === 'broadcast' ? [{ chain: l.chain, ...parseTransaction(l.raw as Hex) }] : [])).filter((x) => x.data?.startsWith('0xdeadbeef'))
+  net.log.flatMap((l) => (l.kind === 'broadcast' ? [{ chain: l.chain, ...parseTransaction(l.raw as Hex) }] : [])).filter((x) => x.to?.toLowerCase() === DIAMOND.toLowerCase())
 
 export async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
   for (let i = 0; i < 400; i++) {
