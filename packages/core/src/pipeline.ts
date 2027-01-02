@@ -141,6 +141,8 @@ export interface PipelineLeg {
   received?: string
   /** `received` is what the leg was expected to deliver, as the bridge did not report the amount. */
   receivedIsEstimate?: boolean
+  /** Why the transfer's journal entry could not be read, for a finished leg that needed it. */
+  unreadable?: string
   error?: string
   /** A failed leg only: its money left the wallet, or may have, and is not known to be back. */
   mayHaveLeft?: boolean
@@ -173,9 +175,16 @@ export async function listPipelines(store: Store): Promise<PipelineRecord[]> {
 
 /** Runs of earlier versions do not say whether `received` is only what was expected; the leg's transfer does. */
 async function markEstimate(leg: PipelineLeg, store: Store): Promise<void> {
-  if (leg.state !== 'done' || leg.receivedIsEstimate !== undefined || !leg.transferId) return
-  const transfer = await getTransfer(store, leg.transferId)
-  if (transfer) leg.receivedIsEstimate = transfer.receivedAmount === undefined
+  if (leg.state !== 'done' || !leg.transferId || (leg.receivedIsEstimate !== undefined && !leg.unreadable)) return
+  try {
+    const transfer = await getTransfer(store, leg.transferId)
+    if (transfer) leg.receivedIsEstimate = transfer.receivedAmount === undefined
+    leg.unreadable = undefined
+  } catch (err) {
+    // One bad entry must not hide the other runs. Nothing shows that the bridge reported the amount.
+    leg.receivedIsEstimate = true
+    leg.unreadable = (err as Error).message
+  }
 }
 
 const claimName = (record: PipelineRecord) => `run-${record.id}`
@@ -401,6 +410,7 @@ export async function runPipeline(record: PipelineRecord, deps: PipelineDeps): P
     // The caller's copy may be older than what another runner has done since: the journal decides.
     const saved = await deps.store.get(`${PREFIX}${record.id}.json`)
     if (saved) record.legs = (JSON.parse(saved) as PipelineRecord).legs
+    await Promise.all(record.legs.map((leg) => markEstimate(leg, deps.store)))
     return await runLegs(record, guarded(deps, mine))
   } finally {
     await mine.release()

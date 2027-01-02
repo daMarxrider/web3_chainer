@@ -565,7 +565,7 @@ class Engine {
   }
 
   /** Runs a hand-written list of legs; each leg takes the best route when it starts. */
-  async runPlan(legs: Omit<PipelineLeg, 'state'>[], geoAccepted: string[], onEvent: RunEvent, plan?: GasPlan): Promise<PipelineRecord> {
+  async runPlan(legs: Omit<PipelineLeg, 'state'>[], geoAccepted: string[], onEvent: RunEvent, plan?: GasPlan): Promise<FinishedRun> {
     const session = this.requireSession()
     checkLegsConnect(legs)
     const { from, amount } = legs[0]!
@@ -574,8 +574,7 @@ class Engine {
     if (plan) await this.runStops(plan, geoAccepted, onEvent)
     const record = newPipeline(session.walletName, legs[0]!.fromAddress!, legs, geoAccepted)
     const main = await this.execute(record, onEvent)
-    if (plan) await this.runTopUp(plan, geoAccepted, onEvent, main)
-    return main
+    return plan ? { ...main, topUpStopped: await this.runTopUp(plan, geoAccepted, onEvent, main) } : main
   }
 
   /** Gas for a hand-written plan: stop-overs and the last chain, sized from the node's estimate because the legs are not quoted yet. Needs a fixed first amount. */

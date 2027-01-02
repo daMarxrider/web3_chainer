@@ -165,6 +165,20 @@ test('a cost without a USD amount is refused, as it would count as free', () => 
   assert.throws(() => normalizeLifiStep(step({ estimate: { gasCosts: [{}, { amountUSD: '0.02' }] } }), request()), /gives no USD value for a cost of the route over/)
 })
 
+test('a cost that LI.FI rounds to 0 is worked out from the price of its coin', () => {
+  const q = normalizeLifiStep(step({ estimate: { gasCosts: [{ amount: '10000000000', amountUSD: '0.0000', token: { priceUSD: '2000', decimals: 18 } }] } }), request())
+  assert.equal(q.costUsd, 0.00002)
+})
+
+test('a cost of something that is listed as 0 without a price is unknown, so the route is refused', () => {
+  for (const token of [undefined, { priceUSD: '0', decimals: 18 }]) {
+    const unpriced = step({ estimate: { gasCosts: [{ amount: '5000000000000000', amountUSD: '0', token }] } })
+    assert.throws(() => normalizeLifiStep(unpriced, request()), /gives no USD value for a cost/)
+    // Coins of test networks are worth nothing.
+    assert.equal(normalizeLifiStep(unpriced, request(), true).costUsd, 0)
+  }
+})
+
 test('a cost of nothing needs no USD amount', () => {
   const q = normalizeLifiStep(step({ estimate: { gasCosts: [{ amount: '0' }, { amountUSD: '0.02' }] } }), request())
   assert.equal(q.costUsd, 0.02)

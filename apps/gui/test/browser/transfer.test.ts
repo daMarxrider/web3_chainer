@@ -248,6 +248,25 @@ describe('the Transfer screen', { concurrency: 6, skip: browserMissing }, () => 
     assert.deepEqual([await page.text('.job-result'), await page.text('.statusbar .job-text')], ['Stopped at leg 1. Resume it from Activity once the cause is fixed.', '1 of 1 stopped'])
   })
 
+  test('a top-up that stops is named next to what arrived', async (t) => {
+    const main = { from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999 }
+    const world = standardWorld({ balances: { [ME]: { [`arb:${TOKENS.usdcArb.address}`]: '1000000000', 'arb:0x0000000000000000000000000000000000000000': '10000000000000000' } }, routes: [main, { from: 'USDC@arb', to: 'ETH@bas', tool: 'stargate', rate: 0.000333 }] })
+    const page = await transferScreen(t, world)
+    await toReview(page)
+    page.setWorld({ ...world, routes: [main] })
+    await page.click('dialog[open] button', 'Send now')
+    await page.waitFor('document.querySelector(".job-result .banner")', 30_000)
+    assert.match((await page.text('.job-result .banner.ok')) ?? '', /^Done\. Received 99\.9 USDC at .*\. The gas top-up for the recipient stopped: .+/)
+  })
+
+  test('a transfer whose bridge failed does not say that the money is in the wallet', async (t) => {
+    const page = await transferScreen(t, standardWorld({ status: 'FAILED' }))
+    await toReview(page)
+    await page.click('dialog[open] button', 'Send now')
+    await page.waitFor('document.querySelector(".job-result .banner.err")', 30_000)
+    assert.equal(await page.text('.job-result'), 'Stopped at leg 1. What this leg sent has left the wallet, or may have, and is not known to be back. Resume it from Activity once the cause is fixed.')
+  })
+
   test('a restricted route needs the location confirmation before Send now works', async (t) => {
     const page = await transferScreen(t, standardWorld({ routes: [{ from: 'USDC@arb', to: 'USDC@bas', tool: 'across', rate: 0.999 }] }))
     await toReview(page)

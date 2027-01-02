@@ -350,6 +350,22 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await errorIs(page, 'Leg 1 has no route')
   })
 
+  test('a top-up that stops after a pipeline is named in its result', async (t) => {
+    const main = { from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999 }
+    const world = standardWorld({ balances: { [ME]: { [`arb:${TOKENS.usdcArb.address}`]: '1000000000', 'arb:0x0000000000000000000000000000000000000000': '10000000000000000' } }, routes: [main, { from: 'USDC@arb', to: 'ETH@bas', tool: 'stargate', rate: 0.000333 }] })
+    const page = await screen(t, 'Pipelines', world)
+    await page.fill(legField(1, 'amount'), '100')
+    await page.click('#sheet button', 'Review and run')
+    await page.waitFor('document.querySelector("dialog[open]")?.textContent.includes("Gas top-up")', 30_000)
+    page.setWorld({ ...world, routes: [main] })
+    await page.click('dialog[open] button', 'Continue')
+    await page.waitFor('document.querySelector("dialog[open] #loc-ok")')
+    await page.click('#loc-ok')
+    await page.click('dialog[open] button', 'Confirm')
+    await page.waitFor('document.querySelector(".job-result .banner")', 30_000)
+    assert.match((await page.text('.job-result .banner.ok')) ?? '', /^Done\. Received .* The gas top-up for the recipient stopped: .+/)
+  })
+
   test('a pipeline runs after the confirmation and the location question', async (t) => {
     const page = await screen(t, 'Pipelines')
     await page.fill(legField(1, 'amount'), '100')
