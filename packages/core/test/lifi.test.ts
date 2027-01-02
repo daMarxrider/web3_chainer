@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { appChains, BUILTIN_CHAINS, lifiAction, lifiChains, lifiProvider, lifiToken, lifiTokens, normalizeLifiStep, type Chain, type LifiStep, type Quote, type QuoteRequest, type Token } from '../src/index.ts'
+import { lifiData } from '../../../testing/lifidata.ts'
 
 // Each test file runs in its own process, so lifi.ts's memory of which Bitcoin-family chains
 // LI.FI lists starts empty here. Dogecoin is never listed in this file.
@@ -313,7 +314,8 @@ test('a chain LI.FI was not told about is refused before any request', async () 
 
 test('building the transaction sends the chosen step back to LI.FI unchanged', async () => {
   const contract = '0x3333333333333333333333333333333333333333'
-  const chosen = step({ tool: 'stargate', transactionRequest: { to: contract, data: `0xdead${'22'.repeat(20)}`, value: '0x0' } })
+  const bare = step({ tool: 'stargate' })
+  const chosen = { ...bare, transactionRequest: { to: contract, data: lifiData(bare), value: '0x0' } }
   const { fetchFn, calls } = lifiApi({ '/v1/advanced/stepTransaction': chosen })
   await lifiProvider(fetchFn, [arbitrum, base], noBridgeSettings).buildActions!(normalizeLifiStep(chosen, request()))
   assert.deepEqual(calls[0]!.body, JSON.parse(JSON.stringify(chosen)))

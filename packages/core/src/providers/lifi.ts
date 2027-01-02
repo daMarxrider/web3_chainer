@@ -323,7 +323,7 @@ export function lifiProvider(fetchFn: FetchFn, chains: Chain[], settings: Pick<S
       const from = chainOf(quote.request.from.chainKey)
       const action = lifiAction(step, quote.request, from.family)
       const terms = { quote, least: leastOf(quote), from, to: chainOf(quote.request.to.chainKey) }
-      checkLifiStep(step, terms)
+      await checkLifiStep(step, terms)
       if (action.kind === 'solana-tx') await checkLifiSolana(solanaRpc(from.rpcUrls, fetchFn), action.transaction, terms)
       return [action]
     },

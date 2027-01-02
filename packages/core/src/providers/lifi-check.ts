@@ -1,8 +1,10 @@
 import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token'
-import { address } from '@solana/kit'
+import { address, getAddressEncoder } from '@solana/kit'
+import { toHex, zeroAddress, type Hex } from 'viem'
 import { readAccounts, readSolanaTx, simulateSolanaTx, type AccountState, type SolanaRpc } from '../chains/solana-tx.ts'
 import { isNative } from '../tokens.ts'
 import type { Chain, Quote } from '../types.ts'
+import { readBridgeCall, readSwapCall, type LifiBridgeCall, type Taken } from './lifi-data.ts'
 import type { LifiStep } from './lifi.ts'
 import { isTokenAccount, SYSTEM_PROGRAM, TOKEN_2022, tokenAccount, tokenControl, WSOL } from './raydium-check.ts'
 
@@ -51,12 +53,67 @@ function checkAction({ action }: LifiStep, { quote: { request }, from, to }: Lif
   if (wrong.length > 0) refuse(`it is for another transfer than the one confirmed (different: ${wrong.join(', ')})`)
 }
 
-function checkEvm({ estimate, transactionRequest: tx }: LifiStep, { quote, from, to }: LifiTerms): void {
+/** The data as `read` understands it. A form that is not known says nothing about where the money goes. */
+function readable<T>(read: (data: Hex) => T, data: string): T {
+  try {
+    return read(data as Hex)
+  } catch (err) {
+    return refuse(`its data cannot be read, so it is not known where the money goes (${((err as Error).message.split('\n')[0] ?? '').trim()})`)
+  }
+}
+
+/** Only the token sent may be taken from the wallet, and no more of it than the amount. Coins are in `value`, which is checked. */
+function checkTaken(taken: Taken[], { quote: { request }, from }: LifiTerms): void {
+  let sum = 0n
+  for (const { token, amount } of taken) {
+    if (token === zeroAddress) continue
+    if (!sameOn(from, token, request.from.address)) refuse(`it takes another token from the wallet (${token})`)
+    sum += amount
+  }
+  if (sum > request.amount) refuse(`it takes ${String(sum)} units of the token; ${String(request.amount)} were agreed`)
+}
+
+/** Polymer mints USDC on Solana into a token account that its contract cannot check. */
+async function checkPolymer(own: NonNullable<LifiBridgeCall['polymer']>, { quote: { request }, from, to }: LifiTerms): Promise<void> {
+  if (own.refundTo && !sameOn(from, own.refundTo, request.fromAddress)) refuse(`what is left over goes to ${own.refundTo}`)
+  if (to.family !== 'solana') return
+  const owner = address(request.toAddress)
+  const [account] = await findAssociatedTokenPda({ owner, mint: address(request.to.address), tokenProgram: TOKEN_PROGRAM_ADDRESS })
+  const inHex = (a: typeof owner) => toHex(new Uint8Array(getAddressEncoder().encode(a)))
+  if (own.solanaReceiver !== inHex(owner) || own.solanaAccount !== inHex(account)) refuse('it pays another recipient')
+}
+
+/** What LI.FI's contract is told to do: for whom, where, and how much it takes. */
+async function checkData(data: string, terms: LifiTerms): Promise<void> {
+  const { quote: { request }, least, from, to } = terms
+  if (from.id === to.id) {
+    const swap = readable(readSwapCall, data)
+    if (!sameOn(to, swap.receiver, request.toAddress)) refuse(`it pays ${swap.receiver}, not the recipient`)
+    if (swap.minAmountOut < least) refuse(`it lets ${String(swap.minAmountOut)} units arrive; at least ${String(least)} were agreed`)
+    checkTaken(swap.taken, terms)
+    return
+  }
+  const bridge = readable(readBridgeCall, data)
+  if (bridge.destinationChainId !== BigInt(to.id)) refuse(`it goes to the chain ${String(bridge.destinationChainId)}, not to ${to.name}`)
+  checkTaken(bridge.taken, terms)
+  if (sameOn(from, bridge.sendingAssetId, request.from.address) && bridge.minAmount > request.amount) refuse(`it bridges ${String(bridge.minAmount)} units of the token; ${String(request.amount)} were agreed`)
+  if (bridge.polymer) await checkPolymer(bridge.polymer, terms)
+  // For other chains the field holds a placeholder, and the recipient is in the bridge's own data.
+  if (to.family !== 'evm' || sameOn(to, bridge.receiver, request.toAddress)) return
+  // With a swap on arrival it may name LI.FI's contract there, which passes the money on.
+  const named = bridge.hasDestinationCall && data.toLowerCase().includes(request.toAddress.slice(2).toLowerCase())
+  if (!named) refuse(`it pays ${bridge.receiver}, not the recipient`)
+}
+
+async function checkEvm({ estimate, transactionRequest: tx }: LifiStep, terms: LifiTerms): Promise<void> {
+  const { quote, from } = terms
   const { request } = quote
   if (!tx) return
   if (tx.chainId !== undefined && tx.chainId !== from.id) refuse(`it is for the chain ${String(tx.chainId)}, not for ${from.name}`)
   if (tx.from !== undefined && !sameOn(from, tx.from, request.fromAddress)) refuse('it is for another wallet')
   if (from.lifiContract && !sameOn(from, tx.to, from.lifiContract)) refuse(`it goes to ${String(tx.to)}, not to LI.FI's contract on ${from.name} (${from.lifiContract})`)
+  // A coin needs no approval that the address could be held against.
+  if (!from.lifiContract && isNative(request.from)) refuse(`LI.FI lists no contract on ${from.name}, so it cannot be told whether ${String(tx.to)} is LI.FI's`)
   // Without an address in the chain list, the two must at least agree.
   if (!isNative(request.from) && !sameOn(from, estimate.approvalAddress, tx.to)) refuse(`it asks to let ${estimate.approvalAddress} spend the token, but goes to ${String(tx.to)}`)
 
@@ -65,15 +122,13 @@ function checkEvm({ estimate, transactionRequest: tx }: LifiStep, { quote, from,
   const shown = ((quote.raw as LifiStep).estimate.feeCosts ?? []).filter((c) => c.included === false).reduce((sum, c) => sum + Number(c.amountUSD ?? 0), 0)
   const limit = extraLimit(from, shown, 18)
   if (extra > limit) refuse(`it takes ${String(extra)} wei of ${from.nativeSymbol} on top of the amount; at most ${String(limit)} fit the fees shown`)
-
-  // Other chains' addresses are not readable in the data: bridges encode them in their own ways.
-  if (to.family === 'evm' && !tx.data.toLowerCase().includes(request.toAddress.slice(2).toLowerCase())) refuse('the recipient does not appear in it')
+  await checkData(tx.data, terms)
 }
 
 /** Everything that can be read off LI.FI's answer itself. */
-export function checkLifiStep(step: LifiStep, terms: LifiTerms): void {
+export async function checkLifiStep(step: LifiStep, terms: LifiTerms): Promise<void> {
   checkAction(step, terms)
-  if (terms.from.family === 'evm') checkEvm(step, terms)
+  if (terms.from.family === 'evm') await checkEvm(step, terms)
   // The wallet holds the PSBT to this value, so the value must be held to the amount.
   const sent = step.transactionRequest?.value
   if (terms.from.family === 'bitcoin' && sent !== undefined && BigInt(sent) > terms.quote.request.amount) refuse(`it sends ${sent}, more than the amount`)

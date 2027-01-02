@@ -171,8 +171,8 @@ export async function checkOtherAccounts(rpc: SolanaRpc, tx: ReadTransaction, te
 
 /** Who controls a token account besides its balance; must be the same before and after. */
 export function tokenControl(state: AccountState): string {
-  const { mint, owner, delegate, state: status, closeAuthority } = tokenAccount(state)
-  return JSON.stringify([state.owner, mint, owner, delegate, status, closeAuthority])
+  const { mint, owner, delegate, delegatedAmount, state: status, closeAuthority } = tokenAccount(state)
+  return JSON.stringify([state.owner, mint, owner, delegate, String(delegatedAmount), status, closeAuthority])
 }
 
 /** Whether an account the transaction creates is the user's alone. */
