@@ -21,6 +21,23 @@ async function writeNew(path: string, value: string): Promise<void> {
   }
 }
 
+/** Answers of systems that cannot do this for a folder: Windows, and some network and removable drives. */
+const CANNOT_SYNC_FOLDER = new Set(['EISDIR', 'EPERM', 'EACCES', 'EINVAL', 'ENOTSUP'])
+
+/** Waits until a renamed file's new name is on the disk too, so that a power cut cannot bring the old content back. */
+async function syncFolder(path: string): Promise<void> {
+  try {
+    const folder = await open(path, 'r')
+    try {
+      await folder.sync()
+    } finally {
+      await folder.close()
+    }
+  } catch (err) {
+    if (!CANNOT_SYNC_FOLDER.has((err as NodeJS.ErrnoException).code ?? '')) throw err
+  }
+}
+
 export function fileStore(dir: string): Store {
   /** The file for a key; a key that would lead outside the data folder (../, an absolute path) is refused. */
   const pathOf = (key: string) => {
@@ -48,6 +65,7 @@ export function fileStore(dir: string): Store {
       try {
         await writeNew(tmp, value)
         await rename(tmp, path)
+        await syncFolder(dirname(path))
       } catch (err) {
         await rm(tmp, { force: true })
         throw err

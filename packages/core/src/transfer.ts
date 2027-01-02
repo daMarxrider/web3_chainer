@@ -1,6 +1,6 @@
 import { inTurn } from './claims.ts'
 import { NeverLandedError, NotSentError, ReplacedError, RunBusyError } from './errors.ts'
-import type { BridgeProvider, ChainAdapter, Quote, RunContext, SentDetails, Signer, Store, Token, TransferStatus } from './types.ts'
+import type { BridgeProvider, ChainAdapter, Quote, RunContext, SentDetails, SentTransaction, Signer, Store, Token, TransferStatus } from './types.ts'
 
 /**
  * Journal entry for one transfer. Written before and after every on-chain step so a crash
@@ -179,9 +179,8 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
     })
   }
 
-  /** What the record held before the action being signed or sent. */
+  /** What the record held before the action being signed or sent; unset outside of that. */
   let before: Pick<TransferRecord, 'txId' | 'sentDetails'> | undefined
-  /** Whether signing may have begun. */
   let signing = false
   try {
     for (const action of await deps.provider.buildActions(quote)) {
@@ -198,13 +197,10 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
       await save(store, record)
       signing = true
       say('Signing and sending the transaction')
-      record.txId = await adapter.send(action, signer, async ({ txId, details }) => {
-        record.txId = txId
-        record.sentDetails = details
-        await save(store, record)
-      })
+      record.txId = await adapter.send(action, signer, (sent) => keepSent(record, sent, deps))
       record.state = 'submitted'
       signing = false
+      before = undefined
       await save(store, record)
       onEvent(record, `Submitted: ${record.txId}`)
     }
@@ -212,7 +208,7 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
     // A failure before signing means nothing moved. A failure while sending is ambiguous
     // (the node may have accepted it before the error), so the record stays "signing", unless
     // the adapter is certain that the transaction did not go out.
-    if (!signing || err instanceof NotSentError) Object.assign(record, signing ? before : {}, { state: 'failed' })
+    if (!signing || err instanceof NotSentError) Object.assign(record, before, { state: 'failed' })
     record.error = (err as Error).message
     await save(store, record)
     throw err
@@ -249,16 +245,41 @@ async function othersWith(record: TransferRecord, txId: string, { store, onEvent
 }
 
 /**
- * For deciding which transfer a transaction belongs to: one window or process at a time. `write` saves a record,
- * unless the turn was lost meanwhile.
+ * For deciding which transfer a transaction belongs to: one window or process at a time. `write` changes a record
+ * and saves it, unless the turn was lost meanwhile. It looks again afterwards, as the computer may have slept in
+ * between: then the change is taken back, and the side that has the turn now decides.
  */
-const decide = <T>(store: Store, work: (write: (record: TransferRecord) => Promise<void>) => Promise<T>): Promise<T> =>
+const decide = <T>(store: Store, work: (write: (record: TransferRecord, patch: Partial<TransferRecord>) => Promise<void>) => Promise<T>): Promise<T> =>
   inTurn(store, 'transactions', (mine) =>
-    work(async (record) => {
-      if (!(await mine.isOurs())) throw new Error('Another window or process is busy with the same change, so this transfer is not followed further for now. Resume later; it is not sent again.')
-      await save(store, record)
+    work(async (record, patch) => {
+      const check = async () => {
+        if (!(await mine.isOurs())) throw new Error('Another window or process is busy with the same change, so this transfer is not followed further for now. Resume later; it is not sent again.')
+      }
+      await check()
+      const old = { ...record }
+      await save(store, Object.assign(record, patch))
+      try {
+        await check()
+      } catch (err) {
+        for (const key of Object.keys(patch) as (keyof TransferRecord)[]) Object.assign(record, { [key]: old[key] })
+        await save(store, record)
+        throw err
+      }
     }),
   )
+
+/**
+ * Writes down a signed transaction as this transfer's, right before it is broadcast. Two identical transfers signed
+ * with the same nonce (or blockhash, or coins) and fees are one transaction: it belongs to the one that wrote it down
+ * first, whatever becomes of it, and this throws for the other one, which then sends nothing.
+ */
+async function keepSent(record: TransferRecord, { txId, details }: SentTransaction, deps: TransferDeps): Promise<void> {
+  await decide(deps.store, async (write) => {
+    const [owner] = await othersWith(record, txId, deps)
+    if (owner) throw new Error(`An identical transfer (started ${owner.createdAt}) already has this very transaction (${txId}), so nothing was sent for this one. Finish or resume that one first, then start this one again`)
+    await write(record, { txId, sentDetails: details })
+  })
+}
 
 /** Whether the transaction a transfer names is known to be its payment. Entries of older versions say so only by how they ended. */
 const hasPayment = (t: TransferRecord) => t.counted === true || t.state === 'done' || (t.state === 'failed' && !nothingLeftWallet(t))
@@ -272,7 +293,7 @@ async function countPayment(record: TransferRecord, txId: string, deps: Transfer
   return decide(deps.store, async (write) => {
     const owner = (await othersWith(record, txId, deps)).find(hasPayment)
     if (owner) return `The transaction ${txId} is the payment of an identical transfer (started ${owner.createdAt}). Nothing of this transfer was sent`
-    await write(Object.assign(record, { counted: true }))
+    await write(record, { counted: true })
     return undefined
   })
 }
@@ -281,7 +302,7 @@ async function countPayment(record: TransferRecord, txId: string, deps: Transfer
 async function adopt(record: TransferRecord, txId: string, deps: TransferDeps): Promise<void> {
   await decide(deps.store, async (write) => {
     if ((await othersWith(record, txId, deps)).length > 0) return
-    await write(Object.assign(record, { txId, counted: undefined }))
+    await write(record, { txId, counted: undefined })
     deps.onEvent(record, `Replaced in the wallet by a transaction that does the same: ${txId}. If the same transfer was also started on another device, only one of the two was paid`)
   })
 }

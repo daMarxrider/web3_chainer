@@ -1,7 +1,8 @@
 // Integration tests at the filesystem seam: fileStore is where the CLI keeps the keystore, settings
 // and the transfer journal, so it is tested against a real temporary folder, removed afterwards.
 import assert from 'node:assert/strict'
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import files, { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -18,6 +19,27 @@ async function folder(t: { after: (fn: () => Promise<void>) => void }): Promise<
 const noModes = process.platform === 'win32' ? 'Windows has no file modes' : false
 
 // ---- reading and writing ----
+
+test('a write waits until the file and then its name in the folder are on the disk', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = await folder(t)
+  const steps: string[] = []
+  const [open, rename] = [files.open, files.rename]
+  t.mock.method(files, 'open', async (...args: Parameters<typeof open>) => {
+    const file = await open(...args)
+    const sync = file.sync.bind(file)
+    file.sync = () => (steps.push(args[0] === dir ? 'sync folder' : 'sync file'), sync())
+    return file
+  })
+  t.mock.method(files, 'rename', (...args: Parameters<typeof rename>) => (steps.push('rename'), rename(...args)))
+  syncBuiltinESMExports()
+  try {
+    await fileStore(dir).set('settings.json', '{}')
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+  assert.deepEqual(steps, ['sync file', 'rename', 'sync folder'])
+})
 
 test('a key that was never written reads as nothing', async (t) => {
   assert.equal(await fileStore(await folder(t)).get('settings.json'), null)
