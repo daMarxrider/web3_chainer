@@ -47,8 +47,21 @@ const PREFIX = 'journal/'
 const save = (store: Store, record: TransferRecord) => store.set(`${PREFIX}${record.id}.json`, JSON.stringify(record, null, 2))
 
 export async function getTransfer(store: Store, id: string): Promise<TransferRecord | null> {
-  const raw = await store.get(`${PREFIX}${id}.json`)
-  return raw ? (JSON.parse(raw) as TransferRecord) : null
+  const key = `${PREFIX}${id}.json`
+  const raw = await store.get(key)
+  return raw === null ? null : readEntry(key, raw)
+}
+
+/** An entry that was cut off, or emptied, says nothing about the money: an error, never "there is no transfer". */
+function readEntry(key: string, raw: string): TransferRecord {
+  let entry: Partial<TransferRecord> | null = null
+  try {
+    entry = JSON.parse(raw) as Partial<TransferRecord> | null
+  } catch {
+    // Reported below, with the name of the file.
+  }
+  if (typeof entry?.state !== 'string') throw new Error(`The journal entry ${key} cannot be read`)
+  return entry as TransferRecord
 }
 
 /**
@@ -60,7 +73,7 @@ export const nothingLeftWallet = (record: TransferRecord): boolean => record.sta
 
 export async function listTransfers(store: Store): Promise<TransferRecord[]> {
   const keys = await store.keys(PREFIX)
-  const records = await Promise.all(keys.map(async (k) => JSON.parse((await store.get(k))!) as TransferRecord))
+  const records = await Promise.all(keys.map(async (k) => readEntry(k, (await store.get(k)) ?? '')))
   return records.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 }
 
@@ -326,7 +339,9 @@ export function whyStopped(t: TransferRecord): string {
  * money is in the wallet and the leg may start again, and throws when neither is certain.
  */
 export async function pickUpTransfer(id: string, store: Store, depsFor: (provider: string) => TransferDeps): Promise<TransferRecord | undefined> {
-  let t = await getTransfer(store, id)
+  let t = await getTransfer(store, id).catch((err: Error) => {
+    throw new Error(`${err.message}, so it is unclear whether this leg was sent. Check the recent transactions of the wallet; it is not sent again automatically.`)
+  })
   if (!t || nothingLeftWallet(t)) return undefined
   if (t.state === 'submitted') t = await trackTransfer(t, depsFor(t.provider))
   else if (t.state === 'failed') t = await askAgain(t, depsFor(t.provider))

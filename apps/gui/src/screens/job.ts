@@ -8,7 +8,7 @@ type OnEvent = (record: PipelineRecord, leg: number, message: string) => void
 
 /** What a finished leg brought. An amount the bridge did not report is only what was expected, and is called that. */
 export const arrivedText = (leg: PipelineLeg): string =>
-  leg.received === undefined ? 'arrived, amount not known' : leg.receivedIsEstimate ? `expected ${amount(leg.received, leg.to)} ${leg.to.symbol}, arrival amount not reported` : `received ${amount(leg.received, leg.to)} ${leg.to.symbol}`
+  leg.received === undefined ? 'arrived, amount not known' : leg.receivedIsEstimate ? `expected ${amount(leg.received, leg.to)} ${leg.to.symbol}, ${leg.unreadable ?? 'arrival amount not reported'}` : `received ${amount(leg.received, leg.to)} ${leg.to.symbol}`
 
 /** The same for the end of a run. */
 function doneText(leg: PipelineLeg): string {

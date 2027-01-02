@@ -1133,7 +1133,7 @@ const MARK = { waiting: '·', running: '▶', done: '✔', failed: '✘' }
 
 /** What a finished leg brought. An amount the bridge did not report is only what was expected, and is called that. */
 const arrivedText = (leg: PipelineLeg) =>
-  leg.received === undefined ? 'arrived, amount not known' : leg.receivedIsEstimate ? `expected ${fmt(leg.received, leg.to)}, arrival amount not reported` : `received ${fmt(leg.received, leg.to)}`
+  leg.received === undefined ? 'arrived, amount not known' : leg.receivedIsEstimate ? `expected ${fmt(leg.received, leg.to)}, ${leg.unreadable ?? 'arrival amount not reported'}` : `received ${fmt(leg.received, leg.to)}`
 
 /** The same for the end of a run. */
 function doneText(leg: PipelineLeg): string {
@@ -1326,6 +1326,7 @@ async function statusCommand(id: string | undefined): Promise<void> {
       return [r.id.slice(0, 8), localTime(r.createdAt), r.state, `${done}/${r.legs.length}`, `${amount} ${first.from.chainKey} -> ${last.to.symbol} ${last.to.chainKey}`]
     }),
   ])
+  for (const r of records) for (const leg of r.legs) if (leg.unreadable) out(`Warning:   run ${r.id.slice(0, 8)}: ${leg.unreadable}`)
 }
 
 async function resumeCommand(id: string | undefined): Promise<void> {

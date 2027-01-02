@@ -154,6 +154,21 @@ await test('a recipient top-up that stops is named in the result of the transfer
   assert.match(done.topUpStopped ?? '', /[Nn]o /)
 })
 
+await test('a top-up that stops after a plan is named in the result', async () => {
+  const main = { from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999 }
+  const world = standardWorld({ balances: { [ME]: { [`arb:${ZERO}`]: '10000000000000000', [`arb:${TOKENS.usdcArb.address}`]: '1000000000' } }, routes: [main, { from: 'USDC@arb', to: 'ETH@bas', tool: 'stargate', rate: 0.0003 }] })
+  await freshApp(world)
+  await engine.changeSettings((s) => ({ ...s, gasTopUp: { ...s.gasTopUp, mode: 'multiplier' } }))
+  const [from, to] = [await engine.token(await chain('arb'), 'USDC'), await engine.token(await chain('bas'), 'USDC')]
+  const legs = [{ from, to, amount: '100000000', fromAddress: ME, toAddress: ME }]
+  const gas = await engine.planGasForLegs(legs)
+  assert.ok(gas.topUp)
+  net.world = { ...world, routes: [main] }
+  const done = await engine.runPlan(legs, [], quiet, gas)
+  assert.equal(done.state, 'done')
+  assert.match(done.topUpStopped ?? '', /[Nn]o /)
+})
+
 await test('a token listed with the price 0 has an unknown value in the balances', async () => {
   await freshApp(standardWorld({ tokens: Object.values(TOKENS).map((x) => (x === TOKENS.usdcArb ? { ...x, price: 0 } : x)) }))
   const held = await engine.balances(await chain('arb'))

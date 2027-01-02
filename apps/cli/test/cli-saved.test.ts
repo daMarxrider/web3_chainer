@@ -4,9 +4,10 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { decodeFunctionData, erc20Abi } from 'viem'
-import { defaultSettings, saveSettings, type Settings } from '@chainer/core'
+import { defaultSettings, saveSettings, type PipelineRecord, type Settings } from '@chainer/core'
 import { fileStore } from '../src/env.ts'
 import { chainer, DIAMOND, FRIEND, home, KEY, KEY_ADDRESS, lastError, ME, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
+import { must } from '../../../testing/kit.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
 const approvedAmount = (data: `0x${string}`) => (decodeFunctionData({ abi: erc20Abi, data }).args as readonly [string, bigint])[1]
@@ -157,6 +158,20 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     await saveNightly(dir)
     const r = await chainer(dir, standardWorld(), ['route', 'run', 'nightly', '--dry-run', '--gas-topup', 'off'])
     assert.match(r.out, /^Warning: {3}You receive USDC on Base\. Its issuer can freeze/m)
+  })
+
+  test('a journal entry that is cut off is named and does not stop status', async (t) => {
+    const dir = await home(t)
+    await chainer(dir, standardWorld(), ['send', '100', 'USDC', 'arb', 'bas', '--yes', '--gas-topup', 'off'])
+    const store = fileStore(dir)
+    const key = must((await store.keys('pipelines/'))[0], 'a run')
+    const record = JSON.parse(must(await store.get(key), 'the run')) as PipelineRecord
+    const leg = must(record.legs[0], 'a leg')
+    delete leg.receivedIsEstimate
+    await store.set(key, JSON.stringify(record))
+    await store.set(`journal/${String(leg.transferId)}.json`, '{"id":')
+    const r = await chainer(dir, standardWorld(), ['status'])
+    assert.deepEqual([r.code, r.out.includes(`Warning:   run ${record.id.slice(0, 8)}: The journal entry journal/${String(leg.transferId)}.json cannot be read`)], [0, true])
   })
 
   test('a saved route for more than the wallet holds is refused', async (t) => {
