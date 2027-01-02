@@ -6,6 +6,7 @@ import { mnemonicToSeedSync } from '@scure/bip39'
 import { getBase64Encoder, getTransactionDecoder } from '@solana/kit'
 import { mnemonicToAccount } from 'viem/accounts'
 import { BUILTIN_CHAINS, chainAddress, solanaAdapter, type Signer } from '../src/index.ts'
+import { must } from '../../../testing/kit.ts'
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
 const signer: Signer = { evm: mnemonicToAccount(MNEMONIC), seed: mnemonicToSeedSync(MNEMONIC) }
@@ -55,8 +56,8 @@ test('a prepared transaction is only signed when it asks for this wallet', async
     evm: signer.evm,
     seed: mnemonicToSeedSync('legal winner thank year wave sausage worth useful legal winner thank yellow'),
   })
-  assert.equal(foreign, 'sig')
   const theirTx = node.sent[0]!
+  assert.equal(foreign, base58.encode(must(decode(theirTx).signatures[other as never], 'their signature')))
   assert.ok(decode(theirTx).signatures[other as never])
   await assert.rejects(adapter.send({ kind: 'solana-tx', chainKey: 'sold', transaction: theirTx }, signer), /not this wallet/)
 })

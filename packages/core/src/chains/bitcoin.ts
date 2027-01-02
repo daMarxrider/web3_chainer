@@ -172,6 +172,9 @@ export function bitcoinAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: st
       return tx.hex
     },
 
+    // The ids of SegWit transactions leave the signatures out.
+    identify: (transaction) => ({ txId: btc.Transaction.fromRaw(hex.decode(transaction), { allowUnknownInputs: true, allowUnknownOutputs: true }).id }),
+
     /** A send that spends every coin of the address worth its fee and carries the longest memo. */
     async sendCost(address) {
       const [utxos, rate] = await Promise.all([getJson<Utxo[]>(`/address/${address}/utxo`), feeRate()])

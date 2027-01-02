@@ -13,6 +13,7 @@ import {
   createTransactionMessage,
   getBase64EncodedWireTransaction,
   getBase64Encoder,
+  getSignatureFromTransaction,
   getTransactionDecoder,
   isAddress,
   lamports,
@@ -153,7 +154,10 @@ export function solanaAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: str
       return getBase64EncodedWireTransaction(signed)
     },
 
-    detailsOf: (transaction) => solanaSentDetails(rpc, transaction),
+    async identify(transaction) {
+      const txId = getSignatureFromTransaction(getTransactionDecoder().decode(getBase64Encoder().encode(transaction)))
+      return { txId, details: await solanaSentDetails(rpc, transaction) }
+    },
 
     sendCost: () => Promise.resolve(SEND_LAMPORTS),
 
