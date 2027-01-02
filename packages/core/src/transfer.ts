@@ -1,3 +1,4 @@
+import { inTurn } from './claims.ts'
 import { NeverLandedError, NotSentError, ReplacedError, RunBusyError } from './errors.ts'
 import type { BridgeProvider, ChainAdapter, Quote, RunContext, SentDetails, Signer, Store, Token, TransferStatus } from './types.ts'
 
@@ -183,20 +184,45 @@ export async function executeQuote(quote: Quote, wallet: string, signer: Signer,
   return trackTransfer(record, deps)
 }
 
+/** The other transfers of the journal that count a transaction as their payment. */
+const othersWith = async (record: TransferRecord, txId: string, store: Store): Promise<TransferRecord[]> =>
+  (await listTransfers(store)).filter((t) => t.id !== record.id && t.txId?.toLowerCase() === txId.toLowerCase())
+
+/**
+ * The earlier transfer that sent the very same transaction, if any. Two identical transfers signed with the same
+ * nonce and fees have one hash and are one payment: it belongs to the transfer that was started first.
+ */
+async function sameTransactionAs(record: TransferRecord, txId: string, store: Store): Promise<TransferRecord | undefined> {
+  const age = (t: TransferRecord) => `${t.createdAt} ${t.id}`
+  return (await othersWith(record, txId, store)).find((t) => t.from.chainKey === record.from.chainKey && t.fromAddress === record.fromAddress && age(t) < age(record))
+}
+
+/** Lets the record go on with the transaction that replaced its own, unless another transfer has it. One at a time, so two cannot both take it. */
+async function adopt(record: TransferRecord, txId: string, { store, onEvent }: TransferDeps): Promise<void> {
+  await inTurn(store, 'replacement', async (mine) => {
+    if ((await othersWith(record, txId, store)).length > 0) return
+    if (!(await mine.isOurs())) throw new Error('Another window or process is busy with the same change, so this transfer is not followed further for now. Resume later; it is not sent again.')
+    record.txId = txId
+    await save(store, record)
+    onEvent(record, `Replaced in the wallet by a transaction that does the same: ${txId}. If the same transfer was also started on another device, only one of the two was paid`)
+  })
+}
+
 /**
  * Waits for the transaction on the source chain. Gives the reason when it moved nothing, and undefined once it
  * is confirmed. When a speed-up took its place, the record goes on with that one.
  */
 async function whyNothingMoved(record: TransferRecord, txId: string, deps: TransferDeps): Promise<string | undefined> {
   try {
-    return (await deps.adapter.waitForConfirmation(txId, record.sentDetails)) ? undefined : 'The transaction reverted on the source chain; the funds did not leave the wallet'
+    const isOfAnother = async (other: string) => (await othersWith(record, other, deps.store)).length > 0
+    if (!(await deps.adapter.waitForConfirmation(txId, record.sentDetails, isOfAnother))) return 'The transaction reverted on the source chain; the funds did not leave the wallet'
+    const first = await sameTransactionAs(record, txId, deps.store)
+    return first && `The transaction ${txId} is the payment of an identical transfer started just before this one (${first.createdAt}). Nothing of this transfer was sent`
   } catch (err) {
     if (err instanceof NeverLandedError) return err.message
     if (!(err instanceof ReplacedError)) throw err
-    record.txId = err.txId
-    await save(deps.store, record)
-    deps.onEvent(record, `Replaced in the wallet by a transaction that does the same: ${err.txId}`)
-    return whyNothingMoved(record, err.txId, deps)
+    await adopt(record, err.txId, deps)
+    return whyNothingMoved(record, record.txId ?? txId, deps)
   }
 }
 

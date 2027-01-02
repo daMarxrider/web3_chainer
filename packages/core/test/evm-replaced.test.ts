@@ -142,7 +142,7 @@ await test('a speed-up mined long before the app came back is found, though the 
 })
 
 await test('a speed-up that reverted moved nothing', async () => {
-  const at = world({ mined: { ...SPEED_UP, reverted: true } })
+  const at = world({ mined: { ...SPEED_UP, reverted: true }, finalized: 100 })
   const record = await at.start()
   assert.deepEqual([record.state, record.returned, at.asked], ['failed', true, []])
 })
@@ -198,6 +198,86 @@ await test('a replacement that left its block again is looked for anew while wai
   Object.assign(at.w, { mined: { hash: SECOND_HASH, block: 96 }, finalized: 99 })
   assert.equal(await waiting, undefined)
   assert.equal((await at.saved()).txId, SECOND_HASH)
+})
+
+// ---- reverted ----
+
+/** A transfer whose own transaction is in block 95, reverted, while only block 90 is final. */
+async function revertedInNewBlock(t: TestContext) {
+  const at = await sentThenClosed(t)
+  const own = keccak256(must(at.sent[0], 'a broadcast'))
+  at.w.mined = { hash: own, block: 95, reverted: true }
+  return { ...at, own }
+}
+
+await test('a revert that is not final yet does not free the money for a second try', async (t) => {
+  const at = await revertedInNewBlock(t)
+  assert.match((await failureOf(t, at.resume))?.message ?? '', /reverted, but that is not certain to stay so: its block is not final yet.*nothing is sent again/s)
+  assert.deepEqual([(await at.saved()).state, nothingLeftWallet(await at.saved())], ['submitted', false])
+})
+
+await test('a reverted transfer that succeeds after a reorganisation is done, and was sent once', async (t) => {
+  const at = await revertedInNewBlock(t)
+  await failureOf(t, at.resume)
+  Object.assign(at.w, { mined: { hash: at.own, block: 96 }, finalized: 99 })
+  assert.deepEqual([(await at.resume())?.state, at.sent.length], ['done', 1])
+})
+
+await test('a revert in a final block moved nothing, so the transfer may start again', async (t) => {
+  const at = await revertedInNewBlock(t)
+  at.w.finalized = 95
+  assert.equal(await at.resume(), undefined)
+  assert.equal(nothingLeftWallet(await at.saved()), true)
+})
+
+await test('a revert stays open while the node cannot say what is final', async (t) => {
+  const at = await revertedInNewBlock(t)
+  at.w.broken = ['eth_getBlockByNumber']
+  assert.match((await failureOf(t, at.resume))?.message ?? '', /reverted, but that is not certain/)
+  assert.equal((await at.saved()).state, 'submitted')
+})
+
+// ---- two identical transfers, one nonce ----
+
+/** Adds a second, later transfer "u" that does the same with the same nonce, and gives what resuming it does. */
+async function withTwin(at: Awaited<ReturnType<typeof sentThenClosed>>, txId?: Hex) {
+  const first = await at.saved()
+  await at.store.set('journal/u.json', JSON.stringify({ ...first, id: 'u', createdAt: new Date(Date.parse(first.createdAt) + 1000).toISOString(), txId: txId ?? first.txId } satisfies TransferRecord))
+  return { resumeTwin: () => pickUpTransfer('u', at.store, () => at.deps), twin: async () => must(await getTransfer(at.store, 'u'), 'the second entry') }
+}
+
+await test('of two identical transfers with one nonce only the one that landed is done; the other sent nothing', async (t) => {
+  const at = await sentThenClosed(t)
+  const { resumeTwin, twin } = await withTwin(at, SECOND_HASH)
+  at.w.mined = { hash: keccak256(must(at.sent[0], 'a broadcast')), block: 80 }
+  assert.equal(await resumeTwin(), undefined)
+  assert.match((await twin()).error ?? '', /belongs to another transfer.*Nothing of this transfer was sent/)
+  assert.equal((await at.resume())?.state, 'done')
+})
+
+await test('the other one stays open until the one that landed is final', async (t) => {
+  const at = await sentThenClosed(t)
+  const { resumeTwin, twin } = await withTwin(at, SECOND_HASH)
+  at.w.mined = { hash: keccak256(must(at.sent[0], 'a broadcast')), block: 95 }
+  assert.match((await failureOf(t, resumeTwin))?.message ?? '', /not final yet/)
+  assert.deepEqual([(await twin()).state, (await twin()).txId], ['submitted', SECOND_HASH])
+})
+
+await test('two identical transfers do not both go on with the same speed-up', async (t) => {
+  const at = await sentThenClosed(t)
+  const { resumeTwin } = await withTwin(at, SECOND_HASH)
+  at.w.mined = { ...SPEED_UP, block: 80 }
+  const ends = await Promise.all([at.resume(), resumeTwin()])
+  assert.deepEqual(ends.map((r) => r?.state).sort(), ['done', undefined])
+})
+
+await test('two identical transfers that are one and the same transaction are one payment, that of the first', async (t) => {
+  const at = await sentThenClosed(t)
+  const { resumeTwin, twin } = await withTwin(at)
+  at.w.mined = { hash: keccak256(must(at.sent[0], 'a broadcast')), block: 100 }
+  assert.equal(await resumeTwin(), undefined)
+  assert.match((await twin()).error ?? '', /payment of an identical transfer/)
+  assert.equal((await at.resume())?.state, 'done')
 })
 
 // ---- what is no proof ----

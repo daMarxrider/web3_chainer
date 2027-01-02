@@ -97,42 +97,61 @@ async function isFinal(client: PublicClient, other: MinedMove): Promise<boolean>
   throw new Error(`transaction ${other.hash} is no longer in its block`)
 }
 
+/** Whether a transaction is the payment of another transfer in the journal. */
+type IsOfAnother = (txId: string) => Promise<boolean>
+
 /** What one wait has found out so far; finding the other transaction takes many requests. */
 interface Found {
   move?: Move
   other?: MinedMove
+  /** The transaction was last seen in a block, as reverted. */
+  reverted?: boolean
+}
+
+/**
+ * False once a revert can no longer be undone, otherwise why it still can: a reorganisation could take the
+ * transaction out of its block, and in another one it may succeed. The leg would then be paid twice.
+ */
+async function revertedForGood(client: PublicClient, reverted: TransactionReceipt): Promise<false | string> {
+  const { number } = await client.getBlock({ blockTag: 'finalized' })
+  if (number < reverted.blockNumber) return 'its block is not final yet'
+  // Asked again, now that its block is known to stay.
+  const again = await receiptOf(client, reverted.transactionHash)
+  return again?.status === 'reverted' && again.blockHash === reverted.blockHash ? false : 'the node gives contradicting answers'
 }
 
 /** What is known about a sent transaction right now: its outcome, or why it has none yet. */
-async function check(client: PublicClient, hash: Hex, found: Found): Promise<boolean | string> {
+async function check(client: PublicClient, hash: Hex, found: Found, isOfAnother: IsOfAnother): Promise<boolean | string> {
   const receipt = await receiptOf(client, hash)
-  if (receipt) return receipt.status === 'success'
+  found.reverted = receipt?.status === 'reverted'
+  if (receipt) return found.reverted ? revertedForGood(client, receipt) : true
   found.move ??= await askForMove(client, hash)
   const { move } = found
   if (!move) return 'the node does not know the transaction'
   const other = found.other ?? (await whoUsedNonce(client, move))
   if (!other || other.hash === hash) return 'it is in no block yet'
-  if (sameMove(move, other)) throw new ReplacedError(other.hash)
+  const same = sameMove(move, other)
+  if (same && !(await isOfAnother(other.hash))) throw new ReplacedError(other.hash)
   found.other = other
   // Until then a reorganisation could still bring the first transaction back, and it would be paid twice.
   if (!(await isFinal(client, other))) return `another transaction of the wallet (${other.hash}) took its place, but that is not final yet`
   // Asked again, now that its place is known to be taken for good.
   if (await receiptOf(client, hash)) return 'the node gives contradicting answers'
-  throw new NeverLandedError(`The transaction ${hash} was replaced: another one of the wallet (${other.hash}) took its place and does something else. Nothing of this transfer was sent`)
+  throw new NeverLandedError(`The transaction ${hash} was replaced: another one of the wallet (${other.hash}) took its place and ${same ? 'belongs to another transfer' : 'does something else'}. Nothing of this transfer was sent`)
 }
 
 /**
- * Waits for a sent transaction: true when it succeeded, false when it reverted. Throws a ReplacedError when
- * one that does the same took its place, and a NeverLandedError when one that does something else did and
- * that is final. Any other error leaves open what becomes of it.
+ * Waits for a sent transaction: true when it succeeded, false when it reverted and that is final. Throws a
+ * ReplacedError when one that does the same took its place, and a NeverLandedError when one that does something
+ * else or belongs to another transfer did and that is final. Any other error leaves open what becomes of it.
  */
-export async function confirmEvmTransaction(client: PublicClient, hash: Hex, details?: SentDetails): Promise<boolean> {
+export async function confirmEvmTransaction(client: PublicClient, hash: Hex, details?: SentDetails, isOfAnother: IsOfAnother = () => Promise.resolve(false)): Promise<boolean> {
   const end = Date.now() + MAX_WAIT
   const found: Found = { move: moveFrom(details) }
   let why: string
   do {
     try {
-      const outcome = await check(client, hash, found)
+      const outcome = await check(client, hash, found, isOfAnother)
       if (typeof outcome === 'boolean') return outcome
       why = outcome
     } catch (err) {
@@ -142,5 +161,6 @@ export async function confirmEvmTransaction(client: PublicClient, hash: Hex, det
     }
     await new Promise((r) => setTimeout(r, client.pollingInterval))
   } while (Date.now() < end)
+  if (found.reverted) throw new Error(`Transaction ${hash} reverted, but that is not certain to stay so: ${why}. Resume later to check again; until it is certain, nothing is sent again.`)
   throw new Error(`Transaction ${hash} was sent, but is not confirmed: ${why}. Resume later to go on waiting; it is not sent again.`)
 }

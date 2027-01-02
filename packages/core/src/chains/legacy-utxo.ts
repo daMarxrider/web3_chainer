@@ -1,4 +1,5 @@
 import { utxoKey } from '../derive.ts'
+import { NotSentError } from '../errors.ts'
 import type { Chain, ChainAdapter, FetchFn, Signer } from '../types.ts'
 import { waitUntilConfirmed } from './confirmation.ts'
 import { addressCodec, bytesToHex, dataScript, hexToBytes, isDashSpecial, outputScript, previousOutput, signLegacyTx, WrongTransactionError, type LegacyInput, type LegacyOutput } from './legacy-tx.ts'
@@ -144,15 +145,19 @@ export function legacyUtxoAdapter(chain: Chain, coin: UtxoCoin, opts: { fetch: F
   const call: Call = async (path, init) => {
     requireAllowed()
     let last: Error = new Error('No endpoint')
+    let turnedAway = 0
     for (const base of urls) {
       try {
         const res = await opts.fetch(`${base.replace(/\/$/, '')}${path}`, init)
+        if (res.status === 429) turnedAway++
         if (res.status === 429 || res.status >= 500) throw new Error(`${new URL(base).host} responded ${res.status}`)
         return res
       } catch (err) {
         last = err as Error
       }
     }
+    // A rate limit turns a request away before it is looked at, so a broadcast that met nothing else did not go out.
+    if (turnedAway === urls.length) throw new NotSentError(`${last.message}: too many requests, try again later`, { cause: last })
     throw last
   }
   const backend = backendFactory(call)
