@@ -194,8 +194,24 @@ test('a burn whose forwarding failed is done once the destination chain has used
   assert.ok(at.asked[0]?.data.endsWith(NONCE.slice(2)))
 })
 
+test('on a test network the other contract of Circle is asked and named', async () => {
+  const asked: string[] = []
+  const api = iris([], { messages: [{ status: 'complete', forwardState: 'FAILED', message: messageTo(3), decodedMessage: { destinationDomain: '3' } }] })
+  const fetchFn = ((input: string, init?: RequestInit) => {
+    if (!input.startsWith('https://gas.node')) return api.fetchFn(input)
+    const { id, params } = JSON.parse(init?.body as string) as { id: number; params: [{ to: string }] }
+    asked.push(params[0].to)
+    return Promise.resolve(new Response(JSON.stringify({ jsonrpc: '2.0', id, result: `0x${'0'.repeat(64)}` })))
+  }) as typeof fetch
+  const { detail } = await cctpProvider(fetchFn, chains).getStatus('0xabc', { srcDomain: 6, testnet: 1, expected: '1' })
+  const contract = '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275'
+  assert.deepEqual(asked.map((a) => a.toLowerCase()), [contract.toLowerCase()])
+  assert.ok(detail?.includes(`${contract} on arbs`), detail)
+})
+
 test('a used nonce says nothing when the message is for another chain or has no nonce yet', async () => {
-  for (const message of [messageTo(2), `0x${'00'.repeat(80)}`, '0x', 'not hex', undefined]) {
+  const noNonceYet = messageTo(3).replace(NONCE.slice(2), '00'.repeat(32))
+  for (const message of [messageTo(2), noNonceYet, `0x${'00'.repeat(80)}`, '0x', 'not hex', undefined]) {
     const at = unminted({ forwardState: 'FAILED', message }, true)
     assert.deepEqual([(await at.status()).state, at.asked.length], ['failed', 0])
   }
@@ -230,6 +246,7 @@ test('a failed mint to Solana points to the program, as no contract page can do 
   const { state, detail } = await cctpProvider(api.fetchFn, [...chains, sol]).getStatus('0xabc', { srcDomain: 6, testnet: 0, expected: '1' })
   assert.equal(state, 'failed')
   assert.match(detail ?? '', /receive_message of Circle's program CCTPV2Sm4/)
+  assert.match(detail ?? '', /token account must exist before that, or the mint fails.*spl-token create-account EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v --owner/)
 })
 
 test('a pending mint is waited for and a failed one is reported, also when Circle already names a transaction', async () => {
