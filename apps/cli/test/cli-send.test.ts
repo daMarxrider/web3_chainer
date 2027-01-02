@@ -182,8 +182,8 @@ describe('sending and following runs', { concurrency: 4 }, () => {
     const world = noGasOnBase()
     world.chains.push({ key: 'arc', id: 990005, name: 'Arc', coin: 'USDC', price: 1 })
     world.tokens = [...world.tokens, { chain: 'arc', symbol: 'USDC', address: '0x3600000000000000000000000000000000000000', decimals: 6, price: 1 }]
-    world.routes!.push({ from: 'USDC@arb', to: 'USDC@arc', tool: 'stargate', rate: 0.999 })
-    const r = await chainer(await home(t), world, ['send', '100', 'USDC', 'arb', 'arc', '--yes'])
+    world.routes!.push({ from: 'USDC@arb', to: '0x3600000000000000000000000000000000000000@arc', tool: 'stargate', rate: 0.999 })
+    const r = await chainer(await home(t), world, ['send', '100', 'USDC', 'arb', '0x3600000000000000000000000000000000000000', 'arc', '--yes'])
     assert.match(r.out, /^No gas top-up: the transfer already delivers the destination coin\.$/m)
     assert.equal(r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).length, 1)
   })

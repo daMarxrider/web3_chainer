@@ -21,8 +21,8 @@ function noGas(keeps: string): World {
     routes: [
       { from: 'USDC@arb', to: 'USDC@eth', tool: 'stargate', rate: 0.999 },
       { from: 'USDC@eth', to: 'LINK@eth', tool: '1inch', rate: 0.0666 },
-      { from: 'USDC@arb', to: 'USDC@arc', tool: 'stargate', rate: 0.999 },
-      { from: 'USDC@arc', to: 'USDC@bas', tool: 'stargate', rate: 0.999 },
+      { from: 'USDC@arb', to: `${ARC_USDC}@arc`, tool: 'stargate', rate: 0.999 },
+      { from: `${ARC_USDC}@arc`, to: 'USDC@bas', tool: 'stargate', rate: 0.999 },
       { from: 'USDC@arb', to: 'ETH@eth', tool: 'stargate', rate: 0.000333, keeps },
     ],
   }
@@ -71,13 +71,13 @@ await test('a recipient’s top-up with a fee out of proportion is left out, wit
 
 await test('USDC arriving on Arc is its own gas: no top-up for the recipient', async () => {
   await open('0')
-  const plan = await planFor(await routeTo('arc', 'USDC'))
+  const plan = await planFor(await routeTo('arc', ARC_USDC))
   assert.deepEqual([plan.stops, plan.topUp, plan.topUpNote], [[], undefined, 'the transfer already delivers the destination coin'])
 })
 
 await test('a plan that stops on Arc with USDC sends no gas ahead', async () => {
   await open('0')
-  const [arb, arc, bas] = [await token('arb', 'USDC'), await token('arc', 'USDC'), await token('bas', 'USDC')]
+  const [arb, arc, bas] = [await token('arb', 'USDC'), await token('arc', ARC_USDC), await token('bas', 'USDC')]
   const legs = [
     { from: arb, to: arc, amount: '100000000', fromAddress: ME, toAddress: ME },
     { from: arc, to: bas, amount: 'all', fromAddress: ME, toAddress: ME },
