@@ -60,9 +60,10 @@ const SPL: Token = { chainKey: 'sol', address: 'EPjF', symbol: 'USDC', decimals:
 
 test('stop-overs are the chains between legs where something other than the coin waits', () => {
   const route = { legs: [leg(USDC, SPL, 'solAddr', 1), leg(SPL, OUT, 'me', 0.04)] }
-  assert.deepEqual(stopOvers(route), [{ chainKey: 'sol', address: 'solAddr', arriving: SPL, nextCostUsd: 0.04 }])
-  assert.deepEqual(stopOvers({ legs: [leg(USDC, SOLNAT, 'solAddr', 1), leg(SOLNAT, OUT, 'me', 0.04)] }), [])
-  assert.deepEqual(stopOvers({ legs: [leg(USDC, OUT, 'me', 1)] }), [])
+  const chains = [{ key: 'sol', nativeSymbol: 'SOL' }, { key: 'bas', nativeSymbol: 'ETH' }]
+  assert.deepEqual(stopOvers(route, chains), [{ chainKey: 'sol', address: 'solAddr', arriving: SPL, nextCostUsd: 0.04 }])
+  assert.deepEqual(stopOvers({ legs: [leg(USDC, SOLNAT, 'solAddr', 1), leg(SOLNAT, OUT, 'me', 0.04)] }, chains), [])
+  assert.deepEqual(stopOvers({ legs: [leg(USDC, OUT, 'me', 1)] }, chains), [])
 })
 test('the stop-over gas is the multiplier of the next leg cost, or the estimate when the quote has none, or the fixed value', () => {
   const stop = { chainKey: 'sol', address: 'a', arriving: SPL, nextCostUsd: 0.04 }

@@ -184,19 +184,20 @@ await test('gas top-up: when it is on and nothing is planned, the reason is give
 // ---- stop-overs --------------------------------------------------------------
 
 const leg = (g: Gen, i: number) => quoteOf(requestOf(token(`c${String(i)}`, 'USDC'), g.bool() ? coin(`c${String(i + 1)}`, 'ETH') : token(`c${String(i + 1)}`, 'USDC'), 1n), { costUsd: g.float(0, 3) })
+const CHAINS = Array.from({ length: 7 }, (_, i) => ({ key: `c${String(i)}`, nativeSymbol: 'ETH' }))
 const route = (g: Gen): Route => ({ legs: g.list(1, 5, (i) => leg(g, i)) })
 
 await test('stop-overs: gas is sent ahead exactly where a token that is not the chain’s coin waits for the next leg', async () => {
   await forAll(route, (r) => {
     const waiting = r.legs.slice(0, -1).filter((q) => !isNative(q.request.to)).map((q) => q.request.to.chainKey)
-    assert.deepEqual(stopOvers(r).map((s) => s.chainKey), waiting)
+    assert.deepEqual(stopOvers(r, CHAINS).map((s) => s.chainKey), waiting)
   })
 })
 
 await test('stop-overs: the final destination is never one', async () => {
   await forAll(route, (r) => {
     const last = r.legs[r.legs.length - 1].request.to.chainKey
-    assert.ok(!stopOvers(r).some((s) => s.chainKey === last))
+    assert.ok(!stopOvers(r, CHAINS).some((s) => s.chainKey === last))
   })
 })
 
