@@ -249,7 +249,7 @@ test('a saved swap without its direction cannot be resumed', async (t) => {
 test('a saved swap the SDK no longer knows is reported with where it looked, and nothing is done', async (t) => {
   const { p, dir } = await provider(t, { stored: undefined })
   const c = context({ swapId: 'swap-1', dir: 'frombtc' })
-  await assert.rejects(p.resume!(c.ctx), new RegExp(`^Error: Atomiq has no swap swap-1 in its database \\(${dir.replace(/[/.]/g, '\\$&')}\\); check it by hand before doing anything else$`))
+  await assert.rejects(p.resume!(c.ctx), new RegExp(`^Error: Atomiq has no swap swap-1 in its database \\(${dir.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\); check it by hand before doing anything else$`))
   assert.equal(c.sent.length, 0)
 })
 
