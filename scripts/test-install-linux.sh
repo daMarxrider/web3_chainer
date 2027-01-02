@@ -34,8 +34,10 @@ bundle="$repo/apps/gui/src-tauri/target/release/bundle"
 
 # What runs inside each system, and the line that marks success.
 command_for() {
+  # Node.js from nodejs.org (where the distribution's is too old) has to belong to root.
+  local root_owned='{ [ ! -d /usr/local/lib/nodejs ] || [ -z "$(find /usr/local/lib/nodejs ! -user root -print -quit)" ] || { echo "Files under /usr/local/lib/nodejs do not belong to root"; exit 1; }; }'
   case "$mode" in
-    install) echo '/chainer/scripts/install-linux.sh && /root/.local/bin/chainer --help | head -n 1 && /chainer/scripts/install-linux.sh >/dev/null && echo TEST-OK' ;;
+    install) echo '/chainer/scripts/install-linux.sh && /root/.local/bin/chainer --help | head -n 1 && /chainer/scripts/install-linux.sh >/dev/null && '"$root_owned"' && echo TEST-OK' ;;
     desktop) echo '/chainer/scripts/install-linux.sh --desktop && cd /chainer && npm run desktop:build -w @chainer/gui -- --no-bundle && test -x apps/gui/src-tauri/target/release/chainer && echo TEST-OK' ;;
     packages)
       local check='missing="$(ldd /usr/bin/chainer | grep "not found" || true)"; [ -z "$missing" ] || { echo "$missing"; exit 1; }; echo "all libraries found"; echo TEST-OK'

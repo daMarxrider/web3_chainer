@@ -73,7 +73,8 @@ if [ "$(node_major)" -lt "$NODE_MAJOR" ]; then
   curl -fsSL -o "$tmp/$file" "$base/$file"
   echo "${line%% *}  $tmp/$file" | sha256sum -c -
   as_root mkdir -p /usr/local/lib/nodejs /usr/local/bin
-  as_root tar -xJf "$tmp/$file" -C /usr/local/lib/nodejs
+  # The installed files belong to root, not to the numeric owner recorded in the archive.
+  as_root tar -xJf "$tmp/$file" -C /usr/local/lib/nodejs --no-same-owner
   for tool in node npm npx; do
     as_root ln -sf "/usr/local/lib/nodejs/${file%.tar.xz}/bin/$tool" "/usr/local/bin/$tool"
   done
