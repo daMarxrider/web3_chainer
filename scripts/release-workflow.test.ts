@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 // The release workflow, split into what comes before the jobs and the text of each job.
-const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8')
+const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n') // git may use Windows line endings
 const [head, body] = workflow.split(/^jobs:\n/m) as [string, string]
 const jobs = new Map(
   body
