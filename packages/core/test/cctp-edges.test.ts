@@ -156,9 +156,97 @@ test('an attested burn not yet minted is waiting for the mint', async () => {
   assert.deepEqual(await statusWith({ messages: [{ status: 'complete' }] }), { state: 'pending', detail: 'Attested; waiting for the mint on the destination chain' })
 })
 
-test('a forwarding failure is reported with how the USDC can still be recovered', async () => {
-  const s = await statusWith({ messages: [{ status: 'complete', forwardState: 'failed' }] })
-  assert.deepEqual(s, { state: 'failed', detail: 'The Forwarding Service reported a failure; the USDC is burned and can still be minted by hand with the attestation' })
+// ---- minting by hand ----
+
+const NONCE = `0x${'5c'.repeat(32)}`
+/** A message from Base (6) to Arbitrum (3) with its nonce; the contract reads the same places. */
+const messageTo = (domain: number) => `0x00000001${'00000006'}${domain.toString(16).padStart(8, '0')}${NONCE.slice(2)}${'00'.repeat(40)}`
+
+/** A burn Circle attested but did not mint, and what the destination chain's contract says about its nonce. */
+function unminted(over: Record<string, unknown> = {}, nonceUsed: boolean | 'unreachable' = false) {
+  const asked: { to: string; data: string }[] = []
+  const api = iris([], { messages: [{ status: 'complete', message: messageTo(3), decodedMessage: { destinationDomain: '3' }, ...over }] })
+  const fetchFn = (async (input: string | Request, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : input
+    if (!url.startsWith('https://gas.node')) return api.fetchFn(url)
+    const { id, params } = JSON.parse(init?.body as string) as { id: number; params: [{ to: string; data: string }] }
+    asked.push(params[0])
+    if (nonceUsed === 'unreachable') return new Response('{}', { status: 400 })
+    return new Response(JSON.stringify({ jsonrpc: '2.0', id, result: `0x${(nonceUsed ? '1' : '0').padStart(64, '0')}` }))
+  }) as typeof fetch
+  const provider = cctpProvider(fetchFn, chains)
+  return { asked, status: () => provider.getStatus('0xabc', { srcDomain: 6, testnet: 0, expected: '1' }) }
+}
+const TRANSMITTER = '0x81D40F21F12A8F0E3252Bccb954D722d4c464B64'
+
+test('a forwarding failure names where the message and attestation are, the contract, the chain and the steps', async () => {
+  for (const used of [false, 'unreachable'] as const) {
+    const { state, detail = '', returned } = await unminted({ forwardState: 'FAILED' }, used).status()
+    assert.deepEqual([state, returned], ['failed', undefined])
+    for (const part of ['https://iris-api.circle.com/v2/messages/6?transactionHash=0xabc', 'receiveMessage', `${TRANSMITTER} on arb`, `/v2/reattest/${NONCE}`, 'resume the transfer']) assert.ok(detail.includes(part), `${part} in: ${detail}`)
+  }
+})
+
+test('a burn whose forwarding failed is done once the destination chain has used its nonce', async () => {
+  const at = unminted({ forwardState: 'FAILED' }, true)
+  assert.deepEqual(await at.status(), { state: 'done', detail: 'Minted on the destination chain' })
+  assert.equal(at.asked[0]?.to.toLowerCase(), TRANSMITTER.toLowerCase())
+  assert.ok(at.asked[0]?.data.endsWith(NONCE.slice(2)))
+})
+
+test('on a test network the other contract of Circle is asked and named', async () => {
+  const asked: string[] = []
+  const api = iris([], { messages: [{ status: 'complete', forwardState: 'FAILED', message: messageTo(3), decodedMessage: { destinationDomain: '3' } }] })
+  const fetchFn = ((input: string, init?: RequestInit) => {
+    if (!input.startsWith('https://gas.node')) return api.fetchFn(input)
+    const { id, params } = JSON.parse(init?.body as string) as { id: number; params: [{ to: string }] }
+    asked.push(params[0].to)
+    return Promise.resolve(new Response(JSON.stringify({ jsonrpc: '2.0', id, result: `0x${'0'.repeat(64)}` })))
+  }) as typeof fetch
+  const { detail } = await cctpProvider(fetchFn, chains).getStatus('0xabc', { srcDomain: 6, testnet: 1, expected: '1' })
+  const contract = '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275'
+  assert.deepEqual(asked.map((a) => a.toLowerCase()), [contract.toLowerCase()])
+  assert.ok(detail?.includes(`${contract} on arbs`), detail)
+})
+
+test('a used nonce says nothing when the message is for another chain or has no nonce yet', async () => {
+  const noNonceYet = messageTo(3).replace(NONCE.slice(2), '00'.repeat(32))
+  for (const message of [messageTo(2), noNonceYet, `0x${'00'.repeat(80)}`, '0x', 'not hex', undefined]) {
+    const at = unminted({ forwardState: 'FAILED', message }, true)
+    assert.deepEqual([(await at.status()).state, at.asked.length], ['failed', 0])
+  }
+})
+
+test('an attested burn that is not minted for ten minutes tells how to mint it, and ends when somebody did', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] })
+  for (const used of [false, true]) {
+    const at = unminted({}, used)
+    assert.deepEqual(await at.status(), { state: 'pending', detail: 'Attested; waiting for the mint on the destination chain' })
+    t.mock.timers.tick(9 * 60_000)
+    assert.equal((await at.status()).detail, 'Attested; waiting for the mint on the destination chain')
+    assert.equal(at.asked.length, 0)
+    t.mock.timers.tick(60_000)
+    const { state, detail } = await at.status()
+    assert.equal(state, used ? 'done' : 'pending')
+    assert.match(detail ?? '', used ? /^Minted on the destination chain$/ : /unusually long.*receiveMessage/)
+  }
+})
+
+test('a burn that waits long for its attestation is not called ready to mint', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] })
+  const at = unminted({ status: 'pending_confirmations' })
+  await at.status()
+  t.mock.timers.tick(60 * 60_000)
+  assert.deepEqual(await at.status(), { state: 'pending', detail: 'Waiting for the attestation' })
+})
+
+test('a failed mint to Solana points to the program, as no contract page can do it there', async () => {
+  const sol = chain('sol', 1151111081099710, false, 'solana')
+  const api = iris([], { messages: [{ status: 'complete', forwardState: 'FAILED', message: messageTo(5), decodedMessage: { destinationDomain: '5' } }] })
+  const { state, detail } = await cctpProvider(api.fetchFn, [...chains, sol]).getStatus('0xabc', { srcDomain: 6, testnet: 0, expected: '1' })
+  assert.equal(state, 'failed')
+  assert.match(detail ?? '', /receive_message of Circle's program CCTPV2Sm4/)
+  assert.match(detail ?? '', /token account must exist before that, or the mint fails.*spl-token create-account EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v --owner/)
 })
 
 test('a pending mint is waited for and a failed one is reported, also when Circle already names a transaction', async () => {

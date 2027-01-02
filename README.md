@@ -202,6 +202,8 @@ chainer resume 8e96ae89    # continue a run that stopped or failed
 
 Finished legs are never repeated. A leg that was interrupted in the middle of sending is never re-sent automatically; `resume` tells you to check the wallet's recent transactions first. The same goes for a leg whose money left and whose bridge then failed, or delivered another token than you asked for: `resume` only asks the bridge again and shows the transaction. It sends such a leg a second time only when the money is known to be back in your wallet (the transaction reverted, or the bridge reports the refund).
 
+When Circle has burned your USDC but does not mint it (direct CCTP), the app shows where the message and the attestation are and which contract takes them, and `resume` goes on once the mint is on the destination chain.
+
 ### Try it with test funds
 
 Step by step, with every faucet and what each one needs: [docs/TESTNET.md](docs/TESTNET.md).
