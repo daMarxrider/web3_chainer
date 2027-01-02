@@ -271,7 +271,7 @@ describe('the Transfer screen', { concurrency: 6, skip: browserMissing }, () => 
     const page = await transferScreen(t, world)
     await toReview(page)
     await page.waitFor('[...document.querySelectorAll("dialog[open] dt")].some((d) => d.textContent === "Gas top-up")')
-    assert.equal(await page.evaluate('[...document.querySelectorAll("dialog[open] dt")].find((d) => d.textContent === "Gas top-up").nextElementSibling.textContent'), "0.9 USDC into Base's coin after the transfer (the recipient has none there)")
+    assert.equal(await page.evaluate('[...document.querySelectorAll("dialog[open] dt")].find((d) => d.textContent === "Gas top-up").nextElementSibling.textContent'), "0.905666 USDC into Base's coin after the transfer (the recipient has none there)")
   })
 
   test('sending "all" says it sends the whole balance', async (t) => {

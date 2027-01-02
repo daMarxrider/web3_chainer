@@ -113,6 +113,21 @@ describe('remaining paths', { concurrency: 4 }, () => {
 
   const deposits = (r: Run) => r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).length
 
+  /** Like viaEthereum, with a bridge that keeps `keeps` base units of every gas transfer to Ethereum. */
+  const gasFee = (keeps: string) => viaEthereum({ routes: viaEthereum().routes!.map((r) => (r.to === 'ETH@eth' ? { ...r, keeps } : r)) })
+
+  test('the gas for a stop-over allows for the bridge’s fee', async (t) => {
+    const r = await chainer(await home(t), gasFee('200000'), [...toLink, '--dry-run'])
+    // Twice the quoted $0.10 has to arrive, with 0.2 USDC of fee and the slippage on top: $0.40.
+    assert.match(r.out, /^Gas ahead: about \$0\.40 of USDC -> ETH on eth/m)
+  })
+
+  test('nothing is sent when the fee for the stop-over’s gas is out of proportion, as the main transfer would be stuck there', async (t) => {
+    const r = await chainer(await home(t), gasFee('450000'), [...toLink, '--yes'])
+    assert.match(lastError(r.err) ?? '', /^Error: Cannot send gas ahead to Ethereum: the fees are out of proportion, more than 3 times as much would have to be sent for \$0\.20 of gas/)
+    assert.deepEqual([r.code, r.broadcasts], [1, []])
+  })
+
   test('a stop-over gas transfer that fails stops the command before the main transfer', async (t) => {
     const r = await chainer(await home(t), viaEthereum({ status: 'FAILED' }), [...toLink, '--yes'])
     assert.deepEqual([r.code, lastError(r.err), deposits(r)], [1, 'Error: The gas for eth did not arrive, so the main transfer was not started', 1])
