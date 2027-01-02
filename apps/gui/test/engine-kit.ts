@@ -50,7 +50,7 @@ export const scheduler = await import('../src/scheduler.ts')
 
 /** Transactions to the bridge itself, without the token approvals. */
 export const deposits = () =>
-  net.log.flatMap((l) => (l.kind === 'broadcast' ? [{ chain: l.chain, ...parseTransaction(l.raw as Hex) }] : [])).filter((x) => x.data === '0xdeadbeef')
+  net.log.flatMap((l) => (l.kind === 'broadcast' ? [{ chain: l.chain, ...parseTransaction(l.raw as Hex) }] : [])).filter((x) => x.data?.startsWith('0xdeadbeef'))
 
 export async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
   for (let i = 0; i < 400; i++) {

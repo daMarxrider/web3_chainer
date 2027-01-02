@@ -410,6 +410,7 @@ chainer is independent software. It is not affiliated with, endorsed by or opera
 - **[LI.FI](https://li.fi)** for route searches and bridge transactions, through its public API without an account.
   - chainer provides this integration independently of LI.FI and without any association to it.
   - The LI.FI smart contracts are non-custodial: neither LI.FI nor chainer holds your funds at any time.
+  - Before signing, the app holds what LI.FI returns against the transfer you confirmed: tokens, chains, amount, sender, recipient, contract and extra costs. A transaction on Solana is run on your node first, without being sent. The contract addresses come from LI.FI too, so this finds mistakes, not every manipulation of its server.
   - Those contracts forward to third-party contracts (bridges and exchanges), which carry out the transfers you start.
   - LI.FI does not warrant the availability, reliability or operability of those third-party contracts at any time.
   - LI.FI's [terms and conditions](https://li.fi/legal/terms-and-conditions) apply to your use of its contracts. Under them you confirm that you are not a US citizen or resident, are not under sanctions or in a comprehensively sanctioned country, and that your use is lawful. chainer does not check any of this; it is for you to know whether you may use LI.FI.

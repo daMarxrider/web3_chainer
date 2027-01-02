@@ -38,7 +38,7 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
   function lifi(url: URL, body: unknown): Response | undefined {
     const p = url.pathname
     if (p === '/v1/chains') {
-      return json({ chains: world.chains.map((c) => ({ chainType: c.svm ? 'SVM' : 'EVM', key: c.key, id: c.id, name: c.name, mainnet: c.mainnet ?? true, multicallAddress: MULTICALL, nativeToken: lifiToken(native(c.key)), metamask: { rpcUrls: [`https://rpc-${c.key}.fake`] } })) })
+      return json({ chains: world.chains.map((c) => ({ chainType: c.svm ? 'SVM' : 'EVM', key: c.key, id: c.id, name: c.name, mainnet: c.mainnet ?? true, multicallAddress: MULTICALL, ...(c.svm ? {} : { diamondAddress: DIAMOND }), nativeToken: lifiToken(native(c.key)), metamask: { rpcUrls: [`https://rpc-${c.key}.fake`] } })) })
     }
     if (p === '/v1/token') {
       const c = chainById(url.searchParams.get('chain')!)
@@ -53,7 +53,7 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
     }
     if (p === '/v1/advanced/routes') {
       if (world.routesError) return json({ message: world.routesError.message }, world.routesError.status)
-      const r = body as { fromChainId: number; toChainId: number; fromTokenAddress: string; toTokenAddress: string; fromAmount: string; options: { bridges: { allow?: string[]; deny?: string[] } } }
+      const r = body as { fromChainId: number; toChainId: number; fromTokenAddress: string; toTokenAddress: string; fromAmount: string; fromAddress: string; toAddress: string; options: { bridges: { allow?: string[]; deny?: string[] } } }
       const routes = (world.routes ?? [])
         .filter((w) => {
           const [from, to] = [parseSpec(w.from), parseSpec(w.to)]
@@ -65,7 +65,7 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
           const toAmount = (BigInt(r.fromAmount) * BigInt(Math.round(w.rate * 1e6)) * 10n ** BigInt(to.decimals)) / (1_000_000n * 10n ** BigInt(from.decimals))
           const step = {
             tool: w.tool,
-            action: { fromToken: lifiToken(from), toToken: lifiToken(to), fromChainId: r.fromChainId, toChainId: r.toChainId, fromAmount: r.fromAmount },
+            action: { fromToken: lifiToken(from), toToken: lifiToken(to), fromChainId: r.fromChainId, toChainId: r.toChainId, fromAmount: r.fromAmount, fromAddress: r.fromAddress, toAddress: r.toAddress },
             estimate: {
               approvalAddress: DIAMOND,
               toAmount: toAmount.toString(),
@@ -81,10 +81,12 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
       return json({ routes })
     }
     if (p === '/v1/advanced/stepTransaction') {
-      const step = body as { action: { fromToken: { address: string }; fromAmount: string }; estimate: { toAmount: string } }
+      const step = body as { action: { fromToken: { address: string }; fromAmount: string; toAddress: string }; estimate: { toAmount: string } }
       promised = step.estimate.toAmount
       const value = step.action.fromToken.address === ZERO ? `0x${BigInt(step.action.fromAmount).toString(16)}` : '0x0'
-      return json({ ...step, transactionRequest: { to: DIAMOND, data: '0xdeadbeef', value, gasLimit: '0x493e0' } })
+      // As in real ones, an EVM recipient can be read in the data.
+      const recipient = /^0x/.test(step.action.toAddress) ? step.action.toAddress.slice(2).toLowerCase().padStart(64, '0') : ''
+      return json({ ...step, transactionRequest: { to: DIAMOND, data: `0xdeadbeef${recipient}`, value, gasLimit: '0x493e0' } })
     }
     if (p === '/v1/status') {
       const received = world.received === 'unreported' ? undefined : (world.received ?? promised)
