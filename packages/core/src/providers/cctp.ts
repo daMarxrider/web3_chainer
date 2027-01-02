@@ -294,7 +294,7 @@ export function cctpProvider(fetchFn: FetchFn, chains: Chain[]): BridgeProvider 
 
       const to = CCTP_CHAINS.find((c) => String(c.domain) === message.decodedMessage?.destinationDomain && c.testnet === !!ref.testnet)
       const chain = chains.find((c) => c.id === to?.id)
-      const target: MintTarget | undefined = chain && to && { chain, domain: to.domain }
+      const target: MintTarget | undefined = chain && to && { chain, domain: to.domain, usdc: to.usdc }
       const mintedAnyway = async () => !!target && (await isMinted(fetchFn, target, message.message))
       const byHand: TransferStatus = { state: 'done', detail: 'Minted on the destination chain' }
 

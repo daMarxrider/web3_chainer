@@ -18,6 +18,8 @@ export interface MintTarget {
   chain: Chain
   /** Circle's domain number for the chain. */
   domain: number
+  /** The USDC contract, or mint on Solana. */
+  usdc: string
 }
 
 /** The nonce of an attested message for this domain: version, source and destination domain (4 bytes each), then 32 bytes of nonce. */
@@ -45,8 +47,8 @@ export async function isMinted(fetchFn: FetchFn, { chain, domain }: MintTarget, 
 export function mintByHand(target: MintTarget | undefined, messageUrl: string, message: string | null | undefined): string {
   const data = `The message and the attestation it takes are at ${messageUrl}`
   if (!target) return `${data} (the destination chain is not known to this app)`
-  const { chain, domain } = target
-  if (chain.family === 'solana') return `${data}. On ${chain.name} the mint is the instruction receive_message of Circle's program CCTPV2Sm4AdWt5296sk4P66VBZ7bEhcARwFaaS9YPbeC; Circle describes it at https://developers.circle.com/cctp/references/solana-programs`
+  const { chain, domain, usdc } = target
+  if (chain.family === 'solana') return `${data}. On ${chain.name} the mint is the instruction receive_message of Circle's program CCTPV2Sm4AdWt5296sk4P66VBZ7bEhcARwFaaS9YPbeC; Circle describes it at https://developers.circle.com/cctp/references/solana-programs. The recipient's USDC token account must exist before that, or the mint fails: any wallet makes one by sending the recipient a little USDC on ${chain.name}, or with "spl-token create-account ${usdc} --owner <address of the recipient>". Then resume the transfer`
   const nonce = nonceOf(message, domain)
   const reattest = nonce ? ` (if it says that the message has expired, request a new attestation first: POST ${new URL(messageUrl).origin}/v2/reattest/${nonce})` : ''
   return `${data}. Call receiveMessage with these two on Circle's contract ${chain.testnet ? MESSAGE_TRANSMITTER.testnet : MESSAGE_TRANSMITTER.mainnet} on ${chain.name}, for example on its page in a block explorer${reattest}. Any wallet with ${chain.nativeSymbol} for gas there can do it, and the USDC always goes to the recipient of this transfer. Then resume the transfer`
