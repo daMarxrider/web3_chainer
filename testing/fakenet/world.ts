@@ -31,6 +31,8 @@ export interface WorldRoute {
   tool: string
   /** Share of the input that arrives, e.g. 0.99. */
   rate: number
+  /** Base units of the input the bridge keeps before the rate applies; it gives no route for an amount that does not exceed it. */
+  keeps?: string
   feeUsd?: number
   gasUsd?: number
   seconds?: number

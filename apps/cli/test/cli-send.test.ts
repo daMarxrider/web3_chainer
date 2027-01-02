@@ -158,14 +158,49 @@ describe('sending and following runs', { concurrency: 4 }, () => {
     })
 
   test('a recipient without gas on the destination gets a top-up, shown before sending', async (t) => {
-    // 1 gwei x 150 000 gas = 0.00015 ETH = $0.45, twice = $0.90 = 0.9 USDC
+    // 1 gwei x 150 000 gas = 0.00015 ETH = $0.45, twice = $0.90 = 0.9 USDC, and what the rate and the slippage take
     const r = await chainer(await home(t), noGasOnBase(), [...send100, '--dry-run'])
-    assert.match(r.out, /^Extra: {5}0\.9 USDC -> ETH on Base after the transfer \(the recipient has none\), via lifi\/stargate, gas and fees \$0\.10$/m)
+    assert.match(r.out, /^Extra: {5}0\.905666 USDC -> ETH on Base after the transfer \(the recipient has none\), via lifi\/stargate, gas and fees \$0\.10$/m)
   })
 
   test('a top-up is sent after the main transfer', async (t) => {
     const r = await chainer(await home(t), noGasOnBase(), [...send100, '--yes'])
-    assert.deepEqual([r.out.includes('Gas top-up: 0.9 USDC -> ETH on bas'), r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).length], [true, 2])
+    assert.deepEqual([r.out.includes('Gas top-up: 0.905666 USDC -> ETH on bas'), r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).length], [true, 2])
+  })
+
+  test('a top-up allows for the bridge’s fee, so that the gas itself arrives', async (t) => {
+    const world = noGasOnBase()
+    world.routes![1]!.keeps = '1000000'
+    const r = await chainer(await home(t), world, [...send100, '--yes'])
+    const sent = Number(/^Extra: {5}(\S+) USDC/m.exec(r.out)?.[1])
+    // $0.90 of gas at worst: the fee of 1 USDC and the slippage come on top.
+    assert.ok(((sent - 1) * 0.999 * 0.995) >= 0.9 && sent < 2, `${sent} USDC sent`)
+    assert.match(r.out, new RegExp(`^Gas top-up: ${String(sent)} USDC -> ETH on bas$`, 'm'))
+  })
+
+  test('a top-up whose fee is out of proportion is left out with the reason, and the transfer goes ahead', async (t) => {
+    const world = noGasOnBase()
+    world.routes![1]!.keeps = '2000000'
+    const r = await chainer(await home(t), world, [...send100, '--yes'])
+    assert.match(r.out, /^No gas top-up: the fees are out of proportion, more than 3 times as much/m)
+    assert.equal(r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).length, 1)
+  })
+
+  test('a transfer too small for a top-up with its fee gets none, with the reason', async (t) => {
+    const world = noGasOnBase()
+    world.routes![1]!.keeps = '1000000'
+    const r = await chainer(await home(t), world, ['send', '3', 'USDC', 'arb', 'bas', '--dry-run'])
+    assert.match(r.out, /^No gas top-up: the transfer is too small to add what would have to be sent for \$0\.90 of gas to arrive after the fees\.$/m)
+  })
+
+  test('USDC to a chain that pays gas in USDC brings its own gas: no top-up', async (t) => {
+    const world = noGasOnBase()
+    world.chains.push({ key: 'arc', id: 990005, name: 'Arc', coin: 'USDC', price: 1 })
+    world.tokens = [...world.tokens, { chain: 'arc', symbol: 'USDC', address: '0x3600000000000000000000000000000000000000', decimals: 6, price: 1 }]
+    world.routes!.push({ from: 'USDC@arb', to: '0x3600000000000000000000000000000000000000@arc', tool: 'stargate', rate: 0.999 })
+    const r = await chainer(await home(t), world, ['send', '100', 'USDC', 'arb', '0x3600000000000000000000000000000000000000', 'arc', '--yes'])
+    assert.match(r.out, /^No gas top-up: the transfer already delivers the destination coin\.$/m)
+    assert.equal(r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).length, 1)
   })
 
   test('--gas-topup off sends no top-up', async (t) => {
@@ -173,9 +208,9 @@ describe('sending and following runs', { concurrency: 4 }, () => {
     assert.equal(r.out.includes('Extra:'), false)
   })
 
-  test('a fixed top-up is used as given', async (t) => {
+  test('a fixed top-up is what arrives at worst', async (t) => {
     const r = await chainer(await home(t), noGasOnBase(), [...send100, '--dry-run', '--gas-topup', '$3'])
-    assert.match(r.out, /^Extra: {5}3 USDC -> ETH/m)
+    assert.match(r.out, /^Extra: {5}3\.018885 USDC -> ETH/m)
   })
 
   test('a top-up without a route says so and the transfer still goes ahead', async (t) => {

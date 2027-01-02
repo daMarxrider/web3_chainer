@@ -60,9 +60,10 @@ export function fakeNetwork(world: World, log: (line: LogLine) => void): (url: s
           return chainByKey(from.chain)!.id === r.fromChainId && chainByKey(to.chain)!.id === r.toChainId && from.address.toLowerCase() === r.fromTokenAddress.toLowerCase() && to.address.toLowerCase() === r.toTokenAddress.toLowerCase()
         })
         .filter((w) => !r.options.bridges.deny?.includes(w.tool) && (!r.options.bridges.allow || r.options.bridges.allow.includes(w.tool)))
+        .filter((w) => BigInt(r.fromAmount) > BigInt(w.keeps ?? 0))
         .map((w) => {
           const [from, to] = [parseSpec(w.from), parseSpec(w.to)]
-          const toAmount = (BigInt(r.fromAmount) * BigInt(Math.round(w.rate * 1e6)) * 10n ** BigInt(to.decimals)) / (1_000_000n * 10n ** BigInt(from.decimals))
+          const toAmount = ((BigInt(r.fromAmount) - BigInt(w.keeps ?? 0)) * BigInt(Math.round(w.rate * 1e6)) * 10n ** BigInt(to.decimals)) / (1_000_000n * 10n ** BigInt(from.decimals))
           const step = {
             tool: w.tool,
             action: { fromToken: lifiToken(from), toToken: lifiToken(to), fromChainId: r.fromChainId, toChainId: r.toChainId, fromAmount: r.fromAmount, fromAddress: r.fromAddress, toAddress: r.toAddress },

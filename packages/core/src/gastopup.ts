@@ -1,7 +1,7 @@
 import { createPublicClient, http } from 'viem'
 import type { Route } from './pipeline.ts'
 import type { GasTopUpSetting } from './settings.ts'
-import { isNative } from './tokens.ts'
+import { isGasCoin } from './tokens.ts'
 import type { Chain, FetchFn, Token } from './types.ts'
 
 export interface GasTopUp {
@@ -105,10 +105,13 @@ export function gasTopUpUsd(setting: GasTopUpSetting, estimate: GasEstimate | un
  * A small extra transfer into the destination's own coin, for a recipient that has none there
  * and so could not move what arrives. Returns no top-up (with the reason in `why`) whenever it
  * is off, not needed, or cannot be paid for on top of the main transfer.
+ *
+ * `amount` is worth `usd` before the bridge's fees: sizeGasTransfer then makes it large enough for `usd` to arrive.
  */
 export function planGasTopUp(setting: GasTopUpSetting, input: GasTopUpInput): { topUp?: GasTopUp; why?: string } {
   if (setting.mode === 'off') return {}
-  if (isNative(input.destination)) return { why: 'the transfer already delivers the destination coin' }
+  // Also on chains like Arc, whose coin is a token (USDC): the coin was looked up by the symbol the chain gives it.
+  if (isGasCoin(input.destination, { nativeSymbol: input.destNative.symbol })) return { why: 'the transfer already delivers the destination coin' }
   if (input.destNativeBalance > 0n) return { why: 'the recipient already has gas on the destination' }
   const { usd, why } = gasTopUpUsd(setting, input.estimatedGas)
   if (!usd) return { why }
@@ -118,6 +121,101 @@ export function planGasTopUp(setting: GasTopUpSetting, input: GasTopUpInput): { 
   if (amount * 2n > input.mainAmount) return { why: 'the transfer is too small to add the extra amount' }
   if (input.mainAmount + amount > input.sourceBalance) return { why: 'the wallet cannot pay the extra amount on top of the transfer' }
   return { topUp: { from: input.source, to: input.destNative, amount, usd } }
+}
+
+// ---- the fees of the extra transfer --------------------------------------------
+
+/**
+ * The most the extra transfer may send, as a multiple of the gas that has to arrive. At 3, the fees taken out
+ * of it may be up to twice the gas itself. Above that they are out of proportion and nothing extra is sent: the
+ * user is told, and can ask for more gas at once, which the same fee then delivers. Gas paid on the source chain
+ * is not part of this; it is quoted on top of the amount.
+ */
+export const MAX_SENT_PER_GAS = 3
+
+/** Amounts quoted at most while looking for the right one; one to three are normal. */
+const MAX_GAS_QUOTES = 5
+
+/** What is missing is raised by this much more, because part of the fees grows with the amount. */
+const RAISE_MARGIN = 1.05
+
+export interface GasTransferInput {
+  /** What is sent, with its price. */
+  source: Token
+  /** The coin that has to arrive. */
+  native: Token
+  /** The value of the gas that has to arrive. */
+  usd: number
+  /** The most of `source` the wallet can send on top of the main transfer. */
+  spendable: bigint
+  /** Amount of the main transfer, for an extra that may be at most half of it (the recipient's top-up). */
+  mainAmount?: bigint
+  /** The user's limit per transfer; null when there is none. */
+  limitUsd: number | null
+  /** Routes for an amount, best first. Throws or returns none when there is no route. */
+  quote(amount: bigint): Promise<Route[]>
+}
+
+const dollars = (n: number) => (n < 0.01 ? 'less than $0.01' : `$${n.toFixed(2)}`)
+
+/** USD value of the least a route delivers, or undefined when nobody knows a price for it. */
+function worstUsd(route: Route, native: Token): number | undefined {
+  const last = route.legs[route.legs.length - 1]!
+  if (native.priceUsd) return (Number(last.toAmountMin) / 10 ** native.decimals) * native.priceUsd
+  return last.toAmountUsd && last.toAmount > 0n ? (last.toAmountUsd * Number(last.toAmountMin)) / Number(last.toAmount) : undefined
+}
+
+/**
+ * Finds the route for an extra gas transfer of which at least `usd` arrives after the fees, going by the
+ * guaranteed minimum of the quote and not by the expected amount. Returns the reason instead when more would
+ * have to be sent than is allowed, and neither when there is no route.
+ */
+export async function sizeGasTransfer(input: GasTransferInput): Promise<{ route?: Route; why?: string }> {
+  const { source, native, usd } = input
+  const price = source.priceUsd
+  if (!price) return { why: `the price of ${source.symbol} is unknown, so the extra amount cannot be worked out` }
+  const worth = (value: number) => BigInt(Math.ceil((value / price) * 10 ** source.decimals))
+  const goal = `for ${dollars(usd)} of gas to arrive after the fees`
+  const caps = [
+    { most: worth(usd * MAX_SENT_PER_GAS), why: `the fees are out of proportion, more than ${MAX_SENT_PER_GAS} times as much would have to be sent ${goal}; a higher gas top-up setting makes up for them` },
+    { most: worth(MAX_GAS_TOP_UP_USD), why: `more than the $${MAX_GAS_TOP_UP_USD} allowed for gas would have to be sent ${goal}` },
+    { most: input.spendable, why: `the wallet cannot pay what would have to be sent on top of the transfer ${goal}` },
+  ]
+  if (input.mainAmount !== undefined) caps.push({ most: input.mainAmount / 2n, why: `the transfer is too small to add what would have to be sent ${goal}` })
+  if (input.limitUsd !== null) caps.push({ most: worth(input.limitUsd), why: `more than your limit of $${input.limitUsd.toFixed(2)} per transfer would have to be sent ${goal}` })
+  const cap = caps.reduce((a, b) => (b.most < a.most ? b : a))
+
+  let amount = worth(usd)
+  // Set while asking for the most that may be sent, because the first amount had no quote.
+  let atMost = false
+  for (let n = 1; n <= MAX_GAS_QUOTES; n++) {
+    if (amount > cap.most) return { why: cap.why }
+    const retry = n === 1 && amount < cap.most
+    let routes: Route[] = []
+    try {
+      routes = await input.quote(amount)
+    } catch (err) {
+      if (!retry) throw err
+    }
+    if (routes.length === 0) {
+      if (!retry) return {}
+      // A bridge quotes nothing below its own fee. The largest allowed amount shows the fee; then it comes down.
+      amount = cap.most
+      atMost = true
+      continue
+    }
+    const arrivals = routes.flatMap((route) => {
+      const arrives = worstUsd(route, native)
+      return arrives === undefined ? [] : [{ route, arrives }]
+    })
+    if (arrivals.length === 0) return { why: `the price of ${native.symbol} is unknown, so it cannot be checked how much gas would arrive` }
+    const enough = arrivals.find((a) => a.arrives >= usd)
+    if (enough && !atMost) return { route: enough.route }
+    if (enough) amount -= BigInt(Math.floor(((enough.arrives - usd) / price) * 10 ** source.decimals))
+    else amount += worth((usd - Math.max(...arrivals.map((a) => a.arrives))) * RAISE_MARGIN)
+    atMost = false
+  }
+  return { why: 'the quotes changed too much to work out the amount' }
 }
 
 // ---- stop-over chains --------------------------------------------------------
@@ -135,12 +233,12 @@ export interface StopOver {
 
 /**
  * The stop-over chains of a route that need gas sent ahead: every chain between two legs where
- * the arriving token is not the chain's own coin (that one pays for the next leg by itself).
+ * the arriving token is not what gas is paid with there (that one pays for the next leg by itself).
  */
-export function stopOvers(route: { legs: { request: { from: Token; to: Token; toAddress: string }; costUsd: number }[] }): StopOver[] {
+export function stopOvers(route: { legs: { request: { from: Token; to: Token; toAddress: string }; costUsd: number }[] }, chains: Pick<Chain, 'key' | 'nativeSymbol'>[]): StopOver[] {
   const found: StopOver[] = []
   route.legs.slice(0, -1).forEach((q, i) => {
-    if (isNative(q.request.to)) return
+    if (isGasCoin(q.request.to, chains.find((c) => c.key === q.request.to.chainKey)!)) return
     found.push({ chainKey: q.request.to.chainKey, address: q.request.toAddress, arriving: q.request.to, nextCostUsd: route.legs[i + 1]!.costUsd })
   })
   return found
@@ -158,6 +256,7 @@ export function stopOverUsd(setting: GasTopUpSetting, stop: StopOver, estimate: 
 export interface StopTopUp {
   stop: StopOver
   route: Route
+  /** Value of what is sent, which covers the fees too. */
   usd: number
 }
 

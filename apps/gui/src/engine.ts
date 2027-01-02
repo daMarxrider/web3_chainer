@@ -32,6 +32,7 @@ import {
   planSweepGas,
   sameStop,
   spentOnGas,
+  sizeGasTransfer,
   stopOverUsd,
   stopOvers,
   transitAllowed,
@@ -336,13 +337,18 @@ class Engine {
   private async stopsWithoutGas(route: Route): Promise<{ stop: StopOver; chain: Chain; native: Token }[]> {
     const chains = await this.chains()
     const found: { stop: StopOver; chain: Chain; native: Token }[] = []
-    for (const stop of stopOvers(route)) {
+    for (const stop of stopOvers(route, chains)) {
       const chain = chains.find((c) => c.key === stop.chainKey)!
       const native = await lifiToken(withTimeout, chain, chain.nativeSymbol)
       const [have] = await this.adapterFor(chain).getBalances(stop.address, [native])
       if (have === 0n) found.push({ stop, chain, native })
     }
     return found
+  }
+
+  /** The user's limit per transfer in USD; it is for real money, so test mode has none. */
+  private transferLimit(): number | null {
+    return this.testMode ? null : this.settings.maxUsdPerTransfer
   }
 
   /**
@@ -365,17 +371,15 @@ class Engine {
       if (!price) throw new Error(`Cannot send gas ahead to ${chain.name}: the price of ${first.from.symbol} is unknown`)
       const amount = BigInt(Math.ceil((usd / price) * 10 ** first.from.decimals))
       if (spent + amount > sourceBalance) throw new Error(`The wallet cannot pay the gas for ${chain.name} (about ${usd.toFixed(2)} USD) on top of the transfer; send a smaller amount, or turn the gas top-up off in Settings`)
-      spent += amount
       // The transfer to the stop-over address has to be one leg, or it would need stop-overs of its own.
-      let candidates: Route[]
-      try {
-        candidates = (await this.findRoutes(first.from, native, amount, stop.address)).routes
-      } catch (err) {
-        throw new Error(`Cannot send gas ahead to ${chain.name}: ${(err as Error).message}. Turn the gas top-up off in Settings or get some ${chain.nativeSymbol} there first.`)
-      }
-      const direct = candidates.find((r) => r.legs.length === 1)
-      if (!direct) throw new Error(`No direct route to send gas ahead to ${chain.name}; turn the gas top-up off in Settings or use a seed phrase wallet`)
-      found.push({ stop, route: direct, usd })
+      const quote = async (a: bigint) => (await this.findRoutes(first.from, native, a, stop.address)).routes.filter((r) => r.legs.length === 1)
+      // Without enough gas there the main transfer would be stuck on the way, so it is not started then.
+      const sized = await sizeGasTransfer({ source: first.from, native, usd, spendable: sourceBalance - spent, limitUsd: this.transferLimit(), quote }).catch((err: unknown) => ({ route: undefined, why: (err as Error).message }))
+      if (sized.why) throw new Error(`Cannot send gas ahead to ${chain.name}: ${sized.why}. Turn the gas top-up off in Settings or get some ${chain.nativeSymbol} there first.`)
+      if (!sized.route) throw new Error(`No direct route to send gas ahead to ${chain.name}; turn the gas top-up off in Settings or use a seed phrase wallet`)
+      const sent = sized.route.legs[0]!.request.amount
+      spent += sent
+      found.push({ stop, route: sized.route, usd: (Number(sent) / 10 ** first.from.decimals) * price })
     }
     return found
   }
@@ -394,8 +398,9 @@ class Engine {
     const { topUp, why } = planGasTopUp(setting, { source: first.from, destination: last.to, destNative, destNativeBalance: have!, mainAmount, sourceBalance, estimatedGas })
     if (!topUp) return { note: why }
     try {
-      const routes = (await this.findRoutes(first.from, destNative, topUp.amount, last.toAddress)).routes
-      return { route: routes[0], note: routes[0] ? undefined : 'no route for it' }
+      const quote = async (amount: bigint) => (await this.findRoutes(first.from, destNative, amount, last.toAddress)).routes
+      const { route: found, why: tooMuch } = await sizeGasTransfer({ source: first.from, native: destNative, usd: topUp.usd, spendable: sourceBalance - mainAmount, mainAmount, limitUsd: this.transferLimit(), quote })
+      return { route: found, note: found ? undefined : (tooMuch ?? 'no route for it') }
     } catch (err) {
       return { note: `no route for it (${(err as Error).message})` }
     }
@@ -548,7 +553,7 @@ class Engine {
   /** Plans the gas every transfer of a sweep sends ahead, for the confirmation (see planSweepGas in the core). */
   async planSweepGas(plan: SweepPlan): Promise<SweepPlan> {
     return planSweepGas(plan, async ({ route }, covered) => {
-      if (stopOvers(route).length === 0) return []
+      if (stopOvers(route, await this.chains()).length === 0) return []
       return (await this.planGas(route, route.legs[0]!.request.amount, await this.sourceBalance(route), { covered })).stops
     })
   }

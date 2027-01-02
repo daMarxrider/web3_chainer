@@ -67,6 +67,7 @@ import {
   confirmedStops,
   sameStop,
   spentOnGas,
+  sizeGasTransfer,
   stopOverUsd,
   stopOvers,
   type StopOver,
@@ -632,7 +633,10 @@ async function gasTopUpRoute(plan: Plan, sourceBalance: bigint, override?: strin
     return undefined
   }
   try {
-    return (await search({ ...plan, request: { ...request, to: destNative, amount: topUp.amount } }))[0]
+    const quote = (amount: bigint) => search({ ...plan, request: { ...request, to: destNative, amount } })
+    const sized = await sizeGasTransfer({ source: request.from, native: destNative, usd: topUp.usd, spendable: sourceBalance - request.amount, mainAmount: request.amount, limitUsd: transferLimit(), quote })
+    if (!sized.route) out(`No gas top-up: ${sized.why ?? 'no route for it'}.`)
+    return sized.route
   } catch (err) {
     out(`No gas top-up: no route for it (${(err as Error).message}).`)
     return undefined
@@ -653,6 +657,9 @@ async function runGasTopUp(route: Route | undefined, wallet: string): Promise<vo
   }
 }
 
+/** The user's limit per transfer in USD; it is for real money, so test networks have none. */
+const transferLimit = () => (opts.testnet ? null : settings.maxUsdPerTransfer)
+
 /** The gas top-up setting for this run: the saved one, or --gas-topup. */
 const gasSetting = () => (opts['gas-topup'] ? parseGasTopUp(opts['gas-topup'], settings.gasTopUp) : settings.gasTopUp)
 
@@ -660,7 +667,7 @@ const gasSetting = () => (opts['gas-topup'] ? parseGasTopUp(opts['gas-topup'], s
 async function stopsWithoutGas(route: Route): Promise<{ stop: StopOver; chain: Chain; native: Token }[]> {
   const chains = await allChains()
   const found: { stop: StopOver; chain: Chain; native: Token }[] = []
-  for (const stop of stopOvers(route)) {
+  for (const stop of stopOvers(route, chains)) {
     const chain = chains.find((c) => c.key === stop.chainKey)!
     const native = await lifiToken(fetchFn, chain, chain.nativeSymbol)
     const [have] = await adapterFor(chain).getBalances(stop.address, [native])
@@ -692,17 +699,16 @@ async function stopOverTopUps(route: Route, sourceBalance: bigint, mainAmount: b
     if (!price) throw new Error(`Cannot send gas ahead to ${chain.name}: the price of ${first.from.symbol} is unknown`)
     const amount = BigInt(Math.ceil((usd / price) * 10 ** first.from.decimals))
     if (spent + amount > sourceBalance) throw new Error(`The wallet cannot pay the gas for ${chain.name} (about ${usd.toFixed(2)} USD) on top of the transfer; send a smaller amount, or turn the gas top-up off`)
-    spent += amount
+    const wallet = await walletNameFor(first.fromAddress)
     // The transfer to the stop-over address must be one leg, or it would need stop-overs of its own.
-    let candidates: Route[]
-    try {
-      candidates = await search({ request: { ...first, to: native, amount, toAddress: stop.address }, fromChain: chains.find((c) => c.key === first.from.chainKey)!, toChain: chain, wallet: await walletNameFor(first.fromAddress) })
-    } catch (err) {
-      throw new Error(`Cannot send gas ahead to ${chain.name}: ${(err as Error).message}. Turn the gas top-up off (--gas-topup off) or get some ${chain.nativeSymbol} there first.`)
-    }
-    const direct = candidates.find((r) => r.legs.length === 1)
-    if (!direct) throw new Error(`No direct route to send gas ahead to ${chain.name}; turn the gas top-up off or use a seed phrase wallet`)
-    found.push({ stop, route: direct, usd })
+    const quote = async (a: bigint) => (await search({ request: { ...first, to: native, amount: a, toAddress: stop.address }, fromChain: chains.find((c) => c.key === first.from.chainKey)!, toChain: chain, wallet })).filter((r) => r.legs.length === 1)
+    // Without enough gas there the main transfer would be stuck on the way, so it is not started then.
+    const sized = await sizeGasTransfer({ source: first.from, native, usd, spendable: sourceBalance - spent, limitUsd: transferLimit(), quote }).catch((err: unknown) => ({ route: undefined, why: (err as Error).message }))
+    if (sized.why) throw new Error(`Cannot send gas ahead to ${chain.name}: ${sized.why}. Turn the gas top-up off (--gas-topup off) or get some ${chain.nativeSymbol} there first.`)
+    if (!sized.route) throw new Error(`No direct route to send gas ahead to ${chain.name}; turn the gas top-up off or use a seed phrase wallet`)
+    const sent = sized.route.legs[0]!.request.amount
+    spent += sent
+    found.push({ stop, route: sized.route, usd: (Number(sent) / 10 ** first.from.decimals) * price })
   }
   return found
 }
