@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, describe, test } from 'node:test'
 import { browserMissing, lazyBrowser, ME, setUpApp, unlock, type Page } from './harness.ts'
-import { standardWorld, TOKENS } from './worlds.ts'
+import { coinOverEthereum, standardWorld, TOKENS } from './worlds.ts'
 import type { World } from '../../../../testing/fakenet/world.ts'
 
 const b = lazyBrowser()
@@ -32,7 +32,7 @@ const sweepWorld = (over: Partial<World> = {}) =>
   })
 const errorIs = (page: Page, text: string) => page.waitFor(`document.querySelector("#sheet .form-error")?.textContent === ${JSON.stringify(text)}`)
 const savedRoute = (over: Record<string, unknown> = {}) => ({ 'chainer/routes/nightly.json': JSON.stringify({ kind: 'transfer', name: 'nightly', createdAt: '2026-11-26T00:00:00.000Z', wallet: 'main', from: 'USDC@arb', to: 'USDC@bas', amount: '100000000', via: 'lifi/stargate', fallback: false, ...over }) })
-const savedSweep = () => ({ 'chainer/routes/tidy.json': JSON.stringify({ kind: 'sweep', name: 'tidy', createdAt: '2026-11-26T00:00:00.000Z', wallet: 'main', fromChain: 'arb', toChain: 'bas', tokens: ['USDC'] }) })
+const savedSweep = (tokens = ['USDC']) => ({ 'chainer/routes/tidy.json': JSON.stringify({ kind: 'sweep', name: 'tidy', createdAt: '2026-11-26T00:00:00.000Z', wallet: 'main', fromChain: 'arb', toChain: 'bas', tokens }) })
 const schedule = (route: string, trigger: unknown, geoAccepted: string[] = []) => ({ [`chainer/schedules/s-${route}.json`]: JSON.stringify({ id: `s-${route}`, route, trigger, geoAccepted, createdAt: '2026-11-26T00:00:00.000Z' }) })
 
 describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
@@ -139,6 +139,26 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await errorIs(page, 'There is no token "XYZ" on Base.')
   })
 
+  const dialogRows = (page: Page) => page.evaluate<string[]>('[...document.querySelectorAll("dialog[open] dt")].map((d) => d.textContent + ": " + d.nextElementSibling.textContent)')
+
+  test('the sweep confirmation shows the worst case and the cost of every transfer', async (t) => {
+    const page = await screen(t, 'Bridge wallet', sweepWorld({ routes: [{ from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999, gasUsd: 0.05 }] }))
+    await planned(page)
+    await page.click('#sheet .results button', 'Review and send')
+    await page.waitFor('document.querySelector("dialog[open]")')
+    assert.deepEqual(await dialogRows(page), ['From: Arbitrum', `To: Base, ${ME}`, 'Transfers: 1, one after the other', 'USDC: 1,000 to 999 USDC via lifi/stargate', 'At worst: 994.005 USDC', 'Gas and fees: $0.05'])
+  })
+
+  test('the sweep confirmation shows the gas sent ahead to a stop-over', async (t) => {
+    const page = await screen(t, 'Bridge wallet', coinOverEthereum())
+    await page.fill('#sw-to', 'eth')
+    await page.fill('#sw-target', 'LINK')
+    await planned(page)
+    await page.click('#sheet .results button', 'Review and send')
+    await page.waitFor('document.querySelector("dialog[open]")')
+    assert.equal((await dialogRows(page)).at(-1), "Gas ahead: 0.000067 ETH into Ethereum's coin first (the next leg needs it), via lifi/stargate, gas and fees $0.10")
+  })
+
   test('a confirmed sweep runs one transfer per token, each to its end', async (t) => {
     const page = await screen(t, 'Bridge wallet', sweepWorld())
     await planned(page)
@@ -177,6 +197,7 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await page.waitFor('document.querySelector("#sheet table.data")')
     await page.click('#sheet table.data button', 'Run')
     await page.waitFor('document.querySelector("dialog[open]")')
+    assert.match(await page.evaluate('document.querySelector("dialog[open] .hint").textContent'), /^You receive USDC on Base\. Its issuer can freeze/)
     await page.click('dialog[open] button', 'Run now')
     await page.waitFor('document.querySelector(".job-result .banner.ok")', 30_000)
   })
@@ -211,6 +232,14 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await page.waitFor('document.querySelector("#sheet table.data")')
     await page.click('#sheet table.data button', 'Run')
     await page.waitFor('document.querySelector("dialog[open]")?.textContent.includes("Confirm sweep")')
+  })
+
+  test('a saved sweep names the tokens it skips, as no plan was shown before', async (t) => {
+    const page = await screen(t, 'Saved routes', sweepWorld({ routes: [{ from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999 }] }), savedSweep(['USDC', 'ETH']))
+    await page.waitFor('document.querySelector("#sheet table.data")')
+    await page.click('#sheet table.data button', 'Run')
+    await page.waitFor('document.querySelector("dialog[open]")')
+    assert.equal(await page.evaluate('[...document.querySelectorAll("dialog[open] .hint")].at(-1).textContent'), 'ETH is skipped: no route.')
   })
 
   test('a saved sweep with nothing to move says so, with a way back', async (t) => {
@@ -251,6 +280,26 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await page.click('#sheet button', 'Dry run')
     await page.waitFor('document.querySelectorAll("#sheet .results tbody tr").length === 2', 30_000)
     assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#sheet .results tbody tr")].map((r) => r.children[2].textContent)'), ['99.9 USDC', '0.0331 ETH'])
+  })
+
+  test('the plan confirmation shows the gas sent ahead and the top-up like a transfer does', async (t) => {
+    const world = standardWorld({
+      balances: { [ME]: { [`arb:${TOKENS.usdcArb.address}`]: '1000000000', 'arb:0x0000000000000000000000000000000000000000': '10000000000000000' } },
+      routes: [{ from: 'USDC@arb', to: 'ETH@eth', tool: 'stargate', rate: 0.000333 }, { from: 'USDC@arb', to: 'ETH@bas', tool: 'stargate', rate: 0.000333 }],
+    })
+    const page = await screen(t, 'Pipelines', world)
+    await page.fill(legField(1, 'amount'), '100')
+    await page.fill(legField(1, 'to chain'), 'eth')
+    await page.click('#sheet button', 'Add a leg')
+    await page.fill(legField(2, 'to chain'), 'bas')
+    await page.click('#sheet button', 'Review and run')
+    await page.waitFor('document.querySelector("dialog[open]") || document.querySelector("#sheet .form-error")?.textContent', 30_000)
+    assert.deepEqual((await dialogRows(page)).slice(2), [
+      'Gas and fees: not known yet: each leg is quoted when it starts',
+      `Recipient: ${ME}`,
+      "Gas ahead: 0.905666 USDC into Ethereum's coin first (the next leg needs it), via lifi/stargate, gas and fees $0.10",
+      "Gas top-up: 0.905666 USDC into Base's coin after the transfer (the recipient has none there), via lifi/stargate, gas and fees $0.10",
+    ])
   })
 
   test('a first leg sending "all" is refused', async (t) => {
@@ -299,6 +348,22 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await page.fill(legField(1, 'amount'), '100')
     await page.click('#sheet button', 'Dry run')
     await errorIs(page, 'Leg 1 has no route')
+  })
+
+  test('a top-up that stops after a pipeline is named in its result', async (t) => {
+    const main = { from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999 }
+    const world = standardWorld({ balances: { [ME]: { [`arb:${TOKENS.usdcArb.address}`]: '1000000000', 'arb:0x0000000000000000000000000000000000000000': '10000000000000000' } }, routes: [main, { from: 'USDC@arb', to: 'ETH@bas', tool: 'stargate', rate: 0.000333 }] })
+    const page = await screen(t, 'Pipelines', world)
+    await page.fill(legField(1, 'amount'), '100')
+    await page.click('#sheet button', 'Review and run')
+    await page.waitFor('document.querySelector("dialog[open]")?.textContent.includes("Gas top-up")', 30_000)
+    page.setWorld({ ...world, routes: [main] })
+    await page.click('dialog[open] button', 'Continue')
+    await page.waitFor('document.querySelector("dialog[open] #loc-ok")')
+    await page.click('#loc-ok')
+    await page.click('dialog[open] button', 'Confirm')
+    await page.waitFor('document.querySelector(".job-result .banner")', 30_000)
+    assert.match((await page.text('.job-result .banner.ok')) ?? '', /^Done\. Received .* The gas top-up for the recipient stopped: .+/)
   })
 
   test('a pipeline runs after the confirmation and the location question', async (t) => {

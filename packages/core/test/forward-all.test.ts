@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { memoryStore, must, quoteOf, token } from '../../../testing/kit.ts'
-import { defaultSettings, newPipeline, runPipeline, type BridgeProvider, type ChainAdapter, type PipelineDeps, type PipelineLeg, type Signer } from '../src/index.ts'
+import { defaultSettings, listPipelines, newPipeline, runPipeline, type BridgeProvider, type ChainAdapter, type PipelineDeps, type PipelineLeg, type Signer } from '../src/index.ts'
 
 const ME = '0x1111111111111111111111111111111111111111'
 const [A, B, C] = [token('a', 'USDC'), token('b', 'USDC'), token('c', 'USDC')]
@@ -42,7 +42,7 @@ async function forward(balances: bigint[], first: Partial<PipelineLeg> = {}, sec
   Object.assign(must(record.legs[1], 'leg 2'), second)
   const deps: PipelineDeps = { store: memoryStore(), providers: [provider], settings: defaultSettings, signer: {} as Signer, adapterFor: () => adapter, onEvent: () => undefined, pollMs: 0 }
   await runPipeline(record, deps)
-  return { sent, state: record.state, error: must(record.legs[1], 'leg 2').error, record }
+  return { deps, sent, state: record.state, error: must(record.legs[1], 'leg 2').error, record }
 }
 
 await test('a balance that shows the arrival only later is waited for, and all of it is forwarded', async () => {
@@ -74,4 +74,16 @@ await test('a leg that came back less its fees is sent again with what is there'
 await test('a bridge that does not report the amount leaves the received amount marked as an estimate', async () => {
   const { record } = await forward([DELIVERED])
   assert.deepEqual([record.legs[1]?.received, record.legs[1]?.receivedIsEstimate], ['100000000', true])
+})
+
+await test('an estimate the wallet does not show is not called delivered', async () => {
+  const { error } = await forward([1_000_000n], { receivedIsEstimate: true })
+  assert.match(error ?? '', /^The leg before was expected to deliver 100 USDC, but the wallet shows only 1 USDC on b\./)
+})
+
+await test('a finished run of an earlier version is listed with its unreported amount marked as an estimate', async () => {
+  const { record, deps } = await forward([DELIVERED])
+  for (const leg of record.legs) delete leg.receivedIsEstimate
+  await deps.store.set(`pipelines/${record.id}.json`, JSON.stringify(record))
+  assert.equal((await listPipelines(deps.store)).runs[0]?.legs[1]?.receivedIsEstimate, true)
 })

@@ -1,6 +1,8 @@
 import type { PipelineRecord } from '@chainer/core'
 import { h, replace, amount } from '../dom.ts'
 import { engine } from '../engine.ts'
+import { icon } from '../icons.ts'
+import { arrivedText } from './job.ts'
 import { resumeRun } from './resume.ts'
 
 /** Every run in the journal of the current network mode, newest first. */
@@ -9,10 +11,11 @@ export async function historyScreen(sheet: HTMLElement): Promise<void> {
   const nameOf = (key: string) => all.find((c) => c.key === key)?.name ?? key
   const runs = await engine.history()
   const running = await engine.runningNow(runs)
+  const damaged = (await engine.damagedRuns()).map((d) => h('p', { class: 'notice' }, icon('warn'), ` ${d.problem}`))
   const stateText = (r: PipelineRecord) => (running.has(r.id) ? 'running' : r.state === 'running' ? 'unfinished' : r.state)
   const box = h('div', { class: 'table-wrap' })
   if (runs.length === 0) {
-    replace(sheet, h('h1', { class: 'sheet-title' }, 'Activity'), h('p', { class: 'empty' }, `No transfers yet on ${engine.testMode ? 'test' : 'real'} networks.`))
+    replace(sheet, h('h1', { class: 'sheet-title' }, 'Activity'), ...damaged, h('p', { class: 'empty' }, damaged.length > 0 ? 'No other transfers.' : `No transfers yet on ${engine.testMode ? 'test' : 'real'} networks.`))
     return
   }
   replace(
@@ -30,10 +33,10 @@ export async function historyScreen(sheet: HTMLElement): Promise<void> {
           const last = r.legs.at(-1)!
           const done = r.legs.filter((l) => l.state === 'done').length
           const action = r.state === 'done' || running.has(r.id) ? null : h('button', { class: 'btn small', type: 'button', onClick: () => resumeRun(sheet, r, nameOf, () => void historyScreen(sheet)) }, 'Resume')
-          return h('tr', {}, h('td', {}, new Date(r.createdAt).toLocaleString()), h('th', { scope: 'row', class: 'via-cell' }, `${first.amount === 'all' ? 'All' : amount(first.amount, first.from)} ${first.from.symbol} on ${nameOf(first.from.chainKey)} to ${last.to.symbol} on ${nameOf(last.to.chainKey)}`, last.state === 'done' && last.received ? h('span', { class: 'via' }, ` received ${amount(last.received, last.to)} ${last.to.symbol}`) : null, r.legs.find((l) => l.state === 'failed')?.error ? h('span', { class: 'err-text block' }, r.legs.find((l) => l.state === 'failed')!.error!.split('\n')[0]) : null), h('td', {}, h('span', { class: 'state', dataset: { state: r.state } }, stateText(r))), h('td', { class: 'num' }, `${done}/${r.legs.length}`), h('td', { class: 'num' }, action))
+          return h('tr', {}, h('td', {}, new Date(r.createdAt).toLocaleString()), h('th', { scope: 'row', class: 'via-cell' }, `${first.amount === 'all' ? 'All' : amount(first.amount, first.from)} ${first.from.symbol} on ${nameOf(first.from.chainKey)} to ${last.to.symbol} on ${nameOf(last.to.chainKey)}`, last.state === 'done' ? h('span', { class: 'via' }, ` ${arrivedText(last)}`) : null, ...r.legs.slice(0, -1).filter((l) => l.unreadable).map((l) => h('span', { class: 'err-text block' }, l.unreadable!)), r.legs.find((l) => l.state === 'failed')?.error ? h('span', { class: 'err-text block' }, r.legs.find((l) => l.state === 'failed')!.error!.split('\n')[0]) : null), h('td', {}, h('span', { class: 'state', dataset: { state: r.state } }, stateText(r))), h('td', { class: 'num' }, `${done}/${r.legs.length}`), h('td', { class: 'num' }, action))
         }),
       ),
     ),
   )
-  replace(sheet, h('h1', { class: 'sheet-title' }, 'Activity'), box)
+  replace(sheet, h('h1', { class: 'sheet-title' }, 'Activity'), ...damaged, box)
 }

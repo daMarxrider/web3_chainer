@@ -7,6 +7,7 @@ const memory = (): Store => {
   return { get: async (k) => m.get(k) ?? null, set: async (k, v) => void m.set(k, v), keys: async (p) => [...m.keys()].filter((k) => k.startsWith(p)) }
 }
 const SOL_CHAIN = { family: 'solana', key: 'sol' } as const
+const chains = [{ key: 'sol', nativeSymbol: 'SOL' }, { key: 'arb', nativeSymbol: 'ETH' }, { key: 'bas', nativeSymbol: 'ETH' }]
 const KEY = '0x' + '11'.repeat(32)
 const USDC: Token = { chainKey: 'eth', address: '0xA', symbol: 'USDC', decimals: 6 }
 const SOL: Token = { chainKey: 'sol', address: '11111111111111111111111111111111', symbol: 'SOL', decimals: 9 }
@@ -33,7 +34,7 @@ test('a route that passes through the stop-over is stored first, then signed by 
   const pool = new TransitPool((await loadKeystore(store)).accounts)
   const stop = pool.addressOn(SOL_CHAIN)
   const route: Route = { legs: [leg(USDC, SOL, main.addresses.evm, stop), leg(SOL, OUT, stop, main.addresses.evm)] }
-  assert.equal(transitAllowed(route, pool), true)
+  assert.equal(transitAllowed(route, pool, chains), true)
 
   const walletOf = await persistTransit(store, pool, route, async () => 'password1')
   const accounts = (await loadKeystore(store)).accounts
@@ -63,5 +64,5 @@ test('only the chain coin may wait on a transit wallet', () => {
   const pool = new TransitPool([])
   const stop = pool.addressOn(SOL_CHAIN)
   const bad: Route = { legs: [leg(USDC, SPL, 'a', stop), leg(SPL, OUT, stop, 'b')] }
-  assert.equal(transitAllowed(bad, pool), false)
+  assert.equal(transitAllowed(bad, pool, chains), false)
 })

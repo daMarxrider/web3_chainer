@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { chainer, DIAMOND, home, KEY, lastError, ME, PASSWORD, type Run, SEED, standardWorld, TOKENS, ZERO } from './run.ts'
+import { coinOverEthereum } from '../../../testing/fakenet/worlds.ts'
+import { chainer, DIAMOND, home, KEY, lastError, ME, PASSWORD, type Run, SEED, standardWorld, TOKENS, ZERO, noCtrlC, noTerminal } from './run.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
 const settingsOf = (dir: string) => JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))
@@ -94,7 +95,7 @@ describe('remaining paths', { concurrency: 4 }, () => {
 
   // ---- stop-over gas ----
 
-  test('a limit lowered while the confirmation is open stops the command before any gas is sent', async (t) => {
+  test('a limit lowered while the confirmation is open stops the command before any gas is sent', { skip: noTerminal }, async (t) => {
     const dir = await home(t)
     const lowerThenAgree = () => {
       writeFileSync(join(dir, 'settings.json'), JSON.stringify({ maxUsdPerTransfer: 50 }))
@@ -112,6 +113,21 @@ describe('remaining paths', { concurrency: 4 }, () => {
   })
 
   const deposits = (r: Run) => r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).length
+
+  /** Like viaEthereum, with a bridge that keeps `keeps` base units of every gas transfer to Ethereum. */
+  const gasFee = (keeps: string) => viaEthereum({ routes: viaEthereum().routes!.map((r) => (r.to === 'ETH@eth' ? { ...r, keeps } : r)) })
+
+  test('the gas for a stop-over allows for the bridge’s fee', async (t) => {
+    const r = await chainer(await home(t), gasFee('200000'), [...toLink, '--dry-run'])
+    // Twice the quoted $0.10 has to arrive, with 0.2 USDC of fee and the slippage on top: $0.40.
+    assert.match(r.out, /^Gas ahead: 0\.40\d* USDC -> ETH on eth/m)
+  })
+
+  test('nothing is sent when the fee for the stop-over’s gas is out of proportion, as the main transfer would be stuck there', async (t) => {
+    const r = await chainer(await home(t), gasFee('450000'), [...toLink, '--yes'])
+    assert.match(lastError(r.err) ?? '', /^Error: Cannot send gas ahead to Ethereum: the fees are out of proportion, more than 3 times as much would have to be sent for \$0\.20 of gas/)
+    assert.deepEqual([r.code, r.broadcasts], [1, []])
+  })
 
   test('a stop-over gas transfer that fails stops the command before the main transfer', async (t) => {
     const r = await chainer(await home(t), viaEthereum({ status: 'FAILED' }), [...toLink, '--yes'])
@@ -167,7 +183,30 @@ describe('remaining paths', { concurrency: 4 }, () => {
     const world = viaEthereum({ routes: viaEthereum().routes!.slice(0, 2) })
     // The whole USDC balance is swept, so nothing is left to pay the stop-over gas with.
     const r = await chainer(await home(t), world, ['sweep', 'arb', 'eth', '--target', 'LINK', '--tokens', 'USDC', '--yes'])
-    assert.deepEqual([r.code, /^USDC stopped: The wallet cannot pay the gas for Ethereum \(about 0\.20 USD\) on top of the transfer; send a smaller amount, or turn the gas top-up off$/m.test(r.out)], [1, true])
+    assert.deepEqual([r.code, /^ {2}USDC: The wallet cannot pay the gas for Ethereum \(about 0\.20 USD\) on top of the transfer; send a smaller amount, or turn the gas top-up off \(--gas-topup off\)$/m.test(r.out), r.broadcasts], [1, true, []])
+  })
+
+  test('a sweep shows the worst case and the gas it sends ahead before it asks', async (t) => {
+    const r = await chainer(await home(t), coinOverEthereum(), ['sweep', 'arb', 'eth', '--target', 'LINK'], { input: 'n\n' })
+    assert.match(r.out, /^TOKEN\s+AMOUNT\s+-> RECEIVE\s+AT WORST\s/m)
+    assert.match(r.out, /^Gas ahead: 0\.000067 ETH -> ETH on eth \(needed for the next leg\), via lifi\/stargate, gas and fees \$0\.10$/m)
+    assert.deepEqual([r.out.indexOf('Gas ahead') < r.out.indexOf('Cancelled.'), r.broadcasts], [true, []])
+  })
+
+  test('a confirmed sweep sends the gas ahead, then the transfer', async (t) => {
+    const r = await chainer(await home(t), coinOverEthereum(), ['sweep', 'arb', 'eth', '--target', 'LINK', '--yes'])
+    assert.deepEqual([r.code, r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).map((b) => b.chain)], [0, ['arb', 'arb', 'eth']])
+  })
+
+  test('a plan shows its gas top-up, and that its costs are not known yet, before it asks', async (t) => {
+    const dir = await home(t)
+    const plan = join(dir, 'plan.yaml')
+    writeFileSync(plan, 'legs:\n  - { amount: 100, from: USDC@arb, to: USDC@eth }\n')
+    const world = viaEthereum({ routes: [{ from: 'USDC@arb', to: 'USDC@eth', tool: 'stargate', rate: 0.999 }, { from: 'USDC@arb', to: 'ETH@eth', tool: 'stargate', rate: 0.000333 }] })
+    const r = await chainer(dir, world, ['pipeline', 'run', plan], { input: 'n\n' })
+    assert.match(r.out, /^Extra: {5}0\.905666 USDC -> ETH on Ethereum after the transfer \(the recipient has none\), via lifi\/stargate, gas and fees \$0\.10$/m)
+    assert.match(r.out, /^Gas and fees of the legs are not known yet: each leg is quoted when it starts\.$/m)
+    assert.deepEqual([r.out.trim().split('\n').at(-1), r.broadcasts], ['Cancelled.', []])
   })
 
   test('a scheduled sweep waits while its total fees are above the limit', async (t) => {
@@ -181,25 +220,25 @@ describe('remaining paths', { concurrency: 4 }, () => {
 
   // ---- Ctrl-C ----
 
-  test('Ctrl-C while a transfer is under way says it continues on chain and how to pick it up', async (t) => {
+  test('Ctrl-C while a transfer is under way says it continues on chain and how to pick it up', { skip: noCtrlC }, async (t) => {
     // The bridge never finishes, so the run is still following it when Ctrl-C comes.
     const r = await chainer(await home(t), standardWorld({ status: 'PENDING' }), [...send100, '--yes'], { signalWhen: ({ log }) => log.filter((l) => l.kind === 'request' && l.url.includes('/v1/status')).length > 0 })
     assert.deepEqual([r.code, /Stopped\. A transaction already submitted continues on-chain; pick the run up again with "chainer resume [0-9a-f]{8}"\./.test(r.err)], [130, true])
   })
 
-  test('the daemon keeps checking until Ctrl-C, then stops', async (t) => {
+  test('the daemon keeps checking until Ctrl-C, then stops', { skip: noCtrlC }, async (t) => {
     const r = await chainer(await home(t), standardWorld(), ['daemon', '--poll', '60'], { signalWhen: ({ stdout }) => stdout.includes('Daemon started') })
     assert.deepEqual([r.out.includes('Daemon started, checking every 60 s; Ctrl-C stops it'), r.out.trim().split('\n').at(-1)!.endsWith('Daemon stopped')], [true, true])
   })
 
   // ---- on a terminal ----
 
-  test('on a terminal the run is drawn as a list that updates in place', async (t) => {
+  test('on a terminal the run is drawn as a list that updates in place', { skip: noTerminal }, async (t) => {
     const r = await chainer(await home(t), standardWorld(), [...send100, '--yes'], { tty: true })
     assert.deepEqual([r.out.includes('\x1b[J'), /✔ 1\. 100 USDC arb -> USDC bas via lifi\/stargate: received 99\.9 USDC/.test(r.out)], [true, true])
   })
 
-  test('on a terminal the seed phrase is typed hidden, and backspace corrects it', async (t) => {
+  test('on a terminal the seed phrase is typed hidden, and backspace corrects it', { skip: noTerminal }, async (t) => {
     const dir = await home(t, { wallet: false })
     // "abandonX" corrected with backspace to "abandon", then the rest of the phrase.
     const typed = `${SEED.replace('abandon', 'abandonX\x7f')}\r`
@@ -207,18 +246,18 @@ describe('remaining paths', { concurrency: 4 }, () => {
     assert.deepEqual([r.out.includes(`Wallet "main" saved. EVM address: ${ME}`), r.out.includes('abandon abandon')], [true, false])
   })
 
-  test('on a terminal Ctrl-C at a hidden prompt cancels', async (t) => {
+  test('on a terminal Ctrl-C at a hidden prompt cancels', { skip: noTerminal }, async (t) => {
     const dir = await home(t, { wallet: false })
     const r = await chainer(dir, standardWorld(), ['wallet', 'import'], { tty: true, answers: [[/Seed phrase or private key/, '\x03']] })
     assert.match(r.out, /Error: Cancelled/)
   })
 
-  test('without CHAINER_PASSWORD the password is asked once on the terminal and kept for the run', async (t) => {
+  test('without CHAINER_PASSWORD the password is asked once on the terminal and kept for the run', { skip: noTerminal }, async (t) => {
     const r = await chainer(await home(t), standardWorld(), [...send100], { tty: true, password: null, answers: [[/\[y\/N\] /, 'y\r'], [/Wallet password: /, `${PASSWORD}\r`]] })
     assert.deepEqual([r.out.match(/Wallet password: /g)?.length, r.out.includes('Done. Received 99.9 USDC')], [1, true])
   })
 
-  test('a new wallet’s password is asked twice on the terminal', async (t) => {
+  test('a new wallet’s password is asked twice on the terminal', { skip: noTerminal }, async (t) => {
     const dir = await home(t, { wallet: false })
     const r = await chainer(dir, standardWorld(), ['wallet', 'import'], {
       tty: true,

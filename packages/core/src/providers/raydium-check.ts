@@ -153,8 +153,8 @@ export function checkInstructions(tx: ReadTransaction, terms: SwapTerms): bigint
 
 // ---- the accounts on-chain ----
 
-const tokenAccount = (state: AccountState) => getTokenDecoder().decode(state.data.subarray(0, TOKEN_ACCOUNT_BYTES))
-const isTokenAccount = (state: AccountState | undefined): state is AccountState => state !== undefined && (state.owner === TOKEN_PROGRAM_ADDRESS || state.owner === TOKEN_2022) && state.data.length >= TOKEN_ACCOUNT_BYTES
+export const tokenAccount = (state: AccountState) => getTokenDecoder().decode(state.data.subarray(0, TOKEN_ACCOUNT_BYTES))
+export const isTokenAccount = (state: AccountState | undefined): state is AccountState => state !== undefined && (state.owner === TOKEN_PROGRAM_ADDRESS || state.owner === TOKEN_2022) && state.data.length >= TOKEN_ACCOUNT_BYTES
 
 /** Looks at every account that is not explained yet: no unknown program, and nothing else that belongs to the user. */
 export async function checkOtherAccounts(rpc: SolanaRpc, tx: ReadTransaction, terms: SwapTerms): Promise<void> {
@@ -170,9 +170,9 @@ export async function checkOtherAccounts(rpc: SolanaRpc, tx: ReadTransaction, te
 // ---- the test run ----
 
 /** Who controls a token account besides its balance; must be the same before and after. */
-function control(state: AccountState): string {
-  const { mint, owner, delegate, state: status, closeAuthority } = tokenAccount(state)
-  return JSON.stringify([state.owner, mint, owner, delegate, status, closeAuthority])
+export function tokenControl(state: AccountState): string {
+  const { mint, owner, delegate, delegatedAmount, state: status, closeAuthority } = tokenAccount(state)
+  return JSON.stringify([state.owner, mint, owner, delegate, String(delegatedAmount), status, closeAuthority])
 }
 
 /** Whether an account the transaction creates is the user's alone. */
@@ -194,7 +194,7 @@ function checkControl({ own, before, after }: Change, terms: SwapTerms): void {
     return
   }
   // Somebody may have sent SOL to the address before the account was made: that is not a token account yet.
-  const kept = isTokenAccount(after) && (isTokenAccount(before) ? control(before) === control(after) : isFresh(after, own, terms.wallet))
+  const kept = isTokenAccount(after) && (isTokenAccount(before) ? tokenControl(before) === tokenControl(after) : isFresh(after, own, terms.wallet))
   if (!kept) refuse(`the test run changes who controls the user's account ${own.address}`)
 }
 

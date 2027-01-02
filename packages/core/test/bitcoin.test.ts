@@ -43,9 +43,8 @@ test('a deposit with a memo pays the address, carries OP_RETURN and returns the 
   const node = fakeNode()
   const adapter = bitcoinAdapter(chain, { fetch: node.fetchFn })
   const id = await adapter.send({ kind: 'utxo-send', chainKey: 'btct', to: THEM, amount: 30_000n, memo: '=:ETH.ETH:0xabc' }, signer)
-  assert.equal(id, 'txid-of-broadcast')
-
   const tx = btc.Transaction.fromRaw(hex.decode(node.broadcasts[0]!), { allowUnknownOutputs: true })
+  assert.equal(id, tx.id)
   const outs = Array.from({ length: tx.outputsLength }, (_, i) => tx.getOutput(i))
   assert.equal(outs.length, 3)
   assert.equal(outs[0]!.amount, 30_000n)

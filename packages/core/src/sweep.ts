@@ -1,4 +1,6 @@
+import type { StopTopUp } from './gastopup.ts'
 import { routeNetUsd, type Route } from './pipeline.ts'
+import type { GasLeft } from './stopgas.ts'
 import { freezeNote, TRUST_RANK, trustNote, type TokenIndex } from './tokenlist.ts'
 import { isNative } from './tokens.ts'
 import type { Chain, Quote, Token } from './types.ts'
@@ -14,6 +16,8 @@ export interface SweepItem {
   to: Token
   amount: bigint
   route: Route
+  /** Gas sent ahead to the chains the route stops on, before this transfer (see planSweepGas). */
+  gas?: StopTopUp[]
 }
 export interface SweepSkip {
   token: Token
@@ -119,6 +123,8 @@ export async function planSweep(input: SweepInput): Promise<SweepPlan> {
   /** Why a quoted route is not worth running, or undefined if it is. */
   const notWorth = (route: Route, from: Token, amount: bigint): string | undefined => {
     const value = valueUsd(from, amount)
+    // Price lists write 0 for a price they do not know.
+    if (value === 0) return 'its value is unknown, so it cannot be compared with the fees'
     const net = routeNetUsd(route)
     if (net !== undefined && net <= 0) return 'fees and gas are higher than the amount received'
     if (value !== undefined && route.legs.reduce((s, q) => s + q.costUsd, 0) >= value) return 'fees and gas are higher than its value'
@@ -172,6 +178,28 @@ export async function planSweep(input: SweepInput): Promise<SweepPlan> {
       }
       if (route && !why) items.push({ from: native.token, to, amount, route })
       else skipped.push({ token: native.token, reason: why ?? 'no route' })
+    }
+  }
+  return { items, skipped }
+}
+
+/**
+ * Works out the gas every transfer of a sweep has to send ahead, so that it can be confirmed with the
+ * sweep. `gasFor` plans it for one transfer, given the gas that the transfers before it leave on the
+ * stop-overs (see planItemGas). A transfer whose gas cannot be arranged is skipped.
+ */
+export async function planSweepGas(plan: SweepPlan, gasFor: (item: SweepItem, left: GasLeft) => Promise<SweepItem>): Promise<SweepPlan> {
+  const items: SweepItem[] = []
+  const skipped = [...plan.skipped]
+  let left: GasLeft = new Map()
+  for (const item of plan.items) {
+    try {
+      // A transfer that is skipped uses no gas, so only the others change what is left.
+      const after = new Map(left)
+      items.push(await gasFor(item, after))
+      left = after
+    } catch (err) {
+      skipped.push({ token: item.from, reason: (err as Error).message })
     }
   }
   return { items, skipped }

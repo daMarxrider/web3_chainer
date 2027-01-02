@@ -1,7 +1,8 @@
 // Integration tests at the filesystem seam: fileStore is where the CLI keeps the keystore, settings
 // and the transfer journal, so it is tested against a real temporary folder, removed afterwards.
 import assert from 'node:assert/strict'
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import files, { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -14,7 +15,31 @@ async function folder(t: { after: (fn: () => Promise<void>) => void }): Promise<
   return dir
 }
 
+/** Windows has no file modes; who can read a file there follows from the folder it is in. */
+const noModes = process.platform === 'win32' ? 'Windows has no file modes' : false
+
 // ---- reading and writing ----
+
+test('a write waits until the file and then its name in the folder are on the disk', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = await folder(t)
+  const steps: string[] = []
+  const [open, rename] = [files.open, files.rename]
+  t.mock.method(files, 'open', async (...args: Parameters<typeof open>) => {
+    const file = await open(...args)
+    const sync = file.sync.bind(file)
+    file.sync = () => (steps.push(args[0] === dir ? 'sync folder' : 'sync file'), sync())
+    return file
+  })
+  t.mock.method(files, 'rename', (...args: Parameters<typeof rename>) => (steps.push('rename'), rename(...args)))
+  syncBuiltinESMExports()
+  try {
+    await fileStore(dir).set('settings.json', '{}')
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+  assert.deepEqual(steps, ['sync file', 'rename', 'sync folder'])
+})
 
 test('a key that was never written reads as nothing', async (t) => {
   assert.equal(await fileStore(await folder(t)).get('settings.json'), null)
@@ -33,13 +58,13 @@ test('writing a key again replaces its value', async (t) => {
   assert.equal(await store.get('settings.json'), 'new')
 })
 
-test('a key with a folder in it creates the folder, for its owner only', async (t) => {
+test('a key with a folder in it creates the folder, for its owner only', { skip: noModes }, async (t) => {
   const dir = await folder(t)
   await fileStore(dir).set('runs/abc.json', '{}')
   assert.equal((await stat(join(dir, 'runs'))).mode & 0o777, 0o700)
 })
 
-test('a written file can be read by its owner only', async (t) => {
+test('a written file can be read by its owner only', { skip: noModes }, async (t) => {
   const dir = await folder(t)
   await fileStore(dir).set('keystore.json', '{}')
   assert.equal((await stat(join(dir, 'keystore.json'))).mode & 0o777, 0o600)
@@ -153,11 +178,16 @@ test('CHAINER_HOME decides where the data lives, over everything else', () => {
 })
 
 test('without CHAINER_HOME the data lives in XDG_CONFIG_HOME/chainer', () => {
-  assert.equal(withEnv({ CHAINER_HOME: undefined, XDG_CONFIG_HOME: '/xdg' }, dataDir), '/xdg/chainer')
+  assert.equal(withEnv({ CHAINER_HOME: undefined, APPDATA: undefined, XDG_CONFIG_HOME: '/xdg' }, dataDir), join('/xdg', 'chainer'))
 })
 
 test('without either, the data lives in ~/.config/chainer', () => {
-  assert.equal(withEnv({ CHAINER_HOME: undefined, XDG_CONFIG_HOME: undefined, HOME: '/home/someone' }, dataDir), '/home/someone/.config/chainer')
+  const home = { HOME: '/home/someone', USERPROFILE: '/home/someone' } // the second is the one on Windows
+  assert.equal(withEnv({ CHAINER_HOME: undefined, APPDATA: undefined, XDG_CONFIG_HOME: undefined, ...home }, dataDir), join('/home/someone', '.config', 'chainer'))
+})
+
+test('on Windows the data lives in APPDATA\\chainer', { skip: process.platform !== 'win32' && 'only on Windows' }, () => {
+  assert.equal(withEnv({ CHAINER_HOME: undefined, APPDATA: 'C:\\roaming' }, dataDir), 'C:\\roaming\\chainer')
 })
 
 // ---- more of the store, and the timeout on requests ----

@@ -31,6 +31,8 @@ export interface WorldRoute {
   tool: string
   /** Share of the input that arrives, e.g. 0.99. */
   rate: number
+  /** Base units of the input the bridge keeps before the rate applies; it gives no route for an amount that does not exceed it. */
+  keeps?: string
   feeUsd?: number
   gasUsd?: number
   seconds?: number
@@ -45,7 +47,7 @@ export interface World {
   routes?: WorldRoute[]
   /** LI.FI status of every transfer; DONE by default. */
   status?: 'DONE' | 'PENDING' | 'FAILED'
-  /** Base units LI.FI reports as received; unknown by default (the run then counts what it expected). */
+  /** Base units LI.FI reports as received: by default what the last transaction promised; "unreported" leaves the amount out. */
   received?: string
   /** ERC-20 allowance every token already has for the bridge; 0 by default, so an approval is sent. */
   allowance?: string

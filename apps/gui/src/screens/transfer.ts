@@ -1,10 +1,10 @@
-import { freezeNote, geoKeys, geoNotices, isGasCoin, parseUnits, routeEta, routeNetUsd, type Chain, type Route, type Token } from '@chainer/core'
+import { freezeNote, geoKeys, geoNotices, parseUnits, routeEta, routeNetUsd, type Chain, type Route, type Token } from '@chainer/core'
 import { amount, duration, h, replace, shortAddress, usd } from '../dom.ts'
 import { engine, type GasPlan } from '../engine.ts'
 import { help, type HelpText } from '../help.ts'
 import { icon } from '../icons.ts'
 import { tokenPicker, trustNote } from '../tokenpicker.ts'
-import { askText, confirmRun } from './confirm.ts'
+import { askText, confirmRun, gasNotes, gasRows, routeCost, routeVia, sentText } from './confirm.ts'
 import { showJob } from './job.ts'
 import { resumeRun } from './resume.ts'
 
@@ -18,8 +18,6 @@ interface Form {
 }
 /** Kept while the person moves between screens. */
 const form: Form = { fromSymbol: '', amount: '', toSymbol: '', recipient: '' }
-
-const routeVia = (route: Route) => route.legs.map((q) => `${q.provider}/${q.tool}`).join(' > ')
 
 // ---- what the help buttons on this screen say ----
 
@@ -153,7 +151,9 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
       replace(results, h('p', { class: 'empty busy' }, 'Asking every route source. This takes a few seconds.'))
       const req = await readForm()
       const balance = held.find((x) => x.token.address.toLowerCase() === req.from.address.toLowerCase())?.balance ?? 0n
-      const { routes, errors } = await engine.findRoutes(req.from, req.to, req.amount, req.toAddress)
+      const found = req.wholeBalance ? await engine.findRoutesForAll(req.from, req.to, req.amount, req.toAddress) : { ...(await engine.findRoutes(req.from, req.to, req.amount, req.toAddress)), amount: req.amount }
+      const { routes, errors } = found
+      req.amount = found.amount
       if (routes.length === 0) {
         replace(results, h('p', { class: 'form-error', role: 'alert' }, errors.length ? `No route found. ${errors.join('; ')}` : 'No route found, also not through other chains.'))
         return
@@ -208,7 +208,7 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
           h('th', { scope: 'row', class: 'via-cell' }, routeLabel(r), geoKeys(r.legs).length ? h('span', { class: 'tag' }, 'region') : null),
           h('td', { class: 'num strong' }, `${amount(last(r).toAmount, req.to)} ${req.to.symbol}`),
           h('td', { class: 'num' }, amount(last(r).toAmountMin, req.to)),
-          h('td', { class: 'num' }, usd(r.legs.reduce((s, q) => s + q.costUsd, 0))),
+          h('td', { class: 'num' }, routeCost(r)),
           h('td', { class: 'num' }, usd(routeNetUsd(r))),
           h('td', { class: 'num' }, duration(routeEta(r))),
         ),
@@ -229,7 +229,8 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
 
   // ---- one confirmation, then the job ----
 
-  const confirm = async (req: Awaited<ReturnType<typeof readForm>>, route: Route, balance: bigint) => {
+  const confirm = async (found: Awaited<ReturnType<typeof readForm>>, listed: Route, balance: bigint) => {
+    let [req, route] = [found, listed]
     if (balance < req.amount) {
       results.prepend(h('p', { class: 'form-error', role: 'alert' }, `The wallet holds ${amount(balance, req.from)} ${req.from.symbol} on ${req.fromChain.name}, less than you want to send.`))
       return
@@ -237,32 +238,37 @@ export async function transferScreen(sheet: HTMLElement): Promise<void> {
     // Gas for chains the route stops on, and for a recipient with none, is worked out before the one confirmation.
     let gas: GasPlan
     try {
-      gas = await engine.planGas(route, req.amount, balance)
+      // The list is quoted for what its first route leaves for gas; the chosen one may need more.
+      if (found.wholeBalance) {
+        const own = await engine.routeForBalance(listed, balance)
+        route = own.route
+        req = { ...found, amount: own.amount }
+      }
+      gas = await engine.planGas(route, req.amount, req.wholeBalance ? req.amount : balance)
     } catch (err) {
       results.prepend(h('p', { class: 'form-error', role: 'alert' }, (err as Error).message))
       return
     }
     const last = route.legs.at(-1)!
     const rows: [string, string][] = [
-      ['You send', `${req.wholeBalance ? `whole balance, now ${amount(req.amount, req.from)}` : amount(req.amount, req.from)} ${req.from.symbol} from ${req.fromChain.name}${req.wholeBalance && isGasCoin(req.from, req.fromChain) ? ', less what the gas needs' : ''}`],
+      ['You send', sentText(req.amount, req.from, req.fromChain, req.wholeBalance)],
       ['You receive', `${amount(last.toAmount, req.to)} ${req.to.symbol} on ${req.toChain.name}`],
       ['At worst', `${amount(last.toAmountMin, req.to)} ${req.to.symbol}`],
-      ['Gas and fees', usd(route.legs.reduce((s, q) => s + q.costUsd, 0))],
+      ['Gas and fees', routeCost(route)],
       ['Route', routeVia(route)],
       ['Time', `about ${duration(routeEta(route))}`],
       ['Recipient', req.toAddress],
-      ...gas.stops.map((t): [string, string] => ['Gas ahead', `${amount(t.route.legs[0]!.request.amount, req.from)} ${req.from.symbol} into ${byName(t.stop.chainKey)}'s coin first (the next leg needs it), via ${routeVia(t.route)}`]),
-      ...(gas.topUp ? ([['Gas top-up', `${amount(gas.topUp.legs[0]!.request.amount, req.from)} ${req.from.symbol} into ${byName(req.toChain.key)}'s coin after the transfer (the recipient has none there)`]] as [string, string][]) : []),
+      ...gasRows(gas, byName),
     ]
     const accepted = await confirmRun(sheet, {
       title: 'Confirm transfer',
       rows,
       routes: [route, ...engine.gasRoutes(gas)],
       confirmLabel: 'Send now',
-      notes: [...req.tokenNotes, ...(gas.topUpNote && engine.settings.gasTopUp.mode !== 'off' ? [`No gas top-up: ${gas.topUpNote}.`] : [])],
+      notes: [...req.tokenNotes, ...gasNotes(gas)],
     })
     if (!accepted) return
-    void showJob(sheet, 'Transfer in progress', byName, (onEvent) => engine.runWithGas(route, accepted, onEvent, gas, { wholeBalance: req.wholeBalance }), () => void transferScreen(sheet))
+    void showJob(sheet, 'Transfer in progress', byName, (onEvent) => engine.runWithGas(route, accepted, onEvent, gas), () => void transferScreen(sheet))
   }
 
   // Runs the journal says are not finished, with a way to pick them up again.

@@ -191,9 +191,11 @@ test('a SOL transfer without a memo carries no memo program', async () => {
   assert.equal(hasKey(node.message(), 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'), false)
 })
 
-test('send returns the signature the node gives back', async () => {
+test('send returns the signature of the transaction, whatever the node answers', async () => {
   const node = sendNode(TOKEN_CLASSIC)
-  assert.equal(await solanaAdapter(devnet, { fetch: node.fetchFn }).send({ kind: 'solana-transfer', chainKey: 'sold', to: RECIPIENT, amount: 5n }, seedSigner), 'signature')
+  const id = await solanaAdapter(devnet, { fetch: node.fetchFn }).send({ kind: 'solana-transfer', chainKey: 'sold', to: RECIPIENT, amount: 5n }, seedSigner)
+  // One signature: its count, then its 64 bytes.
+  assert.equal(id, base58.encode(Buffer.from(node.sent[0]!, 'base64').subarray(1, 65)))
 })
 
 test('there is nothing to prepare before a Solana transaction', async () => {

@@ -112,6 +112,16 @@ test('a transfer that delivers the destination’s coin needs no top-up', () => 
   assert.equal(planGasTopUp(fixed(2), input({ destination: ETH_BASE })).why, 'the transfer already delivers the destination coin')
 })
 
+const USDC_ARC: Token = { chainKey: 'arc', address: '0x3600000000000000000000000000000000000000', symbol: 'USDC', decimals: 6, priceUsd: 1 }
+
+test('a transfer of the token that is the destination’s coin needs no top-up (USDC on Arc)', () => {
+  assert.equal(planGasTopUp(fixed(2), input({ destination: USDC_ARC, destNative: USDC_ARC })).why, 'the transfer already delivers the destination coin')
+})
+
+test('another token on a chain whose coin is a token still gets its top-up', () => {
+  assert.equal(planGasTopUp(fixed(2), input({ destination: { ...USDC_ARC, address: '0xe', symbol: 'EURC' }, destNative: USDC_ARC })).topUp?.amount, 2_000_000n)
+})
+
 test('a recipient with even one unit of the coin needs no top-up', () => {
   assert.equal(planGasTopUp(fixed(2), input({ destNativeBalance: 1n })).why, 'the recipient already has gas on the destination')
 })
@@ -129,22 +139,28 @@ test('a planned top-up goes into the destination’s coin, paid in the sent toke
 
 const legTo = (to: Token, costUsd: number, toAddress = '0xme') => ({ request: { from: USDC, to, toAddress }, costUsd })
 
+const CHAINS = [{ key: 'arb', nativeSymbol: 'ETH' }, { key: 'bas', nativeSymbol: 'ETH' }, { key: 'arc', nativeSymbol: 'USDC' }]
+
+test('a stop on a chain whose coin is the arriving token needs no gas sent ahead (USDC on Arc)', () => {
+  assert.deepEqual(stopOvers({ legs: [legTo(USDC_ARC, 0.1), legTo(USDC, 0.2)] }, CHAINS), [])
+})
+
 test('a direct route has no stop-overs', () => {
-  assert.deepEqual(stopOvers({ legs: [legTo(USDC_BASE, 0.1)] }), [])
+  assert.deepEqual(stopOvers({ legs: [legTo(USDC_BASE, 0.1)] }, CHAINS), [])
 })
 
 test('a stop where the chain’s own coin arrives needs no gas sent ahead', () => {
-  assert.deepEqual(stopOvers({ legs: [legTo(ETH_BASE, 0.1), legTo(USDC, 0.2)] }), [])
+  assert.deepEqual(stopOvers({ legs: [legTo(ETH_BASE, 0.1), legTo(USDC, 0.2)] }, CHAINS), [])
 })
 
 test('a stop where a token arrives needs gas for the next leg, at the address it arrives at', () => {
-  assert.deepEqual(stopOvers({ legs: [legTo(USDC_BASE, 0.1, '0xtransit'), legTo(USDC, 0.25)] }), [{ chainKey: 'bas', address: '0xtransit', arriving: USDC_BASE, nextCostUsd: 0.25 }])
+  assert.deepEqual(stopOvers({ legs: [legTo(USDC_BASE, 0.1, '0xtransit'), legTo(USDC, 0.25)] }, CHAINS), [{ chainKey: 'bas', address: '0xtransit', arriving: USDC_BASE, nextCostUsd: 0.25, legs: 1 }])
 })
 
 test('the gas for a stop-over is the multiplier of the next leg’s quoted cost', () => {
-  assert.equal(stopOverUsd(multiplier(2), { chainKey: 'bas', address: '0x', arriving: USDC_BASE, nextCostUsd: 0.25 }, { usd: 9 }).usd, 0.5)
+  assert.equal(stopOverUsd(multiplier(2), { chainKey: 'bas', address: '0x', arriving: USDC_BASE, nextCostUsd: 0.25, legs: 1 }, { usd: 9 }).usd, 0.5)
 })
 
 test('a next leg quoted at no cost falls back to the node’s estimate', () => {
-  assert.equal(stopOverUsd(multiplier(2), { chainKey: 'bas', address: '0x', arriving: USDC_BASE, nextCostUsd: 0 }, { usd: 0.3 }).usd, 0.6)
+  assert.equal(stopOverUsd(multiplier(2), { chainKey: 'bas', address: '0x', arriving: USDC_BASE, nextCostUsd: 0, legs: 1 }, { usd: 0.3 }).usd, 0.6)
 })

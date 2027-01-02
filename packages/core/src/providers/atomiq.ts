@@ -31,10 +31,12 @@ type Sdk = any
 /** Whether the swap address was paid: "sending" when the app stopped or the node's answer was lost in between. */
 type BtcPayment = 'none' | 'sending' | 'sent'
 
-/** What the journal knows about the payment. Journals of older versions noted it only afterwards, so there a missing note proves nothing. */
+/**
+ * What the journal knows about the payment. The id is written before the broadcast, so alone it proves no payment;
+ * journals of older versions noted it only afterwards, and there a missing note proves nothing.
+ */
 function btcPaymentIn(state: { btcTx?: string; btcPayment?: BtcPayment }): BtcPayment {
-  if (state.btcTx) return 'sent'
-  return state.btcPayment ?? 'sending'
+  return state.btcPayment ?? (state.btcTx ? 'sent' : 'sending')
 }
 
 /** The end of a Bitcoin swap that ran out. Only if nothing was ever paid is the money certain to be in the wallet. */
@@ -128,11 +130,11 @@ export async function atomiqProvider(fetchFn: FetchFn, chains: Chain[], opts: At
     await ctx.checkpoint({ state: { btcPayment: 'sending' } })
     let btcTx: string
     try {
-      btcTx = await ctx.adapterFor(net.btc).send({ kind: 'utxo-send', chainKey: net.btc, to: swap.getAddress(), amount }, ctx.signer)
+      btcTx = await ctx.adapterFor(net.btc).send({ kind: 'utxo-send', chainKey: net.btc, to: swap.getAddress(), amount }, ctx.signer, ({ txId }) => ctx.checkpoint({ state: { btcTx: txId } }))
     } catch (err) {
       const why = (err as Error).message
       if (err instanceof NotSentError) {
-        await ctx.checkpoint({ state: { btcPayment: 'none' } })
+        await ctx.checkpoint({ state: { btcPayment: 'none', btcTx: undefined } })
         throw new Error(`${why}. No Bitcoin was sent; resume before the swap address expires.`, { cause: err })
       }
       throw new Error(`The Bitcoin payment failed while it was being sent (${why}), so it is unclear whether it went out. Resuming waits for it and never pays again.`, { cause: err })

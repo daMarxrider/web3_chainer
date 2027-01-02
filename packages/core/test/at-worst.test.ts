@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { bodyText, jsonResponse, memoryStore, must, quoteOf, token, urlOf } from '../../../testing/kit.ts'
 import { defaultSettings, lifiProvider, newPipeline, runPipeline, type Action, type BridgeProvider, type Chain, type ChainAdapter, type FetchFn, type LifiStep, type PipelineLeg, type Quote, type Signer } from '../src/index.ts'
+import { lifiData } from '../../../testing/lifidata.ts'
 
 // ---- fixtures ----
 
 const ME = '0x1111111111111111111111111111111111111111'
-const A = token('a', 'USDC')
-const B = token('b', 'ETH')
+const A = { ...token('a', 'USDC'), address: `0x${'aa'.repeat(20)}` }
+const B = { ...token('b', 'ETH'), address: `0x${'bb'.repeat(20)}` }
 const chain = (key: string, id: number): Chain => ({ family: 'evm', key, id, name: key, nativeSymbol: 'ETH', rpcUrls: [], testnet: false })
 const CONFIRMED: PipelineLeg['planned'] = { amountIn: '1000000', minOut: '995000' }
 
@@ -44,9 +45,10 @@ interface Prices {
 function lifi({ quoted, built, fixed }: Prices) {
   const slippages: (number | undefined)[] = []
   const step = (toAmount: number, slippage: number): LifiStep => {
-    const action = { fromToken: { address: A.address, chainId: 1, symbol: 'USDC', decimals: 6 }, toToken: { address: B.address, chainId: 2, symbol: 'ETH', decimals: 6 }, fromChainId: 1, toChainId: 2, slippage }
+    const action = { fromToken: { address: A.address, chainId: 1, symbol: 'USDC', decimals: 6 }, toToken: { address: B.address, chainId: 2, symbol: 'ETH', decimals: 6 }, fromChainId: 1, toChainId: 2, fromAmount: '1000000', fromAddress: ME, toAddress: ME, slippage }
     const toAmountMin = String(Math.floor(fixed ? toAmount : toAmount * (1 - slippage)))
-    return { tool: 'swap', action, includedSteps: [{ action }], estimate: { approvalAddress: ME, toAmount: String(toAmount), toAmountMin, executionDuration: 1 }, transactionRequest: { to: ME, data: '0x01', value: '0x0' } }
+    const estimate = { approvalAddress: ME, toAmount: String(toAmount), toAmountMin, executionDuration: 1 }
+    return { tool: 'swap', action, includedSteps: [{ action }], estimate, transactionRequest: { to: ME, data: lifiData({ action, estimate }), value: '0x0' } }
   }
   const fetchFn: FetchFn = (input, init) => {
     const path = urlOf(input).pathname
@@ -131,8 +133,14 @@ await test('a fresh worst case above the confirmed one is kept', async () => {
   assert.deepEqual([quote.toAmountMin, quote.confirmedMin], [1_004_950n, 995_000n])
 })
 
-await test('for another amount than planned, the confirmed rate counts, rounded up', async () => {
-  // 995 000 x 333 / 1 000 000 = 331.335
-  const quote = await builtFrom({ toAmount: 333n, toAmountMin: 330n }, CONFIRMED, '333')
-  assert.equal(quote.confirmedMin, 332n)
+await test('for more than planned, the confirmed rate counts, rounded up', async () => {
+  // 995 000 x 1 000 333 / 1 000 000 = 995 331.335
+  const quote = await builtFrom({ toAmount: 1_000_333n, toAmountMin: 990_000n }, CONFIRMED, '1000333')
+  assert.equal(quote.confirmedMin, 995_332n)
+})
+
+await test('sending less than planned does not lower the confirmed worst case', async () => {
+  assert.equal((await builtFrom({ toAmount: 995_000n, toAmountMin: 990_000n }, CONFIRMED, '999000')).confirmedMin, 995_000n)
+  const short = await runLeg(lifi({ quoted: 994_999, built: [994_999] }).provider, CONFIRMED, '995000')
+  assert.deepEqual([short.state, short.error], ['failed', 'The rate for this leg fell below the minimum of the planned route; nothing was sent'])
 })

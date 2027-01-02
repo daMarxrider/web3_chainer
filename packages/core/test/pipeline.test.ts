@@ -194,7 +194,7 @@ test('a multi-leg route runs unattended: each leg forwards what the previous one
   assert.equal(w.balances.get(HUB1.address), 0n)
   assert.equal(w.balances.get(Z.address), 980_100n)
   assert.ok(events.includes('1: Arrived') && events.includes('2: Arrived'))
-  assert.equal((await listPipelines(store))[0]!.state, 'done')
+  assert.equal((await listPipelines(store)).runs[0]!.state, 'done')
   assert.equal((await getTransfer(store, result.legs[1]!.transferId!))!.state, 'done')
 })
 
@@ -254,7 +254,7 @@ test('a failed run resumes from the failed leg without repeating finished ones',
   assert.equal(failed.state, 'failed')
 
   w.setRate(HUB1, Z, 0.99)
-  const resumed = await runPipeline((await listPipelines(store))[0]!, w.deps(store))
+  const resumed = await runPipeline((await listPipelines(store)).runs[0]!, w.deps(store))
   assert.equal(resumed.state, 'done')
   assert.equal(w.sent.length, 2)
   assert.equal(w.balances.get(Z.address), 980_100n)
@@ -267,7 +267,7 @@ test('a leg interrupted while sending is never re-sent on resume', async () => {
   w.failNextSend()
   assert.equal((await runPipeline(record, w.deps(store))).state, 'failed')
 
-  const again = await runPipeline((await listPipelines(store))[0]!, w.deps(store))
+  const again = await runPipeline((await listPipelines(store)).runs[0]!, w.deps(store))
   assert.equal(again.state, 'failed')
   assert.match(again.legs[0]!.error!, /unclear whether the transaction went out/)
   assert.equal(w.sent.length, 0)
@@ -523,4 +523,41 @@ test('a transfer already under way is still followed to its end when its leg doe
   await store.set(`pipelines/${done.id}.json`, JSON.stringify(done))
   const resumed = await runPipeline(done, w.deps(store))
   assert.deepEqual([resumed.state, w.sent.length], ['done', 2])
+})
+
+test('a stop-over that holds the gas coin is planned with what is left after its gas', async () => {
+  const w = world(
+    [
+      [A, HUB1, 0.9],
+      [HUB1, Z, 0.9],
+    ],
+    [],
+  )
+  const keepBack = async (q: { request: { from: Token } }) => (q.request.from === HUB1 ? 1000n : 0n)
+  const { routes } = await findPipelineRoutes(request, [w.provider], defaultSettings, { prefer: 'cheapest', hubs: async () => [HUB1], maxHops: 3, keepBack })
+  const [first, second] = routes[0]!.legs
+  assert.equal(second!.request.amount, first!.toAmountMin - 1000n)
+})
+
+test('a run file that cannot be read is named, and the other runs are still listed', async () => {
+  for (const bad of ['{"id":', '', 'null', '{"id":"bad","state":"done"}']) {
+    const store = memoryStore()
+    const good = newPipeline('main', ME, [{ from: A, to: Z, amount: '1', toAddress: ME }])
+    await store.set(`pipelines/${good.id}.json`, JSON.stringify(good))
+    await store.set('pipelines/bad.json', bad)
+    const { runs, damaged } = await listPipelines(store)
+    assert.deepEqual([runs.map((r) => r.id), damaged.map((d) => d.id)], [[good.id], ['bad']])
+    assert.match(damaged[0]!.problem, /^The run file pipelines\/bad\.json cannot be read, so it is unclear what this run sent/)
+  }
+})
+
+test('a run whose file was damaged meanwhile is not sent from an older copy', async () => {
+  for (const bad of ['{"id":', '']) {
+    const store = memoryStore()
+    const w = world([[A, Z, 1]], [])
+    const record = newPipeline('main', ME, [{ from: A, to: Z, amount: '1', toAddress: ME }])
+    await store.set(`pipelines/${record.id}.json`, bad)
+    await assert.rejects(runPipeline(record, w.deps(store)), /cannot be read, so it is unclear what this run sent/)
+    assert.equal(await store.get(`pipelines/${record.id}.json`), bad)
+  }
 })

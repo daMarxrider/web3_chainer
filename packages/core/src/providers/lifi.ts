@@ -1,10 +1,12 @@
 import { formatUnits } from 'viem'
 import { BUILTIN_CHAINS, builtinTokens, UTXO_COINS } from '../chains/utxo-coins.ts'
+import { solanaRpc } from '../chains/solana.ts'
 import { fetchJson } from '../http.ts'
 import { defaultRpcUrls } from '../rpc.ts'
 import type { Settings } from '../settings.ts'
 import { isNative } from '../tokens.ts'
 import type { Action, BridgeProvider, Chain, ChainFamily, FetchFn, Quote, QuoteRequest, Token, TransferStatus } from '../types.ts'
+import { checkLifiSolana, checkLifiStep } from './lifi-check.ts'
 
 const API = 'https://li.quest/v1'
 
@@ -24,6 +26,7 @@ interface LifiChain {
   name: string
   mainnet: boolean
   multicallAddress?: string
+  diamondAddress?: string
   nativeToken: LifiToken
   metamask: { rpcUrls: string[] }
 }
@@ -31,12 +34,13 @@ interface LifiCost {
   name?: string
   amount?: string
   amountUSD?: string
+  token?: Partial<LifiToken>
   included?: boolean
 }
 /** One step of a LI.FI route: a single transaction on the source chain. */
 export interface LifiStep {
   tool: string
-  action: { fromToken: LifiToken; toToken: LifiToken; fromChainId: number; toChainId: number; slippage?: number }
+  action: { fromToken: LifiToken; toToken: LifiToken; fromChainId: number; toChainId: number; fromAmount?: string; fromAddress?: string; toAddress?: string; slippage?: number }
   estimate: {
     approvalAddress: string
     toAmount: string
@@ -47,7 +51,7 @@ export interface LifiStep {
     gasCosts?: LifiCost[]
   }
   includedSteps?: { action: { fromToken: LifiToken; toToken: LifiToken; slippage?: number } }[]
-  transactionRequest?: { to?: string; data: string; value?: string; gasLimit?: string; svmTransactionVersion?: string }
+  transactionRequest?: { from?: string; chainId?: number; to?: string; data: string; value?: string; gasLimit?: string; svmTransactionVersion?: string }
 }
 
 const toToken = (t: LifiToken, chainKey: string): Token => ({
@@ -88,6 +92,7 @@ export async function lifiChains(fetchFn: FetchFn): Promise<Chain[]> {
         nativePriceUsd: c.nativeToken.priceUSD ? Number(c.nativeToken.priceUSD) : undefined,
         rpcUrls,
         multicall: c.multicallAddress,
+        lifiContract: c.diamondAddress,
         testnet: !c.mainnet,
       },
     ]
@@ -123,16 +128,20 @@ export async function lifiTokens(fetchFn: FetchFn, chain: Chain): Promise<Token[
 }
 
 /** A cost without a USD value is an error: as 0 it would make the route look cheaper than it is and win the ranking. */
-function costUsd(cost: LifiCost, tool: string): number {
+function costUsd(cost: LifiCost, tool: string, testnet: boolean): number {
   const usd = Number(cost.amountUSD ?? Number.NaN)
-  if (Number.isFinite(usd)) return usd
+  const something = Number(cost.amount ?? 0) > 0
+  if (Number.isFinite(usd) && (usd !== 0 || !something || testnet)) return usd
   if (cost.amount === '0') return 0
+  // LI.FI rounds to four decimals, so "0" can be a tiny cost or a missing price: the coin's own price tells.
+  const { priceUSD, decimals } = cost.token ?? {}
+  if (usd === 0 && Number(priceUSD) > 0 && decimals !== undefined) return (Number(cost.amount) / 10 ** decimals) * Number(priceUSD)
   throw new Error(`LI.FI gives no USD value for a cost of the route over ${tool}${cost.name ? ` (${cost.name})` : ''}, so the route is not offered`)
 }
-const sumUsd = (costs: LifiCost[] | undefined, tool: string) => (costs ?? []).reduce((sum, c) => sum + costUsd(c, tool), 0)
 
-/** Converts a LI.FI step into the common Quote shape. Exported for tests. */
-export function normalizeLifiStep(step: LifiStep, request: QuoteRequest): Quote {
+/** Converts a LI.FI step into the common Quote shape. Coins of test networks have no price, so their costs may be 0. Exported for tests. */
+export function normalizeLifiStep(step: LifiStep, request: QuoteRequest, testnet = false): Quote {
+  const sumUsd = (costs: LifiCost[] | undefined) => (costs ?? []).reduce((sum, c) => sum + costUsd(c, step.tool, testnet), 0)
   const via = new Set<string>()
   for (const part of step.includedSteps ?? []) {
     via.add(part.action.fromToken.symbol)
@@ -146,7 +155,7 @@ export function normalizeLifiStep(step: LifiStep, request: QuoteRequest): Quote 
     toAmountMin: BigInt(step.estimate.toAmountMin),
     toAmountUsd: step.estimate.toAmountUSD ? Number(step.estimate.toAmountUSD) : undefined,
     // Gas is always extra; fees marked "included" are already taken out of toAmount.
-    costUsd: sumUsd(step.estimate.gasCosts, step.tool) + sumUsd(step.estimate.feeCosts?.filter((c) => c.included === false), step.tool),
+    costUsd: sumUsd(step.estimate.gasCosts) + sumUsd(step.estimate.feeCosts?.filter((c) => c.included === false)),
     etaSeconds: step.estimate.executionDuration,
     viaSymbols: [...via],
     raw: step,
@@ -265,11 +274,12 @@ function finished(s: LifiStatus, ref: Quote['statusRef']): TransferStatus {
 const postJson = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
 export function lifiProvider(fetchFn: FetchFn, chains: Chain[], settings: Pick<Settings, 'lifi'>): BridgeProvider {
-  const chainId = (key: string) => {
+  const chainOf = (key: string) => {
     const chain = chains.find((c) => c.key === key)
     if (!chain) throw new Error(`LI.FI does not know chain "${key}"`)
-    return chain.id
+    return chain
   }
+  const chainId = (key: string) => chainOf(key).id
 
   return {
     name: 'lifi',
@@ -303,7 +313,7 @@ export function lifiProvider(fetchFn: FetchFn, chains: Chain[], settings: Pick<S
       const problems: Error[] = []
       const quotes = routes.filter((r) => r.steps.length === 1).flatMap((r) => {
         try {
-          return [normalizeLifiStep(r.steps[0]!, request)]
+          return [normalizeLifiStep(r.steps[0]!, request, chains.find((c) => c.key === request.from.chainKey)?.testnet)]
         } catch (err) {
           problems.push(err as Error)
           return []
@@ -315,8 +325,12 @@ export function lifiProvider(fetchFn: FetchFn, chains: Chain[], settings: Pick<S
 
     async buildActions(quote) {
       const step = await buildStep((s) => fetchJson<LifiStep>(fetchFn, `${API}/advanced/stepTransaction`, postJson(s)), quote)
-      const family = chains.find((c) => c.key === quote.request.from.chainKey)?.family ?? 'evm'
-      return [lifiAction(step, quote.request, family)]
+      const from = chainOf(quote.request.from.chainKey)
+      const action = lifiAction(step, quote.request, from.family)
+      const terms = { quote, least: leastOf(quote), from, to: chainOf(quote.request.to.chainKey) }
+      await checkLifiStep(step, terms)
+      if (action.kind === 'solana-tx') await checkLifiSolana(solanaRpc(from.rpcUrls, fetchFn), action.transaction, terms)
+      return [action]
     },
 
     async getStatus(txId, ref): Promise<TransferStatus> {

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { jsonResponse, memoryStore, must, quoteOf, token, urlOf } from '../../../testing/kit.ts'
-import { cctpProvider, defaultSettings, getTransfer, newPipeline, NotSentError, runPipeline, type BridgeProvider, type Chain, type ChainAdapter, type PipelineDeps, type PipelineLeg, type PipelineRecord, type Signer, type TransferRecord, type TransferStatus } from '../src/index.ts'
+import { cctpProvider, defaultSettings, getTransfer, listPipelines, newPipeline, NotSentError, runPipeline, stoppedText, type BridgeProvider, type Chain, type ChainAdapter, type PipelineDeps, type PipelineLeg, type PipelineRecord, type Signer, type TransferRecord, type TransferStatus } from '../src/index.ts'
 
 // ---- fixtures ----
 
@@ -75,6 +75,65 @@ await test('the reason names the transaction and says that the money is not know
   const { stopped, resumed } = await stopThenResume({ status: BRIDGE_FAILED })
   const expected = 'NOT_PROCESSABLE_REFUND_NEEDED. The money left the wallet (transaction 0xtx1) and is not known to be back in it, so this leg is not sent again. Resuming only asks the bridge again; to pay again, start a new transfer.'
   assert.deepEqual([stopped, firstLeg(resumed).error], [expected, expected])
+})
+
+/** How a run ends whose first leg arrived and whose second one stops. */
+async function secondLegStops(how: Partial<World>): Promise<string> {
+  const at = world(how)
+  const record = newPipeline('main', ME, [{ from: A, to: B, amount: '1000000', toAddress: ME }, { from: B, to: A, amount: 'all', toAddress: ME }])
+  Object.assign(firstLeg(record), { state: 'done', received: '1000000' })
+  return stoppedText(await runPipeline(record, at.deps))
+}
+
+await test('a run whose later leg left the wallet does not say that the funds are in it', async () => {
+  assert.equal(await secondLegStops({ status: BRIDGE_FAILED }), 'Stopped at leg 2. Earlier legs are complete. What this leg sent has left the wallet, or may have, and is not known to be back.')
+  // The node failed while sending: nobody knows whether it went out.
+  assert.match(await secondLegStops({ sendError: new Error('timeout') }), /has left the wallet, or may have/)
+})
+
+await test('a run whose later leg moved nothing says that the funds are in the wallet', async () => {
+  assert.equal(await secondLegStops({ confirmed: false }), 'Stopped at leg 2. Earlier legs are complete and their funds are in your wallet.')
+})
+
+/** A run whose first leg arrived, as versions without the "expected" mark saved it, with that leg's journal entry. */
+async function oldRun(entry: string): Promise<{ at: ReturnType<typeof world>; record: PipelineRecord }> {
+  const at = world()
+  const record = newPipeline('main', ME, [{ from: A, to: B, amount: '1000000', toAddress: ME }, { from: B, to: A, amount: 'all', toAddress: ME }])
+  Object.assign(firstLeg(record), { state: 'done', received: '1000000', transferId: 'old' })
+  record.state = 'failed'
+  await at.store.set(`pipelines/${record.id}.json`, JSON.stringify(record))
+  await at.store.set('journal/old.json', entry)
+  return { at, record }
+}
+
+await test('a journal entry that cannot be read is named and does not hide the runs', async () => {
+  for (const entry of ['{"id":', '', 'null']) {
+    const { at } = await oldRun(entry)
+    const leg = firstLeg(must((await listPipelines(at.store)).runs[0], 'the run'))
+    assert.deepEqual([leg.receivedIsEstimate, leg.unreadable], [true, 'The journal entry journal/old.json cannot be read'])
+  }
+})
+
+await test('the amount an old run only expected stays expected when the run is resumed', async () => {
+  const { at, record } = await oldRun(JSON.stringify({ id: 'old', state: 'done', expectedAmount: '1000000' }))
+  // 5 % less than expected arrived.
+  const adapter = at.deps.adapterFor('a')
+  at.deps.adapterFor = () => ({ ...adapter, getBalances: (_, tokens) => Promise.resolve(tokens.map(() => 950_000n)) })
+  const done = await runPipeline(must((await listPipelines(at.store)).runs[0], 'the run'), at.deps)
+  assert.deepEqual([done.id, done.state, firstLeg(done).receivedIsEstimate, at.counts.sends], [record.id, 'done', true, 1])
+})
+
+await test('a leg whose journal entry cannot be read is not sent again and counts as possibly gone', async () => {
+  for (const entry of ['{"id":', '']) {
+    const at = world({ confirmed: false })
+    const record = await runPipeline(oneLeg(), at.deps)
+    await at.store.set(`journal/${must(firstLeg(record).transferId, 'a transfer')}.json`, entry)
+    at.w.confirmed = true
+    const again = await runPipeline(record, at.deps)
+    assert.deepEqual([again.state, at.counts.sends, firstLeg(again).mayHaveLeft], ['failed', 1, true])
+    assert.match(firstLeg(again).error ?? '', /^The journal entry journal\/.*\.json cannot be read, so it is unclear whether this leg was sent/)
+    assert.match(stoppedText(again), /has left the wallet, or may have/)
+  }
 })
 
 await test('a delivery that came in after the bridge had failed finishes the leg on resume', async () => {

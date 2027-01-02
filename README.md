@@ -34,7 +34,7 @@ cd web3_chainer
 | macOS | `./scripts/install-macos.sh` |
 | Windows | `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1` |
 
-The Linux script is tested on clean Arch, Debian, Ubuntu and Fedora systems. The macOS and Windows scripts have not been run on those systems yet.
+The Linux script is tested on clean Arch, Debian, Ubuntu and Fedora systems. The macOS and Windows scripts run on GitHub's runners whenever they change.
 
 ### Optional route sources
 
@@ -129,6 +129,8 @@ A saved route keeps what you meant (wallet, tokens, chains, recipient, amount ru
 
 A saved route remembers its wallet and the addresses of its tokens. It never runs from another wallet by itself: in the app it waits until its wallet is open. Routes saved by an earlier version know their tokens by symbol only; if several tokens on the chain share that symbol nothing is sent, and the route has to be saved again.
 
+Of the coin that pays for gas, `all` is the balance less what the route that runs needs for gas. The amount and the worst case you confirm are the ones that hold: if they cannot be kept any more when the transfer starts, nothing is sent.
+
 ### Gas top-up
 
 A recipient with no gas coin on the destination chain cannot move what arrives. By default, when a `send`, a saved-route run or a plan delivers a token to an address that holds none of the destination chain's own coin, the same source token is also sent into that coin, after the main transfer. The extra transfer is shown and confirmed together with the main one.
@@ -145,13 +147,13 @@ chainer config set gasTopUpFixedUsd 5          # 0.10 to 50
 chainer send 100 USDC arbitrum base --gas-topup 3x    # for one run: off, 3x or $5
 ```
 
-In a plan file add `gasTopUp: 3x` (or `off`, `$5`) next to `wallet:` to set it for that plan. The extra is skipped, with the reason shown, when the recipient already has gas, when the transfer is too small to carry it, when the wallet cannot pay it on top, or (in multiplier mode) when the chain's gas price is unknown. It never exceeds $50, and a failure of the extra never affects the main transfer. In a plan file it covers the last chain only, and only when the first leg has a fixed amount. The chains a route or plan stops on are handled as described under Transit wallets (for plans, sized from the node's gas estimate, because the legs are not quoted until they run; this too needs a fixed first amount, so a plan that starts with `all` gets no stop-over gas).
+In a plan file add `gasTopUp: 3x` (or `off`, `$5`) next to `wallet:` to set it for that plan. What you set is what arrives: the bridge's fee and the allowed price movement are added to what is sent, going by the worst case of the quote. The extra is skipped, with the reason shown, when the recipient already has gas, when gas sent ahead for a stop-over goes to the same address anyway, when the transfer itself delivers what pays for gas there (such as USDC on Arc), when the fees are out of proportion (more than three times the gas would have to be sent), when it would be above your limit per transfer, when the transfer is too small to carry it, when the wallet cannot pay it on top, or (in multiplier mode) when the chain's gas price is unknown. It never sends more than $50, and a failure of the extra never affects the main transfer. In a plan file it covers the last chain only, and only when the first leg has a fixed amount. The chains a route or plan stops on are handled as described under Transit wallets (for plans, sized from the node's gas estimate, because the legs are not quoted until they run; this too needs a fixed first amount, so a plan that starts with `all` gets no stop-over gas).
 
 ### Transit wallets
 
 A wallet made from a seed phrase has an address on every chain. A wallet made from one EVM private key has none on Solana or Bitcoin, so a route that stops there needs somewhere to wait. In that case the app makes a wallet for that chain (a transit wallet), writes its key to the encrypted keystore before anything is sent to it, and signs the next leg with it. They show up in `chainer wallet list` as `transit (<chain>)`.
 
-- A stop-over wallet needs the chain's own coin to pay for the next leg. If a route leaves another token there (say USDC on Solana) and the wallet holds none of that chain's coin, a small extra transfer from your source wallet sends gas there first, sized as the gas top-up setting says (default: twice the quoted cost of the next leg; see Gas top-up), and the main route starts only after it has arrived. It is shown and confirmed with the transfer, and also applies to seed phrase wallets that have no gas on a stop-over chain. With the top-up switched off, routes that would leave another token on a transit wallet are not offered.
+- A stop-over wallet needs the chain's own coin to pay for the next leg. If a route leaves another token there (say USDC on Solana) and the wallet holds less of that chain's coin than the next leg is quoted to cost, a small extra transfer from your source wallet sends gas there first, sized as the gas top-up setting says (default: twice the quoted cost of the next leg; see Gas top-up), and the main route starts only after it has arrived. When enough gas cannot be sent within the limits described there, the main transfer is not started. It is shown and confirmed with the transfer, and also applies to seed phrase wallets that have too little gas on a stop-over chain. No gas goes ahead unless the wallet can still pay for the main transfer and its network fees afterwards. A sweep takes the gas out of what it sends of the source chain's own coin. With the top-up switched off, routes that would leave another token on a transit wallet are not offered.
 - Transit wallets are made only for the route you actually run, are reused for the same chain, and are never deleted. To move leftovers out, use them like any wallet: `chainer sweep solana ethereum --wallet transit-sol-1 --to main-address`.
 - Seed phrase wallets never need them.
 
@@ -200,7 +202,9 @@ chainer status 8e96ae89    # one run in detail
 chainer resume 8e96ae89    # continue a run that stopped or failed
 ```
 
-Finished legs are never repeated. A leg that was interrupted in the middle of sending is never re-sent automatically; `resume` tells you to check the wallet's recent transactions first. The same goes for a leg whose money left and whose bridge then failed, or delivered another token than you asked for: `resume` only asks the bridge again and shows the transaction. It sends such a leg a second time only when the money is known to be back in your wallet (the transaction reverted, or the bridge reports the refund).
+Finished legs are never repeated. The id of a transaction is written down before it is sent, so after an interruption in the middle of sending `resume` looks for it on the chain and goes on. While it is not found, the leg is not sent again: only once it is certain that the transaction can no longer land. The same goes for a leg whose money left and whose bridge then failed, or delivered another token than you asked for: `resume` only asks the bridge again and shows the transaction. It sends such a leg a second time only when the money is known to be back in your wallet (the transaction reverted in a block that is final, or the bridge reports the refund).
+
+When Circle has burned your USDC but does not mint it (direct CCTP), the app shows where the message and the attestation are and which contract takes them, and `resume` goes on once the mint is on the destination chain.
 
 ### Try it with test funds
 
@@ -247,6 +251,8 @@ npm run dev -w @chainer/gui        # opens on http://127.0.0.1:5173
 
 **Downloads.** Each release on GitHub has the desktop app (and the command line, see Install) for Linux (deb, rpm, AppImage), macOS (Apple silicon and Intel) and Windows (msi and setup.exe). They are not signed yet, so your system asks before the first start: on macOS right-click the app and choose Open, on Windows choose More info, then Run anyway in the SmartScreen window.
 
+**Checking a download.** Releases after 0.3.0 carry a `SHA256SUMS` file and a GitHub build attestation for every file GitHub built. In the folder with the download and `SHA256SUMS`, `sha256sum --check --ignore-missing SHA256SUMS` (on macOS `shasum -a 256 --check --ignore-missing SHA256SUMS`) finds a damaged download. With the [GitHub CLI](https://cli.github.com), `gh attestation verify <file> --repo daMarxrider/web3_chainer` shows that this repository's workflow built the file. The Android APK is in neither, because it is built and signed on the maintainer's machine; Android checks its signature on every update.
+
 **Desktop app (Tauri).** On Linux, `./scripts/install-linux.sh --desktop` also installs Rust and the libraries the shell needs (Arch, Debian, Ubuntu and Fedora package names; this option has not been run on those systems yet). Then:
 
 ```sh
@@ -261,7 +267,7 @@ npm run tauri -w @chainer/gui -- android dev          # runs on a connected phon
 npm run tauri -w @chainer/gui -- android build --apk  # release APK, under apps/gui/src-tauri/gen/android/app/build/outputs/apk
 ```
 
-The release APK is built unsigned (Android will not install it as it is). Releases are signed on the maintainer's machine so the key never goes to GitHub; see *Signed Android releases* under Versions. The build needs a good deal of memory: do not run the emulator while it builds on a machine with 16 GB or less. On a phone the wallet stays in the app's private storage, excluded from cloud backup and device transfer, and Android's back button closes dialogs.
+The release APK is built unsigned (Android will not install it as it is). Releases are signed on the maintainer's machine so the key never goes to GitHub; see *Signed Android releases* under Versions. The build needs a good deal of memory: do not run the emulator while it builds on a machine with 16 GB or less. On a phone the wallet stays in the app's private storage, excluded from cloud backup and device transfer, and Android's back button closes dialogs. While a seed phrase is shown, or the field to import one is open, Android keeps the window out of screenshots and the recent-apps view; write the words down instead.
 
 In the desktop app the network requests go through Tauri's HTTP plugin (the window itself may not call other origins) and a content security policy limits the page to its own files. The wallet and journal stay in the app's own storage on this machine.
 
@@ -273,7 +279,7 @@ In the desktop app the network requests go through Tauri's HTTP plugin (the wind
 6. **Bridge wallet.** Pick two chains, press Show tokens, tick the tokens to move (there is a select-all box), optionally choose one token to receive everything as, and Plan the sweep. Each token becomes its own transfer, biggest value first, and the chain's own coin goes last with gas held back. Skipped tokens are listed with the reason. After one confirmation they run one after another; one failing does not stop the others.
 7. **Pipelines.** Write a chain of legs yourself (the first has an amount, later legs send "all" of what arrived, starting where the last ended), Dry run to see what each leg would deliver, then Review and run.
 8. **Saved routes and Schedules.** Saved routes are re-quoted along their saved path when they run. A schedule (once, repeating, or when gas and fees are low) runs a saved route while the app is open and the wallet unlocked; the location form is answered once when you create the schedule.
-9. **Address book and Activity.** Saved addresses are validated against their chain and can be typed as the recipient; Activity lists every run, with the reason when one stopped.
+9. **Address book and Activity.** Saved addresses are validated against their chain and can be typed as the recipient; Activity lists every run, with the reason when one stopped, and names a run file that cannot be read.
 10. **Test networks.** Click the network button in the status strip (bottom) to switch between real and test networks. In test mode everything runs on test networks with test funds, and the confirmation says so. See [docs/TESTNET.md](docs/TESTNET.md) for free test funds.
 11. **About.** Shows the version, the developer and the disclaimer. Check for updates compares the version with the latest release on GitHub and gives the link to its release page; it downloads nothing. Show the guide starts the first-start guide again.
 12. **Help.** A question mark next to a term (At worst, Net value, Slippage, Receive as and others) explains it. Point at it with the mouse, click it, tap it on a phone, or reach it with Tab and press Enter; Escape or a tap elsewhere closes it.
@@ -335,7 +341,7 @@ through three small interfaces in `packages/core/src/types.ts`:
 **The journal.** Every step of a transfer is recorded under `journal/` in the store before it is acted on. A run that is
 interrupted (crash, closed laptop) resumes from the journal and never broadcasts a transaction twice; an invariant test
 checks that for interruptions at every step. A transfer starts again only when its transaction is certain never to land. On
-an EVM chain, a different transaction of the wallet used its nonce, and that one is final; a speed-up made in another wallet
+an EVM chain, it reverted or a different transaction of the wallet used its nonce, and that is final; a speed-up made in another wallet
 is followed under its new hash. On Solana, its blockhash has expired at a finalized block, and a node that kept every block
 since the sending does not know it.
 
@@ -377,7 +383,7 @@ The app stays on 0.x until milestones 1 to 8 of the [plan](docs/PLAN.md) are don
 1. On a branch: `npm run version:bump -- patch` (or `minor`, `major`, or an exact `X.Y.Z`) sets the version in every file; commit it and merge the pull request.
 2. On an up-to-date `main`: `npm run version:tag` checks the files and creates the tag `vX.Y.Z`; `git push origin vX.Y.Z` starts the build.
 
-The "Release builds" workflow refuses a tag that does not match the version, builds Linux, macOS and Windows and attaches the bundles to a draft release, which is published by hand after a look. Pull requests that touch the desktop build run the same builds and keep the bundles as workflow artifacts.
+The "Release builds" workflow refuses a tag that does not match the version, builds Linux, macOS and Windows and, once every build has passed, attaches the bundles to the draft release with their checksums and attestations. The draft is published by hand after a look. Pull requests that touch the desktop build run the same builds and keep the bundles as workflow artifacts.
 
 **Signed Android releases.** The Android signing key stays on the maintainer's machine; GitHub never sees it. Pushing the tag (step 2) builds and signs the APK there, through a git hook, before the tag leaves: if the build or the signing fails, the push stops. After the push the APK is attached to the draft release in the background, once the workflow has made it, with a desktop notification (log in `~/.local/state/chainer/`). Once per machine, with the Android SDK set up as under *Android app*:
 
@@ -406,6 +412,7 @@ chainer is independent software. It is not affiliated with, endorsed by or opera
 - **[LI.FI](https://li.fi)** for route searches and bridge transactions, through its public API without an account.
   - chainer provides this integration independently of LI.FI and without any association to it.
   - The LI.FI smart contracts are non-custodial: neither LI.FI nor chainer holds your funds at any time.
+  - Before signing, the app holds what LI.FI returns against the transfer you confirmed: tokens, chains, amount, sender, recipient, contract and extra costs. From an EVM chain it also reads the call to LI.FI's contract (recipient, destination chain, what is taken from the wallet), and refuses a form it does not know. A transaction on Solana is run on your node first, without being sent. Not checked: the recipient when a transfer goes to a chain that is not an EVM chain (except USDC to Solana over Polymer) or leaves Solana, and what a bridge's own data says beyond that. The contract addresses come from LI.FI too, so this finds mistakes, not every manipulation of its server.
   - Those contracts forward to third-party contracts (bridges and exchanges), which carry out the transfers you start.
   - LI.FI does not warrant the availability, reliability or operability of those third-party contracts at any time.
   - LI.FI's [terms and conditions](https://li.fi/legal/terms-and-conditions) apply to your use of its contracts. Under them you confirm that you are not a US citizen or resident, are not under sanctions or in a comprehensively sanctioned country, and that your use is lawful. chainer does not check any of this; it is for you to know whether you may use LI.FI.

@@ -60,12 +60,13 @@ const SPL: Token = { chainKey: 'sol', address: 'EPjF', symbol: 'USDC', decimals:
 
 test('stop-overs are the chains between legs where something other than the coin waits', () => {
   const route = { legs: [leg(USDC, SPL, 'solAddr', 1), leg(SPL, OUT, 'me', 0.04)] }
-  assert.deepEqual(stopOvers(route), [{ chainKey: 'sol', address: 'solAddr', arriving: SPL, nextCostUsd: 0.04 }])
-  assert.deepEqual(stopOvers({ legs: [leg(USDC, SOLNAT, 'solAddr', 1), leg(SOLNAT, OUT, 'me', 0.04)] }), [])
-  assert.deepEqual(stopOvers({ legs: [leg(USDC, OUT, 'me', 1)] }), [])
+  const chains = [{ key: 'sol', nativeSymbol: 'SOL' }, { key: 'bas', nativeSymbol: 'ETH' }]
+  assert.deepEqual(stopOvers(route, chains), [{ chainKey: 'sol', address: 'solAddr', arriving: SPL, nextCostUsd: 0.04, legs: 1 }])
+  assert.deepEqual(stopOvers({ legs: [leg(USDC, SOLNAT, 'solAddr', 1), leg(SOLNAT, OUT, 'me', 0.04)] }, chains), [])
+  assert.deepEqual(stopOvers({ legs: [leg(USDC, OUT, 'me', 1)] }, chains), [])
 })
 test('the stop-over gas is the multiplier of the next leg cost, or the estimate when the quote has none, or the fixed value', () => {
-  const stop = { chainKey: 'sol', address: 'a', arriving: SPL, nextCostUsd: 0.04 }
+  const stop = { chainKey: 'sol', address: 'a', arriving: SPL, nextCostUsd: 0.04, legs: 1 }
   assert.equal(stopOverUsd(mult(2), stop, { usd: 9 }).usd, 0.08)
   assert.equal(stopOverUsd(mult(2), { ...stop, nextCostUsd: 0 }, { usd: 0.25 }).usd, 0.5)
   assert.equal(stopOverUsd(fixed(1), stop, undefined).usd, 1)
@@ -75,6 +76,18 @@ test('a transit wallet may hold another token only when gas is sent ahead', () =
   const pool = new TransitPool([])
   const stop = pool.addressOn({ family: 'solana', key: 'sol' })
   const route = { legs: [{ request: { from: USDC, to: SPL, fromAddress: 'a', toAddress: stop, amount: 1n, slippage: 0 }, costUsd: 0 }, { request: { from: SPL, to: OUT, fromAddress: stop, toAddress: 'b', amount: 1n, slippage: 0 }, costUsd: 0 }] } as never
-  assert.equal(transitAllowed(route, pool), false)
-  assert.equal(transitAllowed(route, pool, true), true)
+  const chains = [{ key: 'sol', nativeSymbol: 'SOL' }, { key: 'bas', nativeSymbol: 'ETH' }]
+  assert.equal(transitAllowed(route, pool, chains), false)
+  assert.equal(transitAllowed(route, pool, chains, true), true)
+  // On a chain like Arc the token itself pays for gas, so it may wait there without anything sent ahead.
+  assert.equal(transitAllowed(route, pool, [{ key: 'sol', nativeSymbol: SPL.symbol }, { key: 'bas', nativeSymbol: 'ETH' }]), true)
+})
+
+test('a place where two legs of a route start is listed once, with the cost of both', () => {
+  const chains = [{ key: 'sol', nativeSymbol: 'SOL' }, { key: 'bas', nativeSymbol: 'ETH' }]
+  const twice = (a: number, b: number) => stopOvers({ legs: [leg(USDC, SPL, 'here', 1), leg(SPL, SPL, 'here', a), leg(SPL, OUT, 'me', b)] }, chains).map((s) => [s.nextCostUsd, s.legs])
+  assert.deepEqual(twice(0.04, 0.5), [[0.54, 2]])
+  // One unknown cost leaves the sum unknown, and the estimate counts for each leg.
+  assert.deepEqual(twice(0.04, 0), [[0, 2]])
+  assert.equal(stopOverUsd(mult(2), { chainKey: 'sol', address: 'here', arriving: SPL, nextCostUsd: 0, legs: 2 }, { usd: 0.25 }).usd, 1)
 })

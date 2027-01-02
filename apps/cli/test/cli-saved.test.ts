@@ -4,9 +4,10 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { decodeFunctionData, erc20Abi } from 'viem'
-import { defaultSettings, saveSettings, type Settings } from '@chainer/core'
+import { defaultSettings, saveSettings, type PipelineRecord, type Settings } from '@chainer/core'
 import { fileStore } from '../src/env.ts'
-import { chainer, DIAMOND, FRIEND, home, KEY, KEY_ADDRESS, lastError, ME, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
+import { chainer, DIAMOND, FRIEND, home, KEY, KEY_ADDRESS, lastError, ME, standardWorld, TOKENS, ZERO, type Run, noCtrlC } from './run.ts'
+import { must } from '../../../testing/kit.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
 const approvedAmount = (data: `0x${string}`) => (decodeFunctionData({ abi: erc20Abi, data }).args as readonly [string, bigint])[1]
@@ -21,7 +22,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
 
   test('a saved route keeps a minimum and the fallback when asked', async (t) => {
     const r = await saveNightly(await home(t), standardWorld(), ['--min', '99', '--fallback'])
-    assert.equal(r.out.trim(), 'Saved "nightly": fixed amount USDC@arb -> USDC@bas via lifi/stargate (best route if gone), min 99000000')
+    assert.equal(r.out.trim(), 'Saved "nightly": fixed amount USDC@arb -> USDC@bas via lifi/stargate (best route if gone), at least 99000000 (smallest units)')
   })
 
   test('a route saved for "all" keeps "all", quoted on the current balance', async (t) => {
@@ -139,6 +140,38 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     await chainer(dir, standardWorld(), ['route', 'save', 'everything', 'all', 'USDC', 'arb', 'bas'])
     const r = await chainer(dir, standardWorld(), ['route', 'run', 'everything', '--yes'])
     assert.equal(approvedAmount(r.broadcasts[0]!.data!), 1_000_000_000n)
+  })
+
+  test('a route saved for all of the gas coin states amounts for what is sent, not for the balance', async (t) => {
+    const dir = await home(t)
+    const world = standardWorld({ balances: { [ME]: { [`arb:${ZERO}`]: '1000000000000000000' } }, routes: [{ from: 'ETH@arb', to: 'ETH@bas', tool: 'stargate', rate: 1, gasUsd: 30 }] })
+    await chainer(dir, world, ['route', 'save', 'everything', 'all', 'ETH', 'arb', 'bas'])
+    const r = await chainer(dir, world, ['route', 'run', 'everything', '--yes', '--gas-topup', 'off'])
+    // Twice the quoted $30 is kept back: 0.02 ETH at $3000.
+    assert.match(r.out, /^0\.98 ETH on Arbitrum -> ETH on Base/m)
+    assert.match(r.out, /lifi\/stargate\s+0\.98 ETH\s+0\.9751 ETH\s/)
+    assert.equal(r.broadcasts.at(-1)?.value, 980_000_000_000_000_000n)
+  })
+
+  test('running a saved route warns that the issuer of USDC can freeze it', async (t) => {
+    const dir = await home(t)
+    await saveNightly(dir)
+    const r = await chainer(dir, standardWorld(), ['route', 'run', 'nightly', '--dry-run', '--gas-topup', 'off'])
+    assert.match(r.out, /^Warning: {3}You receive USDC on Base\. Its issuer can freeze/m)
+  })
+
+  test('a journal entry that is cut off is named and does not stop status', async (t) => {
+    const dir = await home(t)
+    await chainer(dir, standardWorld(), ['send', '100', 'USDC', 'arb', 'bas', '--yes', '--gas-topup', 'off'])
+    const store = fileStore(dir)
+    const key = must((await store.keys('pipelines/'))[0], 'a run')
+    const record = JSON.parse(must(await store.get(key), 'the run')) as PipelineRecord
+    const leg = must(record.legs[0], 'a leg')
+    delete leg.receivedIsEstimate
+    await store.set(key, JSON.stringify(record))
+    await store.set(`journal/${String(leg.transferId)}.json`, '{"id":')
+    const r = await chainer(dir, standardWorld(), ['status'])
+    assert.deepEqual([r.code, r.out.includes(`Warning:   run ${record.id.slice(0, 8)}: The journal entry journal/${String(leg.transferId)}.json cannot be read`)], [0, true])
   })
 
   test('a saved route for more than the wallet holds is refused', async (t) => {
@@ -284,8 +317,8 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
       'Plan with 2 legs, wallet main:',
       '  1. 100 USDC arb -> USDC bas',
       '  2. all USDC bas -> ETH bas',
-      '  1. would receive 99.9 USDC (at worst 99.4005 USDC) via lifi/stargate, about 60 s',
-      '  2. would receive 0.0331 ETH (at worst 0.032934 ETH) via lifi/uniswap, about 60 s',
+      '  1. would receive 99.9 USDC (at worst 99.4005 USDC) via lifi/stargate, gas and fees $0.10, about 60 s',
+      '  2. would receive 0.0331 ETH (at worst 0.032934 ETH) via lifi/uniswap, gas and fees $0.10, about 60 s',
       'Dry run: nothing was signed or sent.',
     ])
   })
@@ -294,6 +327,14 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     const dir = await home(t)
     const r = await chainer(dir, planWorld(), ['pipeline', 'run', planFile(dir, twoLegs)], { input: 'y\nyes\n' })
     assert.match(r.out.trim().split('\n').at(-1)!, /^Done\. Received [\d.]+ ETH at /)
+  })
+
+  test('a plan names the recipient of its last leg before it asks, also with --json', async (t) => {
+    const dir = await home(t)
+    const plan = planFile(dir, `legs:\n  - { amount: 100, from: USDC@arb, to: USDC@bas, recipient: "${FRIEND}" }\n`)
+    const plain = await chainer(dir, planWorld(), ['pipeline', 'run', plan], { input: 'n\n' })
+    const json = await chainer(dir, planWorld(), ['pipeline', 'run', plan, '--json'], { input: 'n\n' })
+    for (const text of [plain.out, json.err]) assert.match(text, new RegExp(`^Recipient: ${FRIEND}$`, 'm'))
   })
 
   test('a plan file whose first leg sends everything is quoted only when it runs', async (t) => {
@@ -509,11 +550,11 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     assert.match(list.out, /tidy\s+done\s.*nothing to send/)
   })
 
-  const deposits = (r: Run) => r.broadcasts.filter((b) => b.data === '0xdeadbeef').length
+  const deposits = (r: Run) => r.broadcasts.filter((b) => b.to === DIAMOND.toLowerCase()).length
   const once = ['daemon', '--once', '--gas-topup', 'off']
   const inFlight = ({ stdout }: { stdout: string }) => stdout.includes('waiting for the funds to arrive')
 
-  test('a scheduled transfer interrupted in flight is not sent again, and is resumed at once instead', async (t) => {
+  test('a scheduled transfer interrupted in flight is not sent again, and is resumed at once instead', { skip: noCtrlC }, async (t) => {
     const dir = await home(t)
     await saveNightly(dir)
     await scheduleAt(dir, '2020-01-01T00:00:00Z')
@@ -526,7 +567,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     assert.match(list.out, /done\s.*started; if it did not finish, resume it/)
   })
 
-  test('Ctrl-C after a scheduled run has finished ends the daemon normally', async (t) => {
+  test('Ctrl-C after a scheduled run has finished ends the daemon normally', { skip: noCtrlC }, async (t) => {
     const dir = await home(t)
     await saveNightly(dir)
     await scheduleAt(dir, '2020-01-01T00:00:00Z')
@@ -554,7 +595,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
         return refused
       },
     })
-    assert.equal(first.code, 130)
+    assert.equal(first.code, noCtrlC ? null : 130) // on Windows the signal ends the program at once
     assert.match(lastError((await second!).err) ?? '', /^Error: This transfer is already running, here or in another window, so nothing was sent\./)
   })
 
@@ -613,7 +654,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
       chains: [...w.chains, { key: 'sol', id: 990020, name: 'Solana', coin: 'SOL', price: 150, svm: true }],
       tokens: [...w.tokens, token('sol', 'USDC', '6'), token('arb', 'AAA', 'a'), token('bas', 'AAA', 'c')],
       routes: [{ ...x, from: 'AAA@arb', to: 'USDC@sol' }, { ...x, from: 'USDC@sol', to: 'AAA@bas' }, { ...x, from: 'AAA@arb', to: 'SOL@sol', rate: 1 / 150 }, { ...x, from: 'AAA@arb', to: 'ETH@bas', rate: 1 / 3000 }],
-      balances: { [KEY_ADDRESS]: { [`arb:0x${'a'.repeat(40)}`]: '200000000' } },
+      balances: { [KEY_ADDRESS]: { [`arb:${ZERO}`]: '10000000000000000', [`arb:0x${'a'.repeat(40)}`]: '200000000' } },
     }
     const r = await chainer(dir, world, ['send', '100', 'AAA', 'arb', 'bas', '--to', FRIEND, '--yes'])
     const runs = JSON.parse((await chainer(dir, world, ['status', '--json'])).out) as { legs: { to: { symbol: string }; toAddress: string }[] }[]
