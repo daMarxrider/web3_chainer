@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, describe, test } from 'node:test'
 import { browserMissing, lazyBrowser, ME, setUpApp, unlock, type Page } from './harness.ts'
-import { standardWorld, TOKENS } from './worlds.ts'
+import { coinOverEthereum, standardWorld, TOKENS } from './worlds.ts'
 import type { World } from '../../../../testing/fakenet/world.ts'
 
 const b = lazyBrowser()
@@ -139,6 +139,26 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await errorIs(page, 'There is no token "XYZ" on Base.')
   })
 
+  const dialogRows = (page: Page) => page.evaluate<string[]>('[...document.querySelectorAll("dialog[open] dt")].map((d) => d.textContent + ": " + d.nextElementSibling.textContent)')
+
+  test('the sweep confirmation shows the worst case and the cost of every transfer', async (t) => {
+    const page = await screen(t, 'Bridge wallet', sweepWorld({ routes: [{ from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999, gasUsd: 0.05 }] }))
+    await planned(page)
+    await page.click('#sheet .results button', 'Review and send')
+    await page.waitFor('document.querySelector("dialog[open]")')
+    assert.deepEqual(await dialogRows(page), ['From: Arbitrum', `To: Base, ${ME}`, 'Transfers: 1, one after the other', 'USDC: 1,000 to 999 USDC via lifi/stargate', 'At worst: 994.005 USDC', 'Gas and fees: $0.05'])
+  })
+
+  test('the sweep confirmation shows the gas sent ahead to a stop-over', async (t) => {
+    const page = await screen(t, 'Bridge wallet', coinOverEthereum())
+    await page.fill('#sw-to', 'eth')
+    await page.fill('#sw-target', 'LINK')
+    await planned(page)
+    await page.click('#sheet .results button', 'Review and send')
+    await page.waitFor('document.querySelector("dialog[open]")')
+    assert.equal((await dialogRows(page)).at(-1), "Gas ahead: 0.000066 ETH into Ethereum's coin first (the next leg needs it), via lifi/stargate, gas and fees $0.10")
+  })
+
   test('a confirmed sweep runs one transfer per token, each to its end', async (t) => {
     const page = await screen(t, 'Bridge wallet', sweepWorld())
     await planned(page)
@@ -251,6 +271,26 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await page.click('#sheet button', 'Dry run')
     await page.waitFor('document.querySelectorAll("#sheet .results tbody tr").length === 2', 30_000)
     assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#sheet .results tbody tr")].map((r) => r.children[2].textContent)'), ['99.9 USDC', '0.0331 ETH'])
+  })
+
+  test('the plan confirmation shows the gas sent ahead and the top-up like a transfer does', async (t) => {
+    const world = standardWorld({
+      balances: { [ME]: { [`arb:${TOKENS.usdcArb.address}`]: '1000000000', 'arb:0x0000000000000000000000000000000000000000': '10000000000000000' } },
+      routes: [{ from: 'USDC@arb', to: 'ETH@eth', tool: 'stargate', rate: 0.000333 }, { from: 'USDC@arb', to: 'ETH@bas', tool: 'stargate', rate: 0.000333 }],
+    })
+    const page = await screen(t, 'Pipelines', world)
+    await page.fill(legField(1, 'amount'), '100')
+    await page.fill(legField(1, 'to chain'), 'eth')
+    await page.click('#sheet button', 'Add a leg')
+    await page.fill(legField(2, 'to chain'), 'bas')
+    await page.click('#sheet button', 'Review and run')
+    await page.waitFor('document.querySelector("dialog[open]") || document.querySelector("#sheet .form-error")?.textContent', 30_000)
+    assert.deepEqual((await dialogRows(page)).slice(2), [
+      'Gas and fees: not known yet: each leg is quoted when it starts',
+      `Recipient: ${ME}`,
+      "Gas ahead: 0.9 USDC into Ethereum's coin first (the next leg needs it), via lifi/stargate, gas and fees $0.10",
+      "Gas top-up: 0.9 USDC into Base's coin after the transfer (the recipient has none there), via lifi/stargate, gas and fees $0.10",
+    ])
   })
 
   test('a first leg sending "all" is refused', async (t) => {

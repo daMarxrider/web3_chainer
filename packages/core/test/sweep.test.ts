@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { planSweep, sweepNotes, sweepTarget, TokenIndex, type Chain, type Quote, type Route, type Token } from '../src/index.ts'
+import { planSweep, planSweepGas, sameStop, sweepNotes, sweepTarget, TokenIndex, type Chain, type Quote, type Route, type StopOver, type StopTopUp, type SweepItem, type Token } from '../src/index.ts'
 
 const tok = (symbol: string, chainKey: string, price: number, decimals = 6, address = symbol): Token => ({ chainKey, address, symbol, decimals, priceUsd: price })
 const ETH = tok('ETH', 'arb', 2000, 18, '0x0000000000000000000000000000000000000000')
@@ -284,4 +284,23 @@ test('a plan notes each received token once: its address when nobody checked it,
   assert.equal(notes.length, 2)
   assert.ok(notes[0]!.startsWith(`USDC on Base (${to.address}) is neither on the token list nor checked by LI.FI.`))
   assert.match(notes[1]!, /can freeze/)
+})
+
+// ---- gas sent ahead ----
+
+const stopOn = (chainKey: string): StopOver => ({ chainKey, address: '0xme', arriving: USDC, nextCostUsd: 1 })
+const gasFor = (stop: StopOver): StopTopUp => ({ stop, route: route(USDC, ETH, 2_000_000n, 0.1), usd: 2 })
+const itemOf = (token: Token): SweepItem => ({ from: token, to: token, amount: 1n, route: route(token, token, 1n, 0.1) })
+
+test('gas one transfer sends to a stop-over is not planned again for the next one over it', async () => {
+  const plan = await planSweepGas({ items: [itemOf(USDC), itemOf(DAI)], skipped: [] }, async (_item, covered) => [stopOn('eth')].filter((s) => !covered.some((c) => sameStop(c, s))).map(gasFor))
+  assert.deepEqual(plan.items.map((i) => i.gas?.length), [1, 0])
+})
+
+test('a transfer whose gas cannot be arranged is skipped with the reason, and the others stay', async () => {
+  const plan = await planSweepGas({ items: [itemOf(USDC), itemOf(DAI)], skipped: [{ token: ETH, reason: 'no route' }] }, async (item) => {
+    if (item.from === USDC) throw new Error('The wallet cannot pay the gas')
+    return []
+  })
+  assert.deepEqual([plan.items.map((i) => i.from.symbol), plan.skipped.map((s) => s.reason)], [['DAI'], ['no route', 'The wallet cannot pay the gas']])
 })
