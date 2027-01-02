@@ -8,7 +8,7 @@ import { decodeFunctionData, erc20Abi } from 'viem'
 import { must } from '../../../testing/kit.ts'
 import { coinOverEthereum } from '../../../testing/fakenet/worlds.ts'
 import type { World, WorldRoute } from '../../../testing/fakenet/world.ts'
-import { chainer, home, lastError, ME, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
+import { chainer, home, lastError, ME, noTerminal, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
 
 const ETHER = 1_000_000_000_000_000_000n
 /** What each transaction to the bridge moves: the coin it carries, or the token approved for it right before. */
@@ -80,7 +80,7 @@ describe('gas transfers and whole balances', { concurrency: 4 }, () => {
     ['sweep', coinOverEthereum(), () => sweepToLink],
     ['plan', overEthereum(), (dir: string) => plan(dir, toLink)],
   ] as const) {
-    test(`a ${what} whose gas transfer got cheaper after the question still sends what was shown`, async (t) => {
+    test(`a ${what} whose gas transfer got cheaper after the question still sends what was shown`, { skip: noTerminal }, async (t) => {
       const dir = await home(t)
       const fee = what === 'sweep' ? '30000000000000' : '200000'
       const before = keeping(world, 'ETH@eth', fee)
@@ -90,7 +90,7 @@ describe('gas transfers and whole balances', { concurrency: 4 }, () => {
       assert.deepEqual([sent(r)[0], sent(r).length], [sent(usual)[0], 3])
     })
 
-    test(`a ${what} whose gas transfer would deliver less than shown sends nothing at all`, async (t) => {
+    test(`a ${what} whose gas transfer would deliver less than shown sends nothing at all`, { skip: noTerminal }, async (t) => {
       const dir = await home(t)
       const [before, after] = what === 'sweep' ? ['30000000000000', '33000000000000'] : ['200000', '230000']
       const r = await chainer(dir, keeping(world, 'ETH@eth', before), args(dir), yesOnceItIs(dir, keeping(world, 'ETH@eth', after)))
@@ -137,7 +137,7 @@ describe('gas transfers and whole balances', { concurrency: 4 }, () => {
     })
   }
 
-  test('a sweep checks the balance again before it sends gas ahead', async (t) => {
+  test('a sweep checks the balance again before it sends gas ahead', { skip: noTerminal }, async (t) => {
     const dir = await home(t)
     const poorer = coinOverEthereum({ balances: { [ME]: { [`arb:${ZERO}`]: (ETHER / 2n).toString() } } })
     const r = await chainer(dir, coinOverEthereum(), sweepToLink, yesOnceItIs(dir, poorer))
@@ -150,7 +150,7 @@ describe('gas transfers and whole balances', { concurrency: 4 }, () => {
   /** The world with so much ETH at the stop-over on Ethereum. */
   const withGasThere = (world: World, wei: string): World => ({ ...world, balances: { [ME]: { ...world.balances?.[ME], [`eth:${ZERO}`]: wei } } })
 
-  test('a sweep looks again which stop-overs need gas and leaves out what is there by now', async (t) => {
+  test('a sweep looks again which stop-overs need gas and leaves out what is there by now', { skip: noTerminal }, async (t) => {
     const dir = await home(t)
     // $0.10 covers the next leg, a little less does not.
     const enough = await chainer(dir, coinOverEthereum(), sweepToLink, yesOnceItIs(dir, withGasThere(coinOverEthereum(), '33333333333334')))
@@ -219,7 +219,7 @@ describe('gas transfers and whole balances', { concurrency: 4 }, () => {
     assert.deepEqual(r.broadcasts, [])
   })
 
-  test('a path that got dearer after the question does not change what is sent', async (t) => {
+  test('a path that got dearer after the question does not change what is sent', { skip: noTerminal }, async (t) => {
     const dir = await home(t)
     await saveAll(dir)
     const world = (gasUsd: number) => standardWorld({ balances: ONE, routes: [{ ...dear, gasUsd }] })

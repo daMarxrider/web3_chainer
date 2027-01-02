@@ -34,7 +34,7 @@ cd web3_chainer
 | macOS | `./scripts/install-macos.sh` |
 | Windows | `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1` |
 
-The Linux script is tested on clean Arch, Debian, Ubuntu and Fedora systems. The macOS and Windows scripts have not been run on those systems yet.
+The Linux script is tested on clean Arch, Debian, Ubuntu and Fedora systems. The macOS and Windows scripts run on GitHub's runners whenever they change.
 
 ### Optional route sources
 

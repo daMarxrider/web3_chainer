@@ -16,7 +16,8 @@ function Update-Path {
 
 function Get-NodeMajor {
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) { return 0 }
-    return [int](node -p 'process.versions.node.split(".")[0]')
+    # Single quotes inside: Windows PowerShell 5.1 drops double quotes from what it passes to a program.
+    return [int](node -p "process.versions.node.split('.')[0]")
 }
 
 function Install-Package($Id) {

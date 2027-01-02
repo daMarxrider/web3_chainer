@@ -6,7 +6,7 @@ import { describe, test } from 'node:test'
 import { decodeFunctionData, erc20Abi } from 'viem'
 import { defaultSettings, saveSettings, type PipelineRecord, type Settings } from '@chainer/core'
 import { fileStore } from '../src/env.ts'
-import { chainer, DIAMOND, FRIEND, home, KEY, KEY_ADDRESS, lastError, ME, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
+import { chainer, DIAMOND, FRIEND, home, KEY, KEY_ADDRESS, lastError, ME, standardWorld, TOKENS, ZERO, type Run, noCtrlC } from './run.ts'
 import { must } from '../../../testing/kit.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
@@ -554,7 +554,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
   const once = ['daemon', '--once', '--gas-topup', 'off']
   const inFlight = ({ stdout }: { stdout: string }) => stdout.includes('waiting for the funds to arrive')
 
-  test('a scheduled transfer interrupted in flight is not sent again, and is resumed at once instead', async (t) => {
+  test('a scheduled transfer interrupted in flight is not sent again, and is resumed at once instead', { skip: noCtrlC }, async (t) => {
     const dir = await home(t)
     await saveNightly(dir)
     await scheduleAt(dir, '2020-01-01T00:00:00Z')
@@ -567,7 +567,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     assert.match(list.out, /done\s.*started; if it did not finish, resume it/)
   })
 
-  test('Ctrl-C after a scheduled run has finished ends the daemon normally', async (t) => {
+  test('Ctrl-C after a scheduled run has finished ends the daemon normally', { skip: noCtrlC }, async (t) => {
     const dir = await home(t)
     await saveNightly(dir)
     await scheduleAt(dir, '2020-01-01T00:00:00Z')
@@ -595,7 +595,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
         return refused
       },
     })
-    assert.equal(first.code, 130)
+    assert.equal(first.code, noCtrlC ? null : 130) // on Windows the signal ends the program at once
     assert.match(lastError((await second!).err) ?? '', /^Error: This transfer is already running, here or in another window, so nothing was sent\./)
   })
 

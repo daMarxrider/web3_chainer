@@ -40,7 +40,8 @@ export function nextVersion(current: string, kind: Bump | string): string {
 const read = (root: string, file: string) => readFileSync(join(root, file), 'utf8')
 const json = (root: string, file: string) => JSON.parse(read(root, file))
 // The crate's own entry: `name = "chainer"` followed by its version line.
-const CARGO_LOCK_ENTRY = /(\[\[package\]\]\nname = "chainer"\nversion = ")([^"]+)(")/
+// git may check the file out with Windows line endings.
+const CARGO_LOCK_ENTRY = /(\[\[package\]\]\r?\nname = "chainer"\r?\nversion = ")([^"]+)(")/
 const CARGO_TOML_VERSION = /^(\[package\][\s\S]*?\nversion = ")([^"]+)(")/
 
 /** Every place that carries the version, with what it says now. */
