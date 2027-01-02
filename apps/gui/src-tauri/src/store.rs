@@ -75,7 +75,7 @@ impl FileStore {
         create_private_dir(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
         let n = WRITES.fetch_add(1, Ordering::Relaxed);
         let tmp = PathBuf::from(format!("{}.{}-{n}.tmp", path.display(), std::process::id()));
-        let written = write_private(&tmp, value).and_then(|()| fs::rename(&tmp, &path));
+        let written = write_private(&tmp, value).and_then(|()| fs::rename(&tmp, &path)).and_then(|()| sync_dir(parent));
         written.map_err(|e| {
             let _ = fs::remove_file(&tmp);
             format!("Could not write {}: {e}", path.display())
@@ -125,6 +125,22 @@ fn write_private(path: &Path, value: &str) -> std::io::Result<()> {
     let mut file = options.open(path)?;
     file.write_all(value.as_bytes())?;
     file.sync_all()
+}
+
+/// Waits until a renamed file's new name is on the disk too, so that a power cut cannot bring the old content back.
+#[cfg(unix)]
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    match fs::File::open(dir).and_then(|d| d.sync_all()) {
+        // Some network and removable drives cannot do this for a folder.
+        Err(e) if matches!(e.kind(), ErrorKind::InvalidInput | ErrorKind::Unsupported | ErrorKind::PermissionDenied) => Ok(()),
+        done => done,
+    }
+}
+
+/// Windows cannot open a folder like a file.
+#[cfg(not(unix))]
+fn sync_dir(_: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 #[cfg(test)]
