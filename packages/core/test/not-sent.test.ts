@@ -84,18 +84,24 @@ await test('Solana: the same answer stays unclear when a node asked before gave 
   assert.equal(err instanceof NotSentError, false)
 })
 
+await test('Solana: a transaction that the chain has already was sent, by whomever', async () => {
+  const err = await solanaSend(() => Promise.resolve(jsonResponse({ error: { code: -32002, message: 'Transaction simulation failed: This transaction has already been processed', data: { err: 'AlreadyProcessed', logs: [] } } })))
+  assert.equal(err instanceof NotSentError, false)
+})
+
 // ---- Bitcoin family ----
 
 /** A node with one coin of `value`; `broadcast` answers the send. */
-function utxoSend(key: string, value: number, broadcast: () => Response) {
-  const found = must(BUILTIN_CHAINS.find((c) => c.key === key), key)
+function utxoSend(key: string, value: number, broadcast: (host: string) => Response, rpcUrls?: string[]) {
+  const builtin = must(BUILTIN_CHAINS.find((c) => c.key === key), key)
+  const found = { ...builtin, rpcUrls: rpcUrls ?? builtin.rpcUrls }
   const coins = { txid: 'ab'.repeat(32), vout: 0 }
   const fetchFn: FetchFn = (input) => {
     const path = urlOf(input).pathname
     if (path.endsWith('/fee-estimates')) return Promise.resolve(jsonResponse({ 3: 1 }))
     if (path.includes('/address/utxo/')) return Promise.resolve(jsonResponse({ utxos: [{ ...coins, satoshis: value, confirmations: 3 }] }))
     if (path.endsWith('/utxo')) return Promise.resolve(jsonResponse([{ ...coins, value }]))
-    return Promise.resolve(broadcast())
+    return Promise.resolve(broadcast(urlOf(input).host))
   }
   const to = { btct: 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx', bch: 'bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a' }[key]
   return failureOf(bitcoinAdapter(found, { fetch: fetchFn }).send({ kind: 'utxo-send', chainKey: key, to: must(to, 'a recipient'), amount: 100_000n }, signer))
@@ -126,4 +132,11 @@ await test('Bitcoin Cash, Dogecoin and Dash: a broadcast that only met rate limi
 await test('Bitcoin Cash, Dogecoin and Dash: a broadcast that a failing server took stays unclear', async () => {
   const err = await utxoSend('bch', 1_000_000, () => new Response('bad gateway', { status: 502 }))
   assert.equal(err instanceof NotSentError, false)
+})
+
+await test('Bitcoin Cash, Dogecoin and Dash: one rate limit does not hide that another endpoint may have passed it on', async () => {
+  for (const limited of ['first.node', 'second.node']) {
+    const err = await utxoSend('bch', 1_000_000, (host) => new Response('no', { status: host === limited ? 429 : 502 }), ['https://first.node', 'https://second.node'])
+    assert.equal(err instanceof NotSentError, false, limited)
+  }
 })

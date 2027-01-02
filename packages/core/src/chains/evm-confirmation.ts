@@ -51,10 +51,36 @@ async function askForMove(client: PublicClient, hash: Hex): Promise<Move | undef
 }
 
 /** The transaction in a block that used this nonce of the wallet. */
-async function minedIn(client: PublicClient, blockNumber: bigint, { from, nonce }: Move): Promise<MinedMove | undefined> {
-  const { transactions } = await client.getBlock({ blockNumber, includeTransactions: true })
+function moveIn({ number, transactions }: FullBlock, { from, nonce }: Move): MinedMove | undefined {
   const found = transactions.find((t) => t.nonce === nonce && isAddressEqual(t.from, from))
-  return found && { from, nonce, to: found.to, data: found.input, value: found.value, hash: found.hash, blockNumber }
+  return found && { from, nonce, to: found.to, data: found.input, value: found.value, hash: found.hash, blockNumber: number }
+}
+
+const fullBlock = (client: PublicClient, blockNumber: bigint) => client.getBlock({ blockNumber, includeTransactions: true })
+type FullBlock = Awaited<ReturnType<typeof fullBlock>>
+
+/** Where to ask: `any` tries one endpoint after the other, `each` are the endpoints by themselves, sending what is asked at once in one request. */
+export interface EvmNodes {
+  any: PublicClient
+  each: PublicClient[]
+}
+
+/**
+ * The block at a height once it can no longer be undone, or undefined before that. Both are asked in one request, as
+ * several nodes may share an address: one that is stuck on a fork must not fill in the block for another one that
+ * knows what is final. Throws when no endpoint answers both.
+ */
+async function finalBlock({ each }: EvmNodes, blockNumber: bigint): Promise<FullBlock | undefined> {
+  let last: unknown = new Error('no endpoint')
+  for (const client of each) {
+    try {
+      const [finalized, block] = await Promise.all([client.getBlock({ blockTag: 'finalized' }), fullBlock(client, blockNumber)])
+      return finalized.number < blockNumber ? undefined : block
+    } catch (err) {
+      last = err
+    }
+  }
+  throw last
 }
 
 /**
@@ -84,16 +110,16 @@ async function whoUsedNonce(client: PublicClient, move: Move): Promise<MinedMove
     if (await usedBy(middle)) used = middle
     else free = middle
   }
-  const found = await minedIn(client, used, move)
+  const found = moveIn(await fullBlock(client, used), move)
   if (!found) throw new Error(`the wallet's transaction number ${String(nonce)} was used by something that is not in block ${String(used)}`)
   return found
 }
 
 /** Whether the block of the other transaction can no longer be undone. Throws when the transaction is not in it after all. */
-async function isFinal(client: PublicClient, other: MinedMove): Promise<boolean> {
-  const { number } = await client.getBlock({ blockTag: 'finalized' })
-  if (number < other.blockNumber) return false
-  if ((await minedIn(client, other.blockNumber, other))?.hash === other.hash) return true
+async function isFinal(nodes: EvmNodes, other: MinedMove): Promise<boolean> {
+  const block = await finalBlock(nodes, other.blockNumber)
+  if (!block) return false
+  if (moveIn(block, other)?.hash === other.hash) return true
   throw new Error(`transaction ${other.hash} is no longer in its block`)
 }
 
@@ -110,21 +136,24 @@ interface Found {
 
 /**
  * False once a revert can no longer be undone, otherwise why it still can: a reorganisation could take the
- * transaction out of its block, and in another one it may succeed. The leg would then be paid twice.
+ * transaction out of its block, and in another one it may succeed. The leg would then be paid twice. The receipt
+ * may also come from a node on a fork that the chain has left: its block must be the final one at that height.
  */
-async function revertedForGood(client: PublicClient, reverted: TransactionReceipt): Promise<false | string> {
-  const { number } = await client.getBlock({ blockTag: 'finalized' })
-  if (number < reverted.blockNumber) return 'its block is not final yet'
+async function revertedForGood(nodes: EvmNodes, reverted: TransactionReceipt): Promise<false | string> {
+  const block = await finalBlock(nodes, reverted.blockNumber)
+  if (!block) return 'its block is not final yet'
+  if (block.hash !== reverted.blockHash) return 'the block it was seen in is not part of the chain'
   // Asked again, now that its block is known to stay.
-  const again = await receiptOf(client, reverted.transactionHash)
+  const again = await receiptOf(nodes.any, reverted.transactionHash)
   return again?.status === 'reverted' && again.blockHash === reverted.blockHash ? false : 'the node gives contradicting answers'
 }
 
 /** What is known about a sent transaction right now: its outcome, or why it has none yet. */
-async function check(client: PublicClient, hash: Hex, found: Found, isOfAnother: IsOfAnother): Promise<boolean | string> {
+async function check(nodes: EvmNodes, hash: Hex, found: Found, isOfAnother: IsOfAnother): Promise<boolean | string> {
+  const client = nodes.any
   const receipt = await receiptOf(client, hash)
   found.reverted = receipt?.status === 'reverted'
-  if (receipt) return found.reverted ? revertedForGood(client, receipt) : true
+  if (receipt) return found.reverted ? revertedForGood(nodes, receipt) : true
   found.move ??= await askForMove(client, hash)
   const { move } = found
   if (!move) return 'the node does not know the transaction'
@@ -134,7 +163,7 @@ async function check(client: PublicClient, hash: Hex, found: Found, isOfAnother:
   if (same && !(await isOfAnother(other.hash))) throw new ReplacedError(other.hash)
   found.other = other
   // Until then a reorganisation could still bring the first transaction back, and it would be paid twice.
-  if (!(await isFinal(client, other))) return `another transaction of the wallet (${other.hash}) took its place, but that is not final yet`
+  if (!(await isFinal(nodes, other))) return `another transaction of the wallet (${other.hash}) took its place, but that is not final yet`
   // Asked again, now that its place is known to be taken for good.
   if (await receiptOf(client, hash)) return 'the node gives contradicting answers'
   throw new NeverLandedError(`The transaction ${hash} was replaced: another one of the wallet (${other.hash}) took its place and ${same ? 'belongs to another transfer' : 'does something else'}. Nothing of this transfer was sent`)
@@ -145,13 +174,13 @@ async function check(client: PublicClient, hash: Hex, found: Found, isOfAnother:
  * ReplacedError when one that does the same took its place, and a NeverLandedError when one that does something
  * else or belongs to another transfer did and that is final. Any other error leaves open what becomes of it.
  */
-export async function confirmEvmTransaction(client: PublicClient, hash: Hex, details?: SentDetails, isOfAnother: IsOfAnother = () => Promise.resolve(false)): Promise<boolean> {
+export async function confirmEvmTransaction(nodes: EvmNodes, hash: Hex, details?: SentDetails, isOfAnother: IsOfAnother = () => Promise.resolve(false)): Promise<boolean> {
   const end = Date.now() + MAX_WAIT
   const found: Found = { move: moveFrom(details) }
   let why: string
   do {
     try {
-      const outcome = await check(client, hash, found, isOfAnother)
+      const outcome = await check(nodes, hash, found, isOfAnother)
       if (typeof outcome === 'boolean') return outcome
       why = outcome
     } catch (err) {
@@ -159,7 +188,7 @@ export async function confirmEvmTransaction(client: PublicClient, hash: Hex, det
       found.other = undefined
       why = err instanceof BaseError ? err.shortMessage : (err as Error).message
     }
-    await new Promise((r) => setTimeout(r, client.pollingInterval))
+    await new Promise((r) => setTimeout(r, nodes.any.pollingInterval))
   } while (Date.now() < end)
   if (found.reverted) throw new Error(`Transaction ${hash} reverted, but that is not certain to stay so: ${why}. Resume later to check again; until it is certain, nothing is sent again.`)
   throw new Error(`Transaction ${hash} is not confirmed: ${why}. Resume later to go on waiting; it is not sent again.`)

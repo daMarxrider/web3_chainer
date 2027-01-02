@@ -32,3 +32,10 @@ export async function gasReserve(quote: Quote, adapter: ChainAdapter): Promise<b
   const own = (estimate * 3n) / 2n
   return quoted > own ? quoted : own
 }
+
+/** What is sent when the whole `balance` of a chain's gas coin goes: the balance less the gas to keep back. */
+export async function lessGas(quote: Quote, adapter: ChainAdapter, balance: bigint): Promise<bigint> {
+  const amount = balance - (await gasReserve(quote, adapter))
+  if (amount <= 0n) throw new Error(`The ${quote.request.from.symbol} balance is too small to cover gas for this leg`)
+  return amount
+}

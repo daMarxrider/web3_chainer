@@ -42,6 +42,8 @@ interface RpcReply<T> {
 
 /** The node ran the transaction before forwarding it, it failed there, and the node dropped it (Solana RPC error codes). */
 const PREFLIGHT_FAILED = -32002
+/** The same error code when the chain has the very transaction already: then it did go out. */
+const ALREADY_ON_CHAIN = /already been processed|AlreadyProcessed/i
 
 /** Minimal JSON-RPC client that tries each endpoint in turn. */
 export function solanaRpc(urls: string[], fetchFn: FetchFn) {
@@ -59,7 +61,7 @@ export function solanaRpc(urls: string[], fetchFn: FetchFn) {
         if (body.error && !res.ok) throw new Error(`${new URL(url).host} responded ${String(res.status)}: ${body.error.message}`)
         if (body.error) {
           // A failed trial run means this node did not pass the transaction on. An endpoint asked before it still may have.
-          const refused = body.error.code === PREFLIGHT_FAILED && !last
+          const refused = body.error.code === PREFLIGHT_FAILED && !last && !ALREADY_ON_CHAIN.test(JSON.stringify(body.error))
           // A reply from the chain (bad transaction, ...) is final; another endpoint would say the same.
           throw Object.assign(refused ? new NotSentError(body.error.message) : new Error(body.error.message), { final: true })
         }

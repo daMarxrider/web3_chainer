@@ -31,6 +31,7 @@ interface LifiCost {
   name?: string
   amount?: string
   amountUSD?: string
+  token?: Partial<LifiToken>
   included?: boolean
 }
 /** One step of a LI.FI route: a single transaction on the source chain. */
@@ -123,16 +124,20 @@ export async function lifiTokens(fetchFn: FetchFn, chain: Chain): Promise<Token[
 }
 
 /** A cost without a USD value is an error: as 0 it would make the route look cheaper than it is and win the ranking. */
-function costUsd(cost: LifiCost, tool: string): number {
+function costUsd(cost: LifiCost, tool: string, testnet: boolean): number {
   const usd = Number(cost.amountUSD ?? Number.NaN)
-  if (Number.isFinite(usd)) return usd
+  const something = Number(cost.amount ?? 0) > 0
+  if (Number.isFinite(usd) && (usd !== 0 || !something || testnet)) return usd
   if (cost.amount === '0') return 0
+  // LI.FI rounds to four decimals, so "0" can be a tiny cost or a missing price: the coin's own price tells.
+  const { priceUSD, decimals } = cost.token ?? {}
+  if (usd === 0 && Number(priceUSD) > 0 && decimals !== undefined) return (Number(cost.amount) / 10 ** decimals) * Number(priceUSD)
   throw new Error(`LI.FI gives no USD value for a cost of the route over ${tool}${cost.name ? ` (${cost.name})` : ''}, so the route is not offered`)
 }
-const sumUsd = (costs: LifiCost[] | undefined, tool: string) => (costs ?? []).reduce((sum, c) => sum + costUsd(c, tool), 0)
 
-/** Converts a LI.FI step into the common Quote shape. Exported for tests. */
-export function normalizeLifiStep(step: LifiStep, request: QuoteRequest): Quote {
+/** Converts a LI.FI step into the common Quote shape. Coins of test networks have no price, so their costs may be 0. Exported for tests. */
+export function normalizeLifiStep(step: LifiStep, request: QuoteRequest, testnet = false): Quote {
+  const sumUsd = (costs: LifiCost[] | undefined) => (costs ?? []).reduce((sum, c) => sum + costUsd(c, step.tool, testnet), 0)
   const via = new Set<string>()
   for (const part of step.includedSteps ?? []) {
     via.add(part.action.fromToken.symbol)
@@ -146,7 +151,7 @@ export function normalizeLifiStep(step: LifiStep, request: QuoteRequest): Quote 
     toAmountMin: BigInt(step.estimate.toAmountMin),
     toAmountUsd: step.estimate.toAmountUSD ? Number(step.estimate.toAmountUSD) : undefined,
     // Gas is always extra; fees marked "included" are already taken out of toAmount.
-    costUsd: sumUsd(step.estimate.gasCosts, step.tool) + sumUsd(step.estimate.feeCosts?.filter((c) => c.included === false), step.tool),
+    costUsd: sumUsd(step.estimate.gasCosts) + sumUsd(step.estimate.feeCosts?.filter((c) => c.included === false)),
     etaSeconds: step.estimate.executionDuration,
     viaSymbols: [...via],
     raw: step,
@@ -303,7 +308,7 @@ export function lifiProvider(fetchFn: FetchFn, chains: Chain[], settings: Pick<S
       const problems: Error[] = []
       const quotes = routes.filter((r) => r.steps.length === 1).flatMap((r) => {
         try {
-          return [normalizeLifiStep(r.steps[0]!, request)]
+          return [normalizeLifiStep(r.steps[0]!, request, chains.find((c) => c.key === request.from.chainKey)?.testnet)]
         } catch (err) {
           problems.push(err as Error)
           return []

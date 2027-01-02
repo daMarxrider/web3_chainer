@@ -273,3 +273,41 @@ await test('when a later action did not go out, the earlier one still counts as 
   const entry = await refusedSecond(false)
   assert.deepEqual([entry.state, entry.txId, nothingLeftWallet(entry)], ['failed', '0xtx1', false])
 })
+
+await test('a later action that stops before its id is known does not pass off the earlier one as its own', async () => {
+  const store = memoryStore()
+  let sends = 0
+  const adapter = { prepare: () => Promise.resolve(), send: () => (++sends === 1 ? Promise.resolve('0xfirst') : Promise.reject(new Error('killed'))) } as unknown as ChainAdapter
+  await assert.rejects(executeQuote(QUOTE, 'main', signer, depsOf(store, adapter, [PAYMENT, PAYMENT])), /killed/)
+  const entry = await saved(store)
+  assert.deepEqual([entry.state, entry.txId, nothingLeftWallet(entry)], ['signing', undefined, false])
+})
+
+await test('an error of the bridge after the transaction was found is passed on as it is', async () => {
+  const store = memoryStore({ [KEY]: JSON.stringify(SIGNED) })
+  const adapter = { waitForConfirmation: () => Promise.resolve(true) } as unknown as ChainAdapter
+  const deps = depsOf(store, adapter, [])
+  deps.provider = { ...deps.provider, getStatus: () => Promise.reject(new Error('the bridge is down')) }
+  await assert.rejects(pickUpTransfer('t', store, () => deps), /^Error: the bridge is down$/)
+  assert.equal((await saved(store)).state, 'submitted')
+})
+
+await test('a side that lost its turn while writing the id down takes it back and sends nothing', async () => {
+  const store = memoryStore()
+  const write = store.set.bind(store)
+  let claim = ''
+  store.set = async (key, value) => {
+    if (key.startsWith('claims/') && value.includes('"held"')) claim = key
+    await write(key, value)
+    // Another side takes over, as after a long sleep.
+    if (key === KEY && value.includes('"txId"')) await write(claim, '')
+  }
+  let broadcasts = 0
+  const node = evmAdapter(EVM, { fetch: evmNode(() => {
+    broadcasts++
+    return Promise.reject(new TypeError('connection lost'))
+  }) })
+  await assert.rejects(executeQuote(QUOTE, 'main', signer, depsOf(store, node, [PAYMENT])), /busy with the same change/)
+  const entry = await saved(store)
+  assert.deepEqual([broadcasts, entry.txId, nothingLeftWallet(entry)], [0, undefined, true])
+})

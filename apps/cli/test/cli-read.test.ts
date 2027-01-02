@@ -45,6 +45,17 @@ describe('reading commands', { concurrency: 4 }, () => {
     assert.deepEqual(held.map((h) => [h.token.symbol, h.balance]), [['USDC', '1000000000'], ['ETH', '10000000000000000']])
   })
 
+  test('a token listed with the price 0 has an unknown value, not a value of $0.00', async (t) => {
+    const world = standardWorld({ tokens: Object.values(TOKENS).map((x) => (x === TOKENS.usdcArb ? { ...x, price: 0 } : x)) })
+    assert.match((await chainer(await home(t), world, ['balances', 'arb'])).out, /^USDC\s+1000 USDC\s+\?\s/m)
+  })
+
+  test('an amount or a cost too small to print is not printed as 0', async (t) => {
+    const world = standardWorld({ routes: [{ from: 'ETH@arb', to: 'ETH@bas', tool: 'stargate', rate: 0.5, gasUsd: 0.004 }] })
+    const r = await chainer(await home(t), world, ['quote', '0.000001', 'ETH', 'arb', 'bas'])
+    assert.match(r.out, /^1\s+lifi\/stargate\s+<0\.000001 ETH\s+<0\.000001 ETH\s+<\$0\.01\s/m)
+  })
+
   test('balances without a chain says how to use it', async (t) => {
     const r = await chainer(await home(t), standardWorld(), ['balances'])
     assert.deepEqual([r.code, lastError(r.err)], [1, 'Error: Use: chainer balances <chain>'])

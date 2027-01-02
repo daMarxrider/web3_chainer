@@ -56,6 +56,7 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
   const transportOver = (fetchFn: FetchFn) => fallback(urls.map((url) => http(url, { fetchFn })))
   const transport = transportOver(opts.fetch)
   const client = createPublicClient({ chain: viemChain, transport })
+  const each = urls.map((url) => createPublicClient({ chain: viemChain, transport: http(url, { fetchFn: opts.fetch, batch: true }) }))
 
   /** Signs and sends one transaction; `keep` is waited for between the two. */
   async function sendOne(tx: Pick<EvmTxAction, 'to' | 'data' | 'value' | 'gasLimit'>, signer: Signer, keep?: KeepSent): Promise<Hex> {
@@ -134,7 +135,7 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
       return (await client.getGasPrice()) * SEND_GAS_UNITS
     },
 
-    waitForConfirmation: (txId, details, isOfAnother) => confirmEvmTransaction(client, txId as Hex, details, isOfAnother),
+    waitForConfirmation: (txId, details, isOfAnother) => confirmEvmTransaction({ any: client, each }, txId as Hex, details, isOfAnother),
   }
 }
 
