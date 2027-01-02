@@ -151,10 +151,11 @@ describe('gas transfers and whole balances', { concurrency: 4 }, () => {
   const withGasThere = (world: World, wei: string): World => ({ ...world, balances: { [ME]: { ...world.balances?.[ME], [`eth:${ZERO}`]: wei } } })
 
   test('a sweep looks again which stop-overs need gas and leaves out what is there by now', { skip: noTerminal }, async (t) => {
-    const dir = await home(t)
+    // A folder each: the fake nonce starts anew, and one wallet cannot send the same transaction twice.
+    const [dir, other] = [await home(t), await home(t)]
     // $0.10 covers the next leg, a little less does not.
     const enough = await chainer(dir, coinOverEthereum(), sweepToLink, yesOnceItIs(dir, withGasThere(coinOverEthereum(), '33333333333334')))
-    const little = await chainer(dir, coinOverEthereum(), sweepToLink, yesOnceItIs(dir, withGasThere(coinOverEthereum(), '33000000000000')))
+    const little = await chainer(other, coinOverEthereum(), sweepToLink, yesOnceItIs(other, withGasThere(coinOverEthereum(), '33000000000000')))
     assert.deepEqual([enough, little].map((r) => sent(r).map(([chain]) => chain)), [['arb', 'eth'], ['arb', 'arb', 'eth']])
   })
 
