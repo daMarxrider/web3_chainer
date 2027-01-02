@@ -13,6 +13,8 @@ async function folder(t: { after: (fn: () => Promise<void>) => void }): Promise<
   t.after(() => rm(dir, { recursive: true, force: true }))
   return dir
 }
+/** Windows has no file modes; who can read a file there follows from the folder it is in. */
+const noModes = process.platform === 'win32' ? 'Windows has no file modes' : false
 const INDEXES = [{ key: 'state' }, { key: 'paymentHash' }]
 async function unified(t: Parameters<typeof folder>[0], file = 'swaps/store.json') {
   const path = join(await folder(t), file)
@@ -141,13 +143,13 @@ test('after a write no temporary file is left next to the swap file', async (t) 
   assert.deepEqual(await readdir(join(path, '..')), ['store.json'])
 })
 
-test('the swap file can be read by its owner only', async (t) => {
+test('the swap file can be read by its owner only', { skip: noModes }, async (t) => {
   const { storage, path } = await unified(t)
   await storage.save(swap('a', 1))
   assert.equal((await stat(path)).mode & 0o777, 0o600)
 })
 
-test('a missing folder for the swap file is created, for its owner only', async (t) => {
+test('a missing folder for the swap file is created, for its owner only', { skip: noModes }, async (t) => {
   const { storage, path } = await unified(t, 'new/deeper/store.json')
   await storage.save(swap('a', 1))
   assert.equal((await stat(join(path, '..'))).mode & 0o777, 0o700)

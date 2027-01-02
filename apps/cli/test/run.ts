@@ -15,7 +15,8 @@ import { DIAMOND, ZERO, type LogLine, type World } from '../../../testing/fakene
 export { DIAMOND, ZERO }
 
 const MAIN = fileURLToPath(new URL('../src/main.ts', import.meta.url))
-const PRELOAD = fileURLToPath(new URL('../../../testing/fakenet/preload.ts', import.meta.url))
+// A URL, not a path: on Windows node --import takes nothing else.
+const PRELOAD = new URL('../../../testing/fakenet/preload.ts', import.meta.url).href
 
 export const SEED = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
 /** The seed's first Ethereum account (BIP-44 test vector). */
@@ -57,6 +58,10 @@ export interface Run {
   broadcasts: { chain: string; chainId?: number; from: string; to?: string; value?: bigint; data?: Hex }[]
 }
 
+/** Why a test that needs a terminal or Ctrl-C is skipped on Windows; false elsewhere. */
+export const noTerminal = process.platform === 'win32' && 'Windows has no "script" command to make a terminal with'
+export const noCtrlC = process.platform === 'win32' && 'on Windows a test cannot send Ctrl-C: the signal ends the program at once'
+
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
 export async function chainer(
@@ -67,7 +72,7 @@ export async function chainer(
     input?: string
     password?: string | null
     env?: Record<string, string>
-    /** Run on a pseudo-terminal (through util-linux "script"), so the program sees a terminal. */
+    /** Run on a pseudo-terminal (through "script", or Python on macOS), so the program sees a terminal. Not on Windows, see `noTerminal`. */
     tty?: boolean
     /** On a terminal: each answer is typed once its prompt has appeared in the output, in order. */
     answers?: [prompt: RegExp, keys: string | (() => string)][]
@@ -86,7 +91,13 @@ export async function chainer(
   // Asynchronous, so tests can run side by side; a run over 60 s is killed and shows as a failure.
   const r = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
     const command = [process.execPath, '--import', PRELOAD, MAIN, ...args]
-    const child = opts.tty ? spawn('script', ['-qefc', command.map(shellQuote).join(' '), '/dev/null'], { env, timeout: 60_000 }) : spawn(command[0]!, command.slice(1), { env, timeout: 60_000 })
+    // The macOS "script" refuses the socket that Node.js gives a child as stdin. Python makes the
+    // terminal there; it comes with Apple's command line tools, which Homebrew needs anyway.
+    const [terminal, ...inTerminal] =
+      process.platform === 'darwin'
+        ? ['python3', '-c', 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))', ...command]
+        : ['script', '-qefc', command.map(shellQuote).join(' '), '/dev/null']
+    const child = opts.tty ? spawn(terminal!, inTerminal, { env, timeout: 60_000 }) : spawn(command[0]!, command.slice(1), { env, timeout: 60_000 })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (d) => (stdout += d))
