@@ -21,6 +21,27 @@ async function writeNew(path: string, value: string): Promise<void> {
   }
 }
 
+const WINDOWS = process.platform === 'win32'
+/** What Windows answers when the file to replace is open in another process, even if only to read it. */
+const IN_USE = new Set(['EPERM', 'EACCES', 'EBUSY'])
+/** How long to try again then. A record of what was sent is worth waiting for... */
+const REPLACE_MS = 5_000
+/** ...but a claim written late could undo what another process has decided since. Claims wait this long for each other (`settleMs`). */
+const REPLACE_CLAIM_MS = 200
+
+/** Puts the finished file `tmp` in the place of `path`, on Windows also while others are reading `path`. */
+async function replace(tmp: string, path: string, forMs: number): Promise<void> {
+  const until = Date.now() + forMs
+  for (;;) {
+    try {
+      return await rename(tmp, path)
+    } catch (err) {
+      if (!WINDOWS || !IN_USE.has((err as NodeJS.ErrnoException).code ?? '') || Date.now() > until) throw err
+      await new Promise((done) => setTimeout(done, 5 + Math.random() * 10))
+    }
+  }
+}
+
 export function fileStore(dir: string): Store {
   /** The file for a key; a key that would lead outside the data folder (../, an absolute path) is refused. */
   const pathOf = (key: string) => {
@@ -30,6 +51,7 @@ export function fileStore(dir: string): Store {
     return path
   }
   return {
+    settleMs: WINDOWS ? REPLACE_CLAIM_MS : undefined,
     async get(key) {
       const path = pathOf(key)
       try {
@@ -47,7 +69,7 @@ export function fileStore(dir: string): Store {
       const tmp = `${path}.${crypto.randomUUID()}.tmp`
       try {
         await writeNew(tmp, value)
-        await rename(tmp, path)
+        await replace(tmp, path, /(^|\/)claims\//.test(key) ? REPLACE_CLAIM_MS : REPLACE_MS)
       } catch (err) {
         await rm(tmp, { force: true })
         throw err

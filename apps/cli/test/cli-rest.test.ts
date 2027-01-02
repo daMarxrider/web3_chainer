@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { chainer, DIAMOND, home, KEY, lastError, ME, PASSWORD, type Run, SEED, standardWorld, TOKENS, ZERO, noCtrlC, noTerminal } from './run.ts'
+import { chainer, DIAMOND, home, KEY, lastError, ME, PASSWORD, type Run, SEED, standardWorld, TOKENS, ZERO, noScreen } from './run.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
 const settingsOf = (dir: string) => JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))
@@ -94,7 +94,7 @@ describe('remaining paths', { concurrency: 4 }, () => {
 
   // ---- stop-over gas ----
 
-  test('a limit lowered while the confirmation is open stops the command before any gas is sent', { skip: noTerminal }, async (t) => {
+  test('a limit lowered while the confirmation is open stops the command before any gas is sent', async (t) => {
     const dir = await home(t)
     const lowerThenAgree = () => {
       writeFileSync(join(dir, 'settings.json'), JSON.stringify({ maxUsdPerTransfer: 50 }))
@@ -181,25 +181,25 @@ describe('remaining paths', { concurrency: 4 }, () => {
 
   // ---- Ctrl-C ----
 
-  test('Ctrl-C while a transfer is under way says it continues on chain and how to pick it up', { skip: noCtrlC }, async (t) => {
+  test('Ctrl-C while a transfer is under way says it continues on chain and how to pick it up', async (t) => {
     // The bridge never finishes, so the run is still following it when Ctrl-C comes.
     const r = await chainer(await home(t), standardWorld({ status: 'PENDING' }), [...send100, '--yes'], { signalWhen: ({ log }) => log.filter((l) => l.kind === 'request' && l.url.includes('/v1/status')).length > 0 })
     assert.deepEqual([r.code, /Stopped\. A transaction already submitted continues on-chain; pick the run up again with "chainer resume [0-9a-f]{8}"\./.test(r.err)], [130, true])
   })
 
-  test('the daemon keeps checking until Ctrl-C, then stops', { skip: noCtrlC }, async (t) => {
+  test('the daemon keeps checking until Ctrl-C, then stops', async (t) => {
     const r = await chainer(await home(t), standardWorld(), ['daemon', '--poll', '60'], { signalWhen: ({ stdout }) => stdout.includes('Daemon started') })
     assert.deepEqual([r.out.includes('Daemon started, checking every 60 s; Ctrl-C stops it'), r.out.trim().split('\n').at(-1)!.endsWith('Daemon stopped')], [true, true])
   })
 
   // ---- on a terminal ----
 
-  test('on a terminal the run is drawn as a list that updates in place', { skip: noTerminal }, async (t) => {
+  test('on a terminal the run is drawn as a list that updates in place', { skip: noScreen }, async (t) => {
     const r = await chainer(await home(t), standardWorld(), [...send100, '--yes'], { tty: true })
     assert.deepEqual([r.out.includes('\x1b[J'), /✔ 1\. 100 USDC arb -> USDC bas via lifi\/stargate: received 99\.9 USDC/.test(r.out)], [true, true])
   })
 
-  test('on a terminal the seed phrase is typed hidden, and backspace corrects it', { skip: noTerminal }, async (t) => {
+  test('on a terminal the seed phrase is typed hidden, and backspace corrects it', async (t) => {
     const dir = await home(t, { wallet: false })
     // "abandonX" corrected with backspace to "abandon", then the rest of the phrase.
     const typed = `${SEED.replace('abandon', 'abandonX\x7f')}\r`
@@ -207,18 +207,18 @@ describe('remaining paths', { concurrency: 4 }, () => {
     assert.deepEqual([r.out.includes(`Wallet "main" saved. EVM address: ${ME}`), r.out.includes('abandon abandon')], [true, false])
   })
 
-  test('on a terminal Ctrl-C at a hidden prompt cancels', { skip: noTerminal }, async (t) => {
+  test('on a terminal Ctrl-C at a hidden prompt cancels', async (t) => {
     const dir = await home(t, { wallet: false })
     const r = await chainer(dir, standardWorld(), ['wallet', 'import'], { tty: true, answers: [[/Seed phrase or private key/, '\x03']] })
     assert.match(r.out, /Error: Cancelled/)
   })
 
-  test('without CHAINER_PASSWORD the password is asked once on the terminal and kept for the run', { skip: noTerminal }, async (t) => {
+  test('without CHAINER_PASSWORD the password is asked once on the terminal and kept for the run', async (t) => {
     const r = await chainer(await home(t), standardWorld(), [...send100], { tty: true, password: null, answers: [[/\[y\/N\] /, 'y\r'], [/Wallet password: /, `${PASSWORD}\r`]] })
     assert.deepEqual([r.out.match(/Wallet password: /g)?.length, r.out.includes('Done. Received 99.9 USDC')], [1, true])
   })
 
-  test('a new wallet’s password is asked twice on the terminal', { skip: noTerminal }, async (t) => {
+  test('a new wallet’s password is asked twice on the terminal', async (t) => {
     const dir = await home(t, { wallet: false })
     const r = await chainer(dir, standardWorld(), ['wallet', 'import'], {
       tty: true,

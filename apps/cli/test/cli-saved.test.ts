@@ -6,7 +6,7 @@ import { describe, test } from 'node:test'
 import { decodeFunctionData, erc20Abi } from 'viem'
 import { defaultSettings, saveSettings, type Settings } from '@chainer/core'
 import { fileStore } from '../src/env.ts'
-import { chainer, DIAMOND, FRIEND, home, KEY, KEY_ADDRESS, lastError, ME, standardWorld, TOKENS, ZERO, type Run, noCtrlC } from './run.ts'
+import { chainer, DIAMOND, FRIEND, home, KEY, KEY_ADDRESS, lastError, ME, standardWorld, TOKENS, ZERO, type Run } from './run.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
 const approvedAmount = (data: `0x${string}`) => (decodeFunctionData({ abi: erc20Abi, data }).args as readonly [string, bigint])[1]
@@ -513,7 +513,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
   const once = ['daemon', '--once', '--gas-topup', 'off']
   const inFlight = ({ stdout }: { stdout: string }) => stdout.includes('waiting for the funds to arrive')
 
-  test('a scheduled transfer interrupted in flight is not sent again, and is resumed at once instead', { skip: noCtrlC }, async (t) => {
+  test('a scheduled transfer interrupted in flight is not sent again, and is resumed at once instead', async (t) => {
     const dir = await home(t)
     await saveNightly(dir)
     await scheduleAt(dir, '2020-01-01T00:00:00Z')
@@ -526,7 +526,29 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     assert.match(list.out, /done\s.*started; if it did not finish, resume it/)
   })
 
-  test('Ctrl-C after a scheduled run has finished ends the daemon normally', { skip: noCtrlC }, async (t) => {
+  test('a scheduled transfer whose daemon was killed in flight is never sent again, and can be resumed once the dead run is given up', async (t) => {
+    const dir = await home(t)
+    await saveNightly(dir)
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    const first = await chainer(dir, standardWorld({ status: 'PENDING' }), once, { signalWhen: inFlight, kill: true })
+    const id = /Run (\w+)/.exec(first.out)![1]!
+    const second = await chainer(dir, standardWorld(), once)
+    const tooEarly = await chainer(dir, standardWorld(), ['resume', id])
+    assert.match(lastError(tooEarly.err) ?? '', /^Error: This transfer is already running, here or in another window, so nothing was sent\./)
+    // Instead of waiting: the files of the dead process say that it was last heard of two minutes ago.
+    const store = fileStore(dir)
+    for (const folder of (await store.keys('claims/')).map((k) => `${k}/`))
+      for (const key of await store.keys(folder)) {
+        const entry = await store.get(key)
+        if (entry) await store.set(key, JSON.stringify({ ...JSON.parse(entry), at: Date.now() - 120_000 }))
+      }
+    const third = await chainer(dir, standardWorld(), once)
+    const resumed = await chainer(dir, standardWorld(), ['resume', id])
+    assert.match(resumed.out, /Done\. Received 99\.9 USDC/)
+    assert.deepEqual([first, second, tooEarly, third, resumed].map(deposits), [1, 0, 0, 0, 0])
+  })
+
+  test('Ctrl-C after a scheduled run has finished ends the daemon normally', async (t) => {
     const dir = await home(t)
     await saveNightly(dir)
     await scheduleAt(dir, '2020-01-01T00:00:00Z')
@@ -554,7 +576,7 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
         return refused
       },
     })
-    assert.equal(first.code, noCtrlC ? null : 130) // on Windows the signal ends the program at once
+    assert.equal(first.code, 130)
     assert.match(lastError((await second!).err) ?? '', /^Error: This transfer is already running, here or in another window, so nothing was sent\./)
   })
 

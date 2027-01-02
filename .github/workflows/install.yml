@@ -13,6 +13,12 @@ on:
       - scripts/install-windows.ps1
       - scripts/windows-command.ts
       - apps/cli/bin/**
+      # What behaves differently on these systems, and how the tests drive a terminal there.
+      - apps/cli/src/env.ts
+      - apps/cli/src/prompt.ts
+      - apps/cli/test/run.ts
+      - packages/core/src/claims.ts
+      - testing/windows-*
       - apps/cli/package.json
       - package.json
       - package-lock.json

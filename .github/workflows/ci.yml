@@ -5,7 +5,8 @@
 #   The CLI files run one after another (`npm run test:cli`): each of their tests starts the real
 #   program, and all files at once starved the runner until tests timed out (#38).
 # - gui: the GUI in headless Chrome against the same fake network (`npm run test:gui`).
-# - windows-command: the `chainer` command that install-windows.ps1 adds, run by Windows itself.
+# - windows: what behaves differently there, run by Windows itself: the `chainer` command that
+#   install-windows.ps1 adds, and the files of the data folder. install.yml runs all tests there.
 name: CI
 
 on:
@@ -52,12 +53,14 @@ jobs:
         env:
           CHROMIUM: google-chrome
 
-  windows-command:
-    name: The chainer command on Windows
+  windows:
+    name: The chainer command and its files on Windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - run: node --test scripts/windows-command.test.ts
+          cache: npm
+      - run: npm ci
+      - run: node --test scripts/windows-command.test.ts apps/cli/test/env.test.ts

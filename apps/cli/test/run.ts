@@ -3,7 +3,7 @@
  * a wallet made from the standard test seed. Returns what it printed, its exit code, and what it
  * did on the network.
  */
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -58,9 +58,11 @@ export interface Run {
   broadcasts: { chain: string; chainId?: number; from: string; to?: string; value?: bigint; data?: Hex }[]
 }
 
-/** Why a test that needs a terminal or Ctrl-C is skipped on Windows; false elsewhere. */
-export const noTerminal = process.platform === 'win32' && 'Windows has no "script" command to make a terminal with'
-export const noCtrlC = process.platform === 'win32' && 'on Windows a test cannot send Ctrl-C: the signal ends the program at once'
+const WINDOWS = process.platform === 'win32'
+const WINDOWS_TERMINAL = fileURLToPath(new URL('../../../testing/windows-terminal.ts', import.meta.url))
+const WINDOWS_CONSOLE = fileURLToPath(new URL('../../../testing/windows-console.ps1', import.meta.url))
+/** Why a test that looks at the screen is skipped on Windows; false elsewhere. */
+export const noScreen = WINDOWS && 'on Windows the tests can type into a console, but not read its screen'
 
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
@@ -72,12 +74,14 @@ export async function chainer(
     input?: string
     password?: string | null
     env?: Record<string, string>
-    /** Run on a pseudo-terminal (through "script", or Python on macOS), so the program sees a terminal. Not on Windows, see `noTerminal`. */
+    /** Run on a pseudo-terminal (through "script", or Python on macOS), so the program sees a terminal. On Windows only the keys come from one. */
     tty?: boolean
     /** On a terminal: each answer is typed once its prompt has appeared in the output, in order. */
     answers?: [prompt: RegExp, keys: string | (() => string)][]
     /** Sends Ctrl-C (SIGINT) as soon as this holds for what the program has done and printed so far. */
     signalWhen?: (soFar: { stdout: string; log: LogLine[] }) => boolean
+    /** Ends the program at once instead, as a crash or a power cut does: it cannot clean up. */
+    kill?: boolean
   } = {},
 ): Promise<Run> {
   const worldFile = join(dir, 'world.json')
@@ -96,8 +100,13 @@ export async function chainer(
     const [terminal, ...inTerminal] =
       process.platform === 'darwin'
         ? ['python3', '-c', 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))', ...command]
-        : ['script', '-qefc', command.map(shellQuote).join(' '), '/dev/null']
-    const child = opts.tty ? spawn(terminal!, inTerminal, { env, timeout: 60_000 }) : spawn(command[0]!, command.slice(1), { env, timeout: 60_000 })
+        : WINDOWS
+          ? [process.execPath, WINDOWS_TERMINAL, ...command.slice(1)]
+          : ['script', '-qefc', command.map(shellQuote).join(' '), '/dev/null']
+    // windowsHide gives the program a console of its own on Windows, so that keys and Ctrl-C reach nobody else.
+    const child = opts.tty ? spawn(terminal!, inTerminal, { env, timeout: 60_000, windowsHide: true }) : spawn(command[0]!, command.slice(1), { env, timeout: 60_000, windowsHide: true })
+    const inConsole = (...what: string[]) =>
+      execFile('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', WINDOWS_CONSOLE, String(child.pid), ...what], { windowsHide: true }, (err) => err && reject(err))
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (d) => (stdout += d))
@@ -110,7 +119,9 @@ export async function chainer(
         const log = readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as LogLine)
         if (opts.signalWhen!({ stdout, log })) {
           clearInterval(watcher)
-          child.kill('SIGINT')
+          if (opts.kill) child.kill('SIGKILL')
+          else if (WINDOWS) inConsole('ctrl-c')
+          else child.kill('SIGINT')
         }
       }, 50)
     }
@@ -126,7 +137,9 @@ export async function chainer(
         if (at < 0) return
         seenUpTo += at + 1
         pending.shift()
-        child.stdin.write(typeof next[1] === 'string' ? next[1] : next[1]())
+        const typed = typeof next[1] === 'string' ? next[1] : next[1]()
+        if (WINDOWS) inConsole('type', Buffer.from(typed).toString('base64'))
+        else child.stdin.write(typed)
       }, 20)
       child.on('close', () => clearInterval(typist))
     } else child.stdin.end(opts.input ?? '')

@@ -2,6 +2,8 @@
 // and the transfer journal, so it is tested against a real temporary folder, removed afterwards.
 import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { closeSync, openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -46,6 +48,44 @@ test('a written file can be read by its owner only', { skip: noModes }, async (t
   const dir = await folder(t)
   await fileStore(dir).set('keystore.json', '{}')
   assert.equal((await stat(join(dir, 'keystore.json'))).mode & 0o777, 0o600)
+})
+
+test('on Windows only the user, the system and administrators can read a file in the default place', { skip: process.platform !== 'win32' && 'only on Windows' }, async (t) => {
+  const dir = await mkdtemp(join(process.env.APPDATA!, 'chainer-test-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await fileStore(dir).set('keystore.json', '{}')
+  const script = `
+    $sid = [Security.Principal.SecurityIdentifier]
+    [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    [IO.File]::GetAccessControl('${join(dir, 'keystore.json')}').GetAccessRules($true, $true, $sid) | ForEach-Object { $_.IdentityReference.Value }`
+  const [user, ...readers] = execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim().split(/\r?\n/)
+  const [system, administrators] = ['S-1-5-18', 'S-1-5-32-544']
+  assert.ok(readers.includes(user!), readers.join())
+  assert.deepEqual(readers.filter((r) => ![user, system, administrators].includes(r)), [])
+})
+
+test('a file that somebody is reading is replaced once they are done, which Windows refuses before', async (t) => {
+  const dir = await folder(t)
+  const store = fileStore(dir)
+  await store.set('runs/abc.json', 'old')
+  const reader = openSync(join(dir, 'runs/abc.json'), 'r')
+  setTimeout(() => closeSync(reader), 500)
+  await store.set('runs/abc.json', 'new')
+  assert.equal(await store.get('runs/abc.json'), 'new')
+  assert.deepEqual(await readdir(join(dir, 'runs')), ['abc.json'])
+})
+
+test('on Windows a claim is not written later than other processes allow for', { skip: process.platform !== 'win32' && 'only on Windows' }, async (t) => {
+  const dir = await folder(t)
+  const store = fileStore(dir)
+  for (const key of ['claims/run-1/a.json', 'testnet/claims/run-1/a.json']) {
+    await store.set(key, 'old')
+    const reader = openSync(join(dir, key), 'r')
+    const started = Date.now()
+    await assert.rejects(store.set(key, 'new'), { code: 'EPERM' }).finally(() => closeSync(reader))
+    // settleMs is 200; the rest is for a slow disk. Other files are tried for 5 seconds.
+    assert.ok(Date.now() - started < 1_000, `${Date.now() - started} ms`)
+  }
 })
 
 test('after a write no temporary file is left behind', async (t) => {
