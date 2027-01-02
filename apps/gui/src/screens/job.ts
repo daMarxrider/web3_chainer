@@ -1,6 +1,6 @@
-import type { PipelineLeg, PipelineRecord } from '@chainer/core'
+import { stoppedText, type PipelineLeg, type PipelineRecord } from '@chainer/core'
 import { amount, h, replace, shortAddress } from '../dom.ts'
-import { engine } from '../engine.ts'
+import { engine, type FinishedRun } from '../engine.ts'
 import { icon } from '../icons.ts'
 import { setJob } from '../status.ts'
 
@@ -21,7 +21,7 @@ function doneText(leg: PipelineLeg): string {
 export interface JobItem {
   /** Heading of this run when there are several (a sweep has one per token). */
   label?: string
-  run: (onEvent: OnEvent) => Promise<PipelineRecord>
+  run: (onEvent: OnEvent) => Promise<FinishedRun>
 }
 
 /**
@@ -78,11 +78,10 @@ async function runJobs(sheet: HTMLElement, title: string, chainName: (key: strin
       })
       drawLegs(done, done.legs.length - 1)
       if (done.state === 'done') {
-        replace(result, h('p', { class: 'banner ok' }, icon('check'), ` ${doneText(done.legs.at(-1)!)}`))
+        replace(result, h('p', { class: 'banner ok' }, icon('check'), ` ${doneText(done.legs.at(-1)!)}${done.topUpStopped ? ` The gas top-up for the recipient stopped: ${done.topUpStopped}` : ''}`))
       } else {
         failures++
-        const bad = done.legs.findIndex((l) => l.state === 'failed')
-        replace(result, h('p', { class: 'banner err' }, icon('warn'), ` Stopped at leg ${bad + 1}.${bad > 0 ? ' Earlier legs are complete and their funds are in your wallet.' : ''} Resume it from Activity once the cause is fixed.`))
+        replace(result, h('p', { class: 'banner err' }, icon('warn'), ` ${stoppedText(done)} Resume it from Activity once the cause is fixed.`))
       }
     } catch (err) {
       failures++

@@ -65,6 +65,13 @@ describe('sending and following runs', { concurrency: 4 }, () => {
     assert.match(status.out, /via lifi\/stargate: expected 99\.9 USDC, arrival amount not reported$/m)
   })
 
+  test('with --json the route and the recipient are shown before the question, and stdout stays free of them', async (t) => {
+    const r = await chainer(await home(t), standardWorld(), [...send100, '--json'], { input: 'n\n' })
+    assert.match(r.err, /^Route: {5}lifi\/stargate$/m)
+    assert.match(r.err, new RegExp(`^Recipient: ${ME}$`, 'm'))
+    assert.equal(r.out.includes('Recipient'), false)
+  })
+
   test('--yes sends without asking', async (t) => {
     const r = await chainer(await home(t), standardWorld(), [...send100, '--yes'])
     assert.equal(r.broadcasts.length, 2)

@@ -292,6 +292,18 @@ describe('the Transfer screen', { concurrency: 6, skip: browserMissing }, () => 
     await page.waitFor('document.querySelector("dialog[open] dd")?.textContent === "whole balance, now 1,000 USDC from Arbitrum"')
   })
 
+  test('sending "all" of the gas coin shows the amounts for what is sent after the gas', async (t) => {
+    const page = await transferScreen(t, standardWorld({ routes: [{ from: 'ETH@arb', to: 'ETH@bas', tool: 'stargate', rate: 1, gasUsd: 3 }] }))
+    await fillForm(page, { token: 'ETH', amount: 'all' })
+    await findRoutes(page)
+    await routesShown(page)
+    await page.click('button', 'Review and send')
+    await page.waitFor('document.querySelector("dialog[open]")')
+    // 0.01 ETH less twice the quoted $3, which is 0.002 ETH.
+    const rows = await page.evaluate<string[]>('[...document.querySelectorAll("dialog[open] dd")].slice(0, 3).map((d) => d.textContent)')
+    assert.deepEqual(rows, ['whole balance less what the gas needs, now about 0.008 ETH from Arbitrum', '0.008 ETH on Base', '0.00796 ETH'])
+  })
+
   // ---- saving a route ----
 
   test('a route is saved under the name given', async (t) => {

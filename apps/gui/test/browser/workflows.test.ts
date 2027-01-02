@@ -32,7 +32,7 @@ const sweepWorld = (over: Partial<World> = {}) =>
   })
 const errorIs = (page: Page, text: string) => page.waitFor(`document.querySelector("#sheet .form-error")?.textContent === ${JSON.stringify(text)}`)
 const savedRoute = (over: Record<string, unknown> = {}) => ({ 'chainer/routes/nightly.json': JSON.stringify({ kind: 'transfer', name: 'nightly', createdAt: '2026-11-26T00:00:00.000Z', wallet: 'main', from: 'USDC@arb', to: 'USDC@bas', amount: '100000000', via: 'lifi/stargate', fallback: false, ...over }) })
-const savedSweep = () => ({ 'chainer/routes/tidy.json': JSON.stringify({ kind: 'sweep', name: 'tidy', createdAt: '2026-11-26T00:00:00.000Z', wallet: 'main', fromChain: 'arb', toChain: 'bas', tokens: ['USDC'] }) })
+const savedSweep = (tokens = ['USDC']) => ({ 'chainer/routes/tidy.json': JSON.stringify({ kind: 'sweep', name: 'tidy', createdAt: '2026-11-26T00:00:00.000Z', wallet: 'main', fromChain: 'arb', toChain: 'bas', tokens }) })
 const schedule = (route: string, trigger: unknown, geoAccepted: string[] = []) => ({ [`chainer/schedules/s-${route}.json`]: JSON.stringify({ id: `s-${route}`, route, trigger, geoAccepted, createdAt: '2026-11-26T00:00:00.000Z' }) })
 
 describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
@@ -197,6 +197,7 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await page.waitFor('document.querySelector("#sheet table.data")')
     await page.click('#sheet table.data button', 'Run')
     await page.waitFor('document.querySelector("dialog[open]")')
+    assert.match(await page.evaluate('document.querySelector("dialog[open] .hint").textContent'), /^You receive USDC on Base\. Its issuer can freeze/)
     await page.click('dialog[open] button', 'Run now')
     await page.waitFor('document.querySelector(".job-result .banner.ok")', 30_000)
   })
@@ -231,6 +232,14 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await page.waitFor('document.querySelector("#sheet table.data")')
     await page.click('#sheet table.data button', 'Run')
     await page.waitFor('document.querySelector("dialog[open]")?.textContent.includes("Confirm sweep")')
+  })
+
+  test('a saved sweep names the tokens it skips, as no plan was shown before', async (t) => {
+    const page = await screen(t, 'Saved routes', sweepWorld({ routes: [{ from: 'USDC@arb', to: 'USDC@bas', tool: 'stargate', rate: 0.999 }] }), savedSweep(['USDC', 'ETH']))
+    await page.waitFor('document.querySelector("#sheet table.data")')
+    await page.click('#sheet table.data button', 'Run')
+    await page.waitFor('document.querySelector("dialog[open]")')
+    assert.equal(await page.evaluate('[...document.querySelectorAll("dialog[open] .hint")].at(-1).textContent'), 'ETH is skipped: no route.')
   })
 
   test('a saved sweep with nothing to move says so, with a way back', async (t) => {

@@ -286,6 +286,11 @@ test('a plan notes each received token once: its address when nobody checked it,
   assert.match(notes[1]!, /can freeze/)
 })
 
+test('a token whose price is listed as 0 is skipped because its value is unknown', async () => {
+  const plan = await planSweep({ holdings: [{ token: { ...DAI, priceUsd: 0 }, balance: dai(5) }], target: dest, findRoute: (from, to, amount) => Promise.resolve(route(from, to, amount, 0.5)) })
+  assert.deepEqual(plan.skipped.map((s) => s.reason), ['its value is unknown, so it cannot be compared with the fees'])
+})
+
 // ---- gas sent ahead ----
 
 const stopOn = (chainKey: string): StopOver => ({ chainKey, address: '0xme', arriving: USDC, nextCostUsd: 1 })
