@@ -247,6 +247,8 @@ npm run dev -w @chainer/gui        # opens on http://127.0.0.1:5173
 
 **Downloads.** Each release on GitHub has the desktop app (and the command line, see Install) for Linux (deb, rpm, AppImage), macOS (Apple silicon and Intel) and Windows (msi and setup.exe). They are not signed yet, so your system asks before the first start: on macOS right-click the app and choose Open, on Windows choose More info, then Run anyway in the SmartScreen window.
 
+**Checking a download.** Releases after 0.3.0 carry a `SHA256SUMS` file and a GitHub build attestation for every file GitHub built. In the folder with the download and `SHA256SUMS`, `sha256sum --check --ignore-missing SHA256SUMS` (on macOS `shasum -a 256 --check --ignore-missing SHA256SUMS`) finds a damaged download. With the [GitHub CLI](https://cli.github.com), `gh attestation verify <file> --repo daMarxrider/web3_chainer` shows that this repository's workflow built the file. The Android APK is in neither, because it is built and signed on the maintainer's machine; Android checks its signature on every update.
+
 **Desktop app (Tauri).** On Linux, `./scripts/install-linux.sh --desktop` also installs Rust and the libraries the shell needs (Arch, Debian, Ubuntu and Fedora package names; this option has not been run on those systems yet). Then:
 
 ```sh
@@ -377,7 +379,7 @@ The app stays on 0.x until milestones 1 to 8 of the [plan](docs/PLAN.md) are don
 1. On a branch: `npm run version:bump -- patch` (or `minor`, `major`, or an exact `X.Y.Z`) sets the version in every file; commit it and merge the pull request.
 2. On an up-to-date `main`: `npm run version:tag` checks the files and creates the tag `vX.Y.Z`; `git push origin vX.Y.Z` starts the build.
 
-The "Release builds" workflow refuses a tag that does not match the version, builds Linux, macOS and Windows and attaches the bundles to a draft release, which is published by hand after a look. Pull requests that touch the desktop build run the same builds and keep the bundles as workflow artifacts.
+The "Release builds" workflow refuses a tag that does not match the version, builds Linux, macOS and Windows and, once every build has passed, attaches the bundles to the draft release with their checksums and attestations. The draft is published by hand after a look. Pull requests that touch the desktop build run the same builds and keep the bundles as workflow artifacts.
 
 **Signed Android releases.** The Android signing key stays on the maintainer's machine; GitHub never sees it. Pushing the tag (step 2) builds and signs the APK there, through a git hook, before the tag leaves: if the build or the signing fails, the push stops. After the push the APK is attached to the draft release in the background, once the workflow has made it, with a desktop notification (log in `~/.local/state/chainer/`). Once per machine, with the Android SDK set up as under *Android app*:
 
