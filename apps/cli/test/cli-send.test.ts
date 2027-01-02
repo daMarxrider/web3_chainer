@@ -225,7 +225,7 @@ describe('sending and following runs', { concurrency: 4 }, () => {
   })
 
   test('a route that stops on a chain without gas sends gas there first', async (t) => {
-    // USDC arb -> USDC eth (stop-over: no ETH on eth at that address) -> LINK eth; gas ahead = 2 x the next leg's $0.10 cost.
+    // USDC arb -> USDC eth (stop-over: no ETH on eth at that address) -> LINK eth; gas ahead = 2 x the next leg's $0.10 cost, and the allowed price movement.
     const world = standardWorld({
       balances: { [ME]: { [`arb:${ZERO}`]: '10000000000000000', [`arb:${TOKENS.usdcArb.address}`]: '1000000000' } },
       routes: [
@@ -236,7 +236,7 @@ describe('sending and following runs', { concurrency: 4 }, () => {
     })
     const r = await chainer(await home(t), world, ['send', '100', 'USDC', 'arb', 'LINK', 'eth', '--dry-run', '--gas-topup', 'off'])
     const withGas = await chainer(await home(t), world, ['send', '100', 'USDC', 'arb', 'LINK', 'eth', '--dry-run'])
-    assert.deepEqual([r.out.includes('Gas ahead'), /^Gas ahead: 0\.2 USDC -> ETH on eth \(needed for the next leg\), via lifi\/stargate, gas and fees \$0\.10$/m.test(withGas.out)], [false, true])
+    assert.deepEqual([r.out.includes('Gas ahead'), /^Gas ahead: 0\.2012\d\d USDC -> ETH on eth \(needed for the next leg\), via lifi\/stargate, gas and fees \$0\.10$/m.test(withGas.out)], [false, true])
   })
 
   // ---- status and resume ----

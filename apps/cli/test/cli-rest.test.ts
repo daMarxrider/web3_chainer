@@ -204,7 +204,7 @@ describe('remaining paths', { concurrency: 4 }, () => {
     writeFileSync(plan, 'legs:\n  - { amount: 100, from: USDC@arb, to: USDC@eth }\n')
     const world = viaEthereum({ routes: [{ from: 'USDC@arb', to: 'USDC@eth', tool: 'stargate', rate: 0.999 }, { from: 'USDC@arb', to: 'ETH@eth', tool: 'stargate', rate: 0.000333 }] })
     const r = await chainer(dir, world, ['pipeline', 'run', plan], { input: 'n\n' })
-    assert.match(r.out, /^Extra: {5}0\.9 USDC -> ETH on Ethereum after the transfer \(the recipient has none\), via lifi\/stargate, gas and fees \$0\.10$/m)
+    assert.match(r.out, /^Extra: {5}0\.905666 USDC -> ETH on Ethereum after the transfer \(the recipient has none\), via lifi\/stargate, gas and fees \$0\.10$/m)
     assert.match(r.out, /^Gas and fees of the legs are not known yet: each leg is quoted when it starts\.$/m)
     assert.deepEqual([r.out.trim().split('\n').at(-1), r.broadcasts], ['Cancelled.', []])
   })

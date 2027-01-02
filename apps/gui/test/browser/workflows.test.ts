@@ -156,7 +156,7 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     await planned(page)
     await page.click('#sheet .results button', 'Review and send')
     await page.waitFor('document.querySelector("dialog[open]")')
-    assert.equal((await dialogRows(page)).at(-1), "Gas ahead: 0.000066 ETH into Ethereum's coin first (the next leg needs it), via lifi/stargate, gas and fees $0.10")
+    assert.equal((await dialogRows(page)).at(-1), "Gas ahead: 0.000067 ETH into Ethereum's coin first (the next leg needs it), via lifi/stargate, gas and fees $0.10")
   })
 
   test('a confirmed sweep runs one transfer per token, each to its end', async (t) => {
@@ -297,8 +297,8 @@ describe('workflows', { concurrency: 6, skip: browserMissing }, () => {
     assert.deepEqual((await dialogRows(page)).slice(2), [
       'Gas and fees: not known yet: each leg is quoted when it starts',
       `Recipient: ${ME}`,
-      "Gas ahead: 0.9 USDC into Ethereum's coin first (the next leg needs it), via lifi/stargate, gas and fees $0.10",
-      "Gas top-up: 0.9 USDC into Base's coin after the transfer (the recipient has none there), via lifi/stargate, gas and fees $0.10",
+      "Gas ahead: 0.905666 USDC into Ethereum's coin first (the next leg needs it), via lifi/stargate, gas and fees $0.10",
+      "Gas top-up: 0.905666 USDC into Base's coin after the transfer (the recipient has none there), via lifi/stargate, gas and fees $0.10",
     ])
   })
 

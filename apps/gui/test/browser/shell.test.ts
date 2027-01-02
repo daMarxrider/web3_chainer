@@ -370,11 +370,19 @@ describe('the GUI shell', { concurrency: 6, skip: browserMissing }, () => {
 
   test('a screen that cannot be shown shows why, inside the window', async (t) => {
     const page = await pageFor(t)
+    await page.open({ ...(await setUpApp({ lastChain: 'arb' })), 'chainer/routes/broken.json': '{"name":' })
+    await unlock(page)
+    await page.click('.sheetlist button', 'Schedules')
+    await page.waitFor('document.querySelector("#sheet .form-error")?.textContent.includes("JSON")')
+    page.errors.length = 0
+  })
+
+  test('Activity names a run file that cannot be read', async (t) => {
+    const page = await pageFor(t)
     await page.open({ ...(await setUpApp({ lastChain: 'arb' })), 'chainer/pipelines/broken.json': '{"id":' })
     await unlock(page)
     await page.click('.sheetlist button', 'Activity')
-    await page.waitFor('document.querySelector("#sheet .form-error")?.textContent.includes("JSON")')
-    page.errors.length = 0
+    await page.waitFor('document.querySelector("#sheet .notice")?.textContent.includes("The run file pipelines/broken.json cannot be read, so it is unclear what this run sent.")')
   })
 
   // ---- balances ----
