@@ -526,6 +526,28 @@ describe('saved routes, sweeps, plans and schedules', { concurrency: 4 }, () => 
     assert.match(list.out, /done\s.*started; if it did not finish, resume it/)
   })
 
+  test('a scheduled transfer whose daemon was killed in flight is never sent again, and can be resumed once the dead run is given up', async (t) => {
+    const dir = await home(t)
+    await saveNightly(dir)
+    await scheduleAt(dir, '2020-01-01T00:00:00Z')
+    const first = await chainer(dir, standardWorld({ status: 'PENDING' }), once, { signalWhen: inFlight, kill: true })
+    const id = /Run (\w+)/.exec(first.out)![1]!
+    const second = await chainer(dir, standardWorld(), once)
+    const tooEarly = await chainer(dir, standardWorld(), ['resume', id])
+    assert.match(lastError(tooEarly.err) ?? '', /^Error: This transfer is already running, here or in another window, so nothing was sent\./)
+    // Instead of waiting: the files of the dead process say that it was last heard of two minutes ago.
+    const store = fileStore(dir)
+    for (const folder of (await store.keys('claims/')).map((k) => `${k}/`))
+      for (const key of await store.keys(folder)) {
+        const entry = await store.get(key)
+        if (entry) await store.set(key, JSON.stringify({ ...JSON.parse(entry), at: Date.now() - 120_000 }))
+      }
+    const third = await chainer(dir, standardWorld(), once)
+    const resumed = await chainer(dir, standardWorld(), ['resume', id])
+    assert.match(resumed.out, /Done\. Received 99\.9 USDC/)
+    assert.deepEqual([first, second, tooEarly, third, resumed].map(deposits), [1, 0, 0, 0, 0])
+  })
+
   test('Ctrl-C after a scheduled run has finished ends the daemon normally', async (t) => {
     const dir = await home(t)
     await saveNightly(dir)

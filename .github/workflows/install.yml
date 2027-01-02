@@ -1,0 +1,68 @@
+# Runs the install scripts for macOS and Windows as the README gives them, each on a system of its
+# own, from a folder with a space and a letter outside ASCII in its name, and then starts the
+# command they add. The Linux script has scripts/test-install-linux.sh.
+#
+# Only when the scripts or what they install change: each run includes the whole test suite.
+name: Install scripts
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/install.yml
+      - scripts/install-macos.sh
+      - scripts/install-windows.ps1
+      - scripts/windows-command.ts
+      - apps/cli/bin/**
+      # What behaves differently on these systems, and how the tests drive a terminal there.
+      - apps/cli/src/env.ts
+      - apps/cli/src/prompt.ts
+      - apps/cli/test/run.ts
+      - packages/core/src/claims.ts
+      - testing/windows-*
+      - apps/cli/package.json
+      - package.json
+      - package-lock.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell # Windows PowerShell 5.1, which comes with Windows; not pwsh
+        working-directory: chäiner source
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: chäiner source
+          persist-credentials: false
+      - run: powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+      - name: The command starts
+        working-directory: ${{ runner.temp }}
+        run: |
+          chainer --help
+          exit $LASTEXITCODE
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: chäiner source
+          persist-credentials: false
+      - run: ./scripts/install-macos.sh
+        working-directory: chäiner source
+      - name: The command starts
+        working-directory: ${{ runner.temp }}
+        run: chainer --help

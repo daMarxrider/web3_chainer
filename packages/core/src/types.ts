@@ -219,6 +219,6 @@ export interface Store {
   get(key: string): Promise<string | null>
   set(key: string, value: string): Promise<void>
   keys(prefix: string): Promise<string[]>
-  /** How long a write may take until other windows see it (local storage). Absent when they see it at once (files). */
+  /** How long a write may take until other windows see it (local storage, and files on Windows). Absent when they see it at once. */
   settleMs?: number
 }

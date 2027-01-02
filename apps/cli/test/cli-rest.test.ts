@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { chainer, DIAMOND, home, KEY, lastError, ME, PASSWORD, type Run, SEED, standardWorld, TOKENS, ZERO } from './run.ts'
+import { chainer, DIAMOND, home, KEY, lastError, ME, PASSWORD, type Run, SEED, standardWorld, TOKENS, ZERO, noScreen } from './run.ts'
 import type { World } from '../../../testing/fakenet/world.ts'
 
 const settingsOf = (dir: string) => JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))
@@ -194,7 +194,7 @@ describe('remaining paths', { concurrency: 4 }, () => {
 
   // ---- on a terminal ----
 
-  test('on a terminal the run is drawn as a list that updates in place', async (t) => {
+  test('on a terminal the run is drawn as a list that updates in place', { skip: noScreen }, async (t) => {
     const r = await chainer(await home(t), standardWorld(), [...send100, '--yes'], { tty: true })
     assert.deepEqual([r.out.includes('\x1b[J'), /✔ 1\. 100 USDC arb -> USDC bas via lifi\/stargate: received 99\.9 USDC/.test(r.out)], [true, true])
   })

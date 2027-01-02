@@ -74,7 +74,7 @@ describe('the chainer command', { concurrency: 4 }, () => {
     assert.deepEqual([r.code, /Wallet "main" saved\. EVM address: 0x[0-9a-fA-F]{40}/.test(r.out), phrase !== undefined], [0, true, true])
   })
 
-  test('the wallet file made by wallet init is readable by its owner only', (t) => {
+  test('the wallet file made by wallet init is readable by its owner only', { skip: process.platform === 'win32' && 'Windows has no file modes' }, (t) => {
     const dir = home(t)
     chainer(dir, ['wallet', 'init'], { password: 'correct horse' })
     assert.equal(statSync(join(dir, 'keystore.json')).mode & 0o777, 0o600)

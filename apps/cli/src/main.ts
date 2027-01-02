@@ -229,7 +229,7 @@ const refreshSettings = async () => void Object.assign(settings, await loadSetti
 
 /** Runs on test networks are journalled apart from real ones; the wallet is shared. */
 const runStore: Store = opts.testnet
-  ? { get: (k) => store.get(`testnet/${k}`), set: (k, v) => store.set(`testnet/${k}`, v), keys: async (p) => (await store.keys(`testnet/${p}`)).map((k) => k.slice('testnet/'.length)) }
+  ? { settleMs: store.settleMs, get: (k) => store.get(`testnet/${k}`), set: (k, v) => store.set(`testnet/${k}`, v), keys: async (p) => (await store.keys(`testnet/${p}`)).map((k) => k.slice('testnet/'.length)) }
   : store
 
 /** Text for the user. With --json it goes to stderr, so stdout carries nothing but the JSON. */
