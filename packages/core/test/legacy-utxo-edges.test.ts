@@ -165,8 +165,12 @@ test('change of exactly the dust limit is kept', async () => {
   assert.deepEqual(pushed(n).outs, [9_989_774_000n, 10_000_000n])
 })
 
-test('the broadcast returns BlockCypher’s transaction hash', async () => {
-  assert.equal(await sendDoge(dogeNode(), 100_000_000n), 'pushed-hash')
+const ID = /^[0-9a-f]{64}$/
+
+test('a send returns the id of the signed transaction, whatever BlockCypher answers', async () => {
+  const n = dogeNode()
+  const id = await sendDoge(n, 100_000_000n)
+  assert.equal(id, btc.Transaction.fromRaw(hex.decode(n.pushed[0]!), { allowUnknownOutputs: true }).id)
 })
 
 test('a transaction BlockCypher refuses is reported with its reason', async () => {
@@ -197,13 +201,13 @@ test('Bitcoin Cash coins without confirmations are not spent', async () => {
 
 const BCH_TXID = 'b'.repeat(64)
 
-test('a Bitcoin Cash broadcast returns the transaction id the node gives as a JSON string', async () => {
+test('a Bitcoin Cash broadcast answered with a transaction id as a JSON string went out', async () => {
   // The push goes to /rawtransactions/sendRawTransaction/<hex>, matched by the catch-all.
-  assert.equal(await sendBch(bchNode(pushRoute(`"${BCH_TXID}"`))), BCH_TXID)
+  assert.match(await sendBch(bchNode(pushRoute(`"${BCH_TXID}"`))), ID)
 })
 
-test('a Bitcoin Cash broadcast returns a transaction id given as plain text', async () => {
-  assert.equal(await sendBch(bchNode(pushRoute(BCH_TXID))), BCH_TXID)
+test('a Bitcoin Cash broadcast answered with a transaction id as plain text went out', async () => {
+  assert.match(await sendBch(bchNode(pushRoute(BCH_TXID))), ID)
 })
 
 test('a Bitcoin Cash broadcast answered with a JSON string that is not a transaction id is a refusal', async () => {
@@ -267,7 +271,7 @@ await test('a source that keeps refusing is reported after 15 minutes with its r
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const n = nodeAt({ '/txs/abc?limit=1': () => new Response('token required', { status: 401 }) })
   const done = legacyUtxoAdapter(doge, must(UTXO_COINS.doge, 'Dogecoin'), { fetch: n.fetchFn, blockcypher: true }).waitForConfirmation('abc')
-  const reported = assert.rejects(done, /^Error: Transaction abc was sent, but its confirmation could not be checked for 15 minutes: The node responded 401 for \/txs\/abc: token required\. Resume later/)
+  const reported = assert.rejects(done, /^Error: The confirmation of transaction abc could not be checked for 15 minutes: The node responded 401 for \/txs\/abc: token required\. Resume later/)
   await passWaits(t.mock.timers, 30)
   await reported
 })
@@ -304,7 +308,7 @@ await test('a whole Dogecoin balance less the cost of a send can be sent with a 
   const cost = await legacyUtxoAdapter(doge, must(UTXO_COINS.doge, 'Dogecoin'), { fetch: n.fetchFn, blockcypher: true }).sendCost(myDoge)
   // (10 + 148 + 68 + 91) bytes x 1 000 koinu
   assert.equal(cost, 317_000n)
-  assert.equal(await sendDoge(n, 10_000_000_000n - cost, { memo: 'x'.repeat(80) }), 'pushed-hash')
+  assert.match(await sendDoge(n, 10_000_000_000n - cost, { memo: 'x'.repeat(80) }), ID)
 })
 
 // ---- wallets with more coins than one answer holds ----

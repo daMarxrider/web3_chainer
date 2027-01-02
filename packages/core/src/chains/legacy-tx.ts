@@ -10,6 +10,8 @@ import type { UtxoCoin } from './utxo-coins.ts'
 const b58c = createBase58check(sha256)
 const sha256d = (data: Uint8Array) => sha256(sha256(data))
 export const hash160 = (data: Uint8Array) => ripemd160(sha256(data))
+/** The id of a raw transaction without SegWit: the hash of all of it. */
+export const txIdOf = (raw: Uint8Array) => bytesToHex(sha256d(raw).reverse())
 
 const u32 = (n: number) => {
   const b = new Uint8Array(4)
@@ -188,7 +190,7 @@ export class WrongTransactionError extends Error {}
  * burned as a fee; the id is the hash of the whole transaction, so what passes this check is what the coin holds.
  */
 export function previousOutput(raw: Uint8Array, txid: string, vout: number): LegacyOutput {
-  if (bytesToHex(sha256d(raw).reverse()) !== txid.toLowerCase()) throw new WrongTransactionError(`The transaction given for ${txid} does not match its id`)
+  if (txIdOf(raw) !== txid.toLowerCase()) throw new WrongTransactionError(`The transaction given for ${txid} does not match its id`)
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
   let at = 4 // the version
   const count = (): number => {

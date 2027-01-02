@@ -113,6 +113,32 @@ await test('the journal says that the payment is being sent before it is sent', 
   assert.equal(atSend, 'sending')
 })
 
+/** Makes the Bitcoin node's adapter write the id down before it answers, as the real one does. */
+function writesIdFirst(s: Awaited<ReturnType<typeof setup>>) {
+  const send = s.deps.adapter.send.bind(s.deps.adapter)
+  s.deps.adapter.send = async (action, by, keep) => {
+    await keep?.({ txId: 'btc-tx' })
+    return send(action, by)
+  }
+}
+
+await test('the id of the payment is in the journal although its answer was lost, and does not count as a payment made', async (t) => {
+  const s = await setup(t, { answers: [LOST], seesPayment: false })
+  writesIdFirst(s)
+  await assert.rejects(s.start())
+  const { btcTx, btcPayment } = must((await s.saved()).providerState, 'the saved state')
+  assert.deepEqual([btcTx, btcPayment], ['btc-tx', 'sending'])
+  assert.match(must((await s.resume()).error, 'a reason'), /it is unclear whether the Bitcoin was sent/)
+})
+
+await test('a payment that was written down but refused before it went out is made on resume', async (t) => {
+  const s = await setup(t, { answers: [new NotSentError('Not enough BTC')] })
+  writesIdFirst(s)
+  await assert.rejects(s.start())
+  assert.equal((await s.saved()).providerState?.btcTx, undefined)
+  assert.deepEqual([(await s.resume()).state, s.paid.length], ['done', 2])
+})
+
 // ---- a payment that certainly did not go out ----
 
 await test('a payment refused before it went out is made on resume', async (t) => {

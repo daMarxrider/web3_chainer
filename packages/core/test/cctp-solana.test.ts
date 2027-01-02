@@ -222,9 +222,11 @@ await test('a transfer from Solana is signed by the wallet, sent once and follow
   }
   const quote = only(await s.provider.getQuotes(fromSolana, 'cheapest'))
   const record = await executeQuote(quote, 'main', signer, { store, provider: s.provider, adapter: solanaAdapter(solana, { fetch: s.fetchFn }), onEvent: () => undefined })
-  assert.deepEqual([record.state, record.txId, record.destTxId], ['done', 'BurnSignature', '0xminted'])
-  assert.equal(s.circle.at(-1), 'https://iris-api.circle.com/v2/messages/5?transactionHash=BurnSignature')
   const { signatures } = getTransactionDecoder().decode(getBase64Encoder().encode(s.sent[0] ?? ''))
+  // The id is the payer's signature, whatever the node answers.
+  const id = base58.encode(Object.values(signatures)[0] ?? new Uint8Array())
+  assert.deepEqual([record.state, record.txId, record.destTxId], ['done', id, '0xminted'])
+  assert.equal(s.circle.at(-1), `https://iris-api.circle.com/v2/messages/5?transactionHash=${id}`)
   assert.equal(s.sent.length, 1)
   assert.equal(Object.keys(signatures)[0], PAYER)
   assert.deepEqual(Object.values(signatures).map((x) => x?.some((b) => b !== 0)), [true, true])

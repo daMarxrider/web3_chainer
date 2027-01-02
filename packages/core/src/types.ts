@@ -189,18 +189,27 @@ export interface Signer {
 /** What an adapter needs later to tell whether a transaction it sent can still land. Kept in the journal. */
 export type SentDetails = Record<string, string | number>
 
+/** A signed transaction that is about to be broadcast: the id it will have on the chain, and what to keep of it. */
+export interface SentTransaction {
+  txId: string
+  details?: SentDetails
+}
+
+/** Writes down a signed transaction. Awaited before the broadcast: when it throws, nothing is sent. */
+export type KeepSent = (sent: SentTransaction) => Promise<void>
+
 export interface ChainAdapter {
   chain: Chain
   validateAddress(address: string): boolean
   /** Balances in smallest units, in the same order as `tokens`. */
   getBalances(address: string, tokens: Token[]): Promise<bigint[]>
-  /** Anything needed before the main transaction (token approvals). */
-  prepare(action: Action, signer: Signer, onEvent: (message: string) => void): Promise<void>
+  /** Anything needed before the main transaction (token approvals). Each transaction it sends is given to `keep` first, as in `send`. */
+  prepare(action: Action, signer: Signer, onEvent: (message: string) => void, keep?: KeepSent): Promise<void>
   /**
    * Signs and broadcasts; returns the transaction id. Throws a NotSentError only when it is certain that nothing
-   * went out. Calls `keep` before broadcasting with what `waitForConfirmation` should be given later.
+   * went out. Waits for `keep` before broadcasting, so that the id is known whatever happens afterwards.
    */
-  send(action: Action, signer: Signer, keep?: (details: SentDetails) => void): Promise<string>
+  send(action: Action, signer: Signer, keep?: KeepSent): Promise<string>
   /**
    * What one bridge or swap transaction from `address` costs at the current fee, in smallest units of the
    * chain's own coin, estimated on the high side. Throws when the fee cannot be read.

@@ -20,7 +20,7 @@ export async function waitUntilConfirmed(txId: string, confirmed: () => Promise<
       failed = 0
     } catch (err) {
       failed++
-      if (failed >= MAX_FAILED) throw new Error(`Transaction ${txId} was sent, but its confirmation could not be checked for 15 minutes: ${(err as Error).message}. Resume later to go on waiting; it is not sent again.`, { cause: err })
+      if (failed >= MAX_FAILED) throw new Error(`The confirmation of transaction ${txId} could not be checked for 15 minutes: ${(err as Error).message}. Resume later to go on waiting; it is not sent again.`, { cause: err })
     }
     await sleep(EVERY_MS)
   }

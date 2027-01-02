@@ -210,7 +210,7 @@ test('a finished transfer without a received amount counts the amount it expecte
 test('a leg that stopped while sending is not sent again, and says what to check', async () => {
   const w = chainWorld({ [A.address]: 1_000_000n })
   const d = deps([linksProvider({ 'AAA>ZZZ': 1 }).p], w.adapter)
-  await started(d.store, 'signing')
+  await started(d.store, 'signing', { txId: undefined })
   const result = await runPipeline(oneLeg({ transferId: 'prev' }), d)
   assert.deepEqual([result.legs[0]!.error, w.sends()], ['The app stopped while sending this leg, so it is unclear whether the transaction went out. Check the recent transactions of 0xme; it is not re-sent automatically.', 0])
 })

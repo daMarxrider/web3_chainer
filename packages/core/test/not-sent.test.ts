@@ -84,6 +84,11 @@ await test('Solana: the same answer stays unclear when a node asked before gave 
   assert.equal(err instanceof NotSentError, false)
 })
 
+await test('Solana: a transaction that the chain has already was sent, by whomever', async () => {
+  const err = await solanaSend(() => Promise.resolve(jsonResponse({ error: { code: -32002, message: 'Transaction simulation failed: This transaction has already been processed', data: { err: 'AlreadyProcessed', logs: [] } } })))
+  assert.equal(err instanceof NotSentError, false)
+})
+
 // ---- Bitcoin family ----
 
 /** A node with one coin of `value`; `broadcast` answers the send. */

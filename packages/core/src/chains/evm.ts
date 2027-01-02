@@ -9,25 +9,27 @@ import {
   http,
   isAddress,
   InsufficientFundsError,
+  keccak256,
+  encodeFunctionData,
   zeroAddress,
   type Address,
   type Hex,
 } from 'viem'
+import { getTransactionError } from 'viem/utils'
 import { NotSentError } from '../errors.ts'
-import type { Chain, ChainAdapter, FetchFn } from '../types.ts'
+import type { Chain, ChainAdapter, EvmTxAction, FetchFn, KeepSent, Signer } from '../types.ts'
 import { confirmEvmTransaction, evmSentDetails } from './evm-confirmation.ts'
+import { signKeepBroadcast } from './sending.ts'
 
 /**
  * Passes requests on and remembers how every broadcast was answered, so a failed send can tell
  * "did not go out" (nothing was broadcast, or each node refused it for lack of coin) from "unclear".
- * `onSigned` gets the signed transaction before each broadcast.
  */
-function watchBroadcasts(fetchFn: FetchFn, onSigned: (signed: Hex) => void): { fetch: FetchFn; notSent: () => boolean } {
+function watchBroadcasts(fetchFn: FetchFn): { fetch: FetchFn; notSent: () => boolean } {
   const refused: boolean[] = []
   return {
     fetch: async (input, init) => {
       if (typeof init?.body !== 'string' || !init.body.includes('"eth_sendRawTransaction"')) return fetchFn(input, init)
-      onSigned((JSON.parse(init.body) as { params: [Hex] }).params[0])
       const attempt = refused.push(false) - 1
       const res = await fetchFn(input, init)
       refused[attempt] = InsufficientFundsError.nodeMessage.test(await res.clone().text())
@@ -56,6 +58,29 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
   const client = createPublicClient({ chain: viemChain, transport })
   const each = urls.map((url) => createPublicClient({ chain: viemChain, transport: http(url, { fetchFn: opts.fetch, batch: true }) }))
 
+  /** Signs and sends one transaction; `keep` is waited for between the two. */
+  async function sendOne(tx: Pick<EvmTxAction, 'to' | 'data' | 'value' | 'gasLimit'>, signer: Signer, keep?: KeepSent): Promise<Hex> {
+    const account = signer.evm
+    const call = { to: tx.to as Address, data: tx.data as Hex, value: tx.value, gas: tx.gasLimit }
+    const watch = watchBroadcasts(opts.fetch)
+    const wallet = createWalletClient({ account, chain: viemChain, transport: transportOver(watch.fetch) })
+    const hash = await signKeepBroadcast({
+      sign: async () => wallet.signTransaction(await wallet.prepareTransactionRequest(call)),
+      identify: (signed) => ({ txId: keccak256(signed as Hex), details: evmSentDetails(tx, account.address, signed as Hex) }),
+      keep,
+      async broadcast(signed) {
+        try {
+          await wallet.sendRawTransaction({ serializedTransaction: signed as Hex })
+        } catch (err) {
+          const error = err instanceof BaseError ? getTransactionError(err, { ...call, account, chain: viemChain }) : (err as Error)
+          if (watch.notSent()) throw new NotSentError(error.message, { cause: err })
+          throw error
+        }
+      },
+    })
+    return hash as Hex
+  }
+
   return {
     chain,
     validateAddress: (address) => isAddress(address),
@@ -80,16 +105,15 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
       })
     },
 
-    async prepare(action, signer, onEvent) {
+    async prepare(action, signer, onEvent, keep) {
       if (action.kind !== 'evm-tx' || !action.approval) return
-      const wallet = createWalletClient({ account: signer.evm, chain: viemChain, transport })
       const token = action.approval.token as Address
       const spender = action.approval.spender as Address
       const allowance = await client.readContract({ address: token, abi: erc20Abi, functionName: 'allowance', args: [signer.evm.address, spender] })
       if (allowance >= action.approval.amount) return
 
       const approve = async (amount: bigint) => {
-        const hash = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: 'approve', args: [spender, amount] })
+        const hash = await sendOne({ to: token, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [spender, amount] }), value: 0n }, signer, keep)
         const receipt = await client.waitForTransactionReceipt({ hash })
         if (receipt.status !== 'success') throw new Error(`Token approval reverted (${hash})`)
       }
@@ -104,14 +128,7 @@ export function evmAdapter(chain: Chain, opts: { fetch: FetchFn; rpcUrl?: string
 
     async send(action, signer, keep) {
       if (action.kind !== 'evm-tx') throw new NotSentError(`An EVM chain cannot run a "${action.kind}" action`)
-      const watch = watchBroadcasts(opts.fetch, (signed) => keep?.(evmSentDetails(action, signer.evm.address, signed)))
-      const wallet = createWalletClient({ account: signer.evm, chain: viemChain, transport: transportOver(watch.fetch) })
-      try {
-        return await wallet.sendTransaction({ to: action.to as Address, data: action.data as Hex, value: action.value, gas: action.gasLimit })
-      } catch (err) {
-        if (watch.notSent()) throw new NotSentError((err as Error).message, { cause: err })
-        throw err
-      }
+      return sendOne(action, signer, keep)
     },
 
     async sendCost() {
