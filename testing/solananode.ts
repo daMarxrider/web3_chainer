@@ -77,6 +77,7 @@ export interface TokenHolding {
   owner: string
   amount: bigint
   delegate?: string
+  delegatedAmount?: bigint
   closeAuthority?: string
   program?: string
   lamports?: number
@@ -89,7 +90,7 @@ export function tokenAccountOf(h: TokenHolding): RawAccount {
     delegate: h.delegate ? address(h.delegate) : null,
     state: AccountState.Initialized,
     isNative: null,
-    delegatedAmount: 0n,
+    delegatedAmount: h.delegatedAmount ?? 0n,
     closeAuthority: h.closeAuthority ? address(h.closeAuthority) : null,
   })
   return { lamports: h.lamports ?? DEPOSIT, owner: h.program ?? TOKEN_PROGRAM_ADDRESS, executable: false, data: base64(new Uint8Array(data)) }

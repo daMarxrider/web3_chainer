@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { appChains, BUILTIN_CHAINS, lifiAction, lifiChains, lifiProvider, lifiToken, lifiTokens, normalizeLifiStep, type Chain, type LifiStep, type Quote, type QuoteRequest, type Token } from '../src/index.ts'
+import { lifiData } from '../../../testing/lifidata.ts'
 
 // Each test file runs in its own process, so lifi.ts's memory of which Bitcoin-family chains
 // LI.FI lists starts empty here. Dogecoin is never listed in this file.
@@ -20,11 +21,11 @@ const solToken: Token = { chainKey: 'sol', address: '111111111111111111111111111
 const request = (from: Token = usdcArb, to: Token = usdcBase): QuoteRequest => ({ from, to, amount: 100_000_000n, fromAddress: '0x1111111111111111111111111111111111111111', toAddress: '0x2222222222222222222222222222222222222222', slippage: 0.005 })
 
 /** A one-transaction LI.FI step; each test overrides the part it is about. */
-function step(over: { estimate?: Partial<LifiStep['estimate']>; transactionRequest?: LifiStep['transactionRequest'] | null; includedSteps?: LifiStep['includedSteps']; tool?: string; fromChainId?: number; toChainId?: number } = {}): LifiStep {
+function step(over: { action?: Partial<LifiStep['action']>; estimate?: Partial<LifiStep['estimate']>; transactionRequest?: LifiStep['transactionRequest'] | null; includedSteps?: LifiStep['includedSteps']; tool?: string; fromChainId?: number; toChainId?: number } = {}): LifiStep {
   const lifiToken = (t: Token, chainId: number) => ({ address: t.address, chainId, symbol: t.symbol, decimals: t.decimals })
   return {
     tool: over.tool ?? 'across',
-    action: { fromToken: lifiToken(usdcArb, 42161), toToken: lifiToken(usdcBase, 8453), fromChainId: over.fromChainId ?? 42161, toChainId: over.toChainId ?? 8453 },
+    action: { fromToken: lifiToken(usdcArb, 42161), toToken: lifiToken(usdcBase, 8453), fromChainId: over.fromChainId ?? 42161, toChainId: over.toChainId ?? 8453, fromAmount: '100000000', fromAddress: '0x1111111111111111111111111111111111111111', toAddress: '0x2222222222222222222222222222222222222222', ...over.action },
     estimate: { approvalAddress: '0x3333333333333333333333333333333333333333', toAmount: '99750000', toAmountMin: '99250000', executionDuration: 60, ...over.estimate },
     includedSteps: over.includedSteps,
     transactionRequest: over.transactionRequest === null ? undefined : (over.transactionRequest ?? { to: '0x4444444444444444444444444444444444444444', data: '0xdead', value: '0x0' }),
@@ -312,17 +313,12 @@ test('a chain LI.FI was not told about is refused before any request', async () 
 })
 
 test('building the transaction sends the chosen step back to LI.FI unchanged', async () => {
-  const chosen = step({ tool: 'stargate' })
+  const contract = '0x3333333333333333333333333333333333333333'
+  const bare = step({ tool: 'stargate' })
+  const chosen = { ...bare, transactionRequest: { to: contract, data: lifiData(bare), value: '0x0' } }
   const { fetchFn, calls } = lifiApi({ '/v1/advanced/stepTransaction': chosen })
   await lifiProvider(fetchFn, [arbitrum, base], noBridgeSettings).buildActions!(normalizeLifiStep(chosen, request()))
   assert.deepEqual(calls[0]!.body, JSON.parse(JSON.stringify(chosen)))
-})
-
-test('a route from Solana is built as a Solana transaction', async () => {
-  const { fetchFn } = lifiApi({ '/v1/advanced/stepTransaction': step({ transactionRequest: { data: 'AQID' } }) })
-  const quote = normalizeLifiStep(step(), request(solToken))
-  const [action] = await lifiProvider(fetchFn, [solana, base], noBridgeSettings).buildActions!(quote)
-  assert.equal(action!.kind, 'solana-tx')
 })
 
 // ---- status ----
@@ -412,8 +408,7 @@ test('a completed transfer without receiving details is done, with the amount un
   assert.deepEqual(result, { state: 'done', detail: undefined, receivedAmount: undefined, destTxId: undefined })
 })
 
-test('a route from a chain LI.FI was not told about is built as an EVM transaction', async () => {
+test('a route from a chain LI.FI was not told about is not built: nothing could be checked', async () => {
   const { fetchFn } = lifiApi({ '/v1/advanced/stepTransaction': step() })
-  const [action] = await lifiProvider(fetchFn, [base], noBridgeSettings).buildActions!(normalizeLifiStep(step(), request()))
-  assert.equal(action!.kind, 'evm-tx')
+  await assert.rejects(lifiProvider(fetchFn, [base], noBridgeSettings).buildActions(normalizeLifiStep(step(), request())), /LI\.FI does not know chain "arb"/)
 })

@@ -20,6 +20,8 @@ export interface Chain {
   rpcUrls: string[]
   /** Multicall3 contract, used to read many balances in one request. */
   multicall?: string
+  /** LI.FI's contract on an EVM chain, as its chain list names it: its transactions go there. */
+  lifiContract?: string
   testnet: boolean
 }
 

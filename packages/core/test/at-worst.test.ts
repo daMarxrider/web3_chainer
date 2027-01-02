@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { bodyText, jsonResponse, memoryStore, must, quoteOf, token, urlOf } from '../../../testing/kit.ts'
 import { defaultSettings, lifiProvider, newPipeline, runPipeline, type Action, type BridgeProvider, type Chain, type ChainAdapter, type FetchFn, type LifiStep, type PipelineLeg, type Quote, type Signer } from '../src/index.ts'
+import { lifiData } from '../../../testing/lifidata.ts'
 
 // ---- fixtures ----
 
 const ME = '0x1111111111111111111111111111111111111111'
-const A = token('a', 'USDC')
-const B = token('b', 'ETH')
+const A = { ...token('a', 'USDC'), address: `0x${'aa'.repeat(20)}` }
+const B = { ...token('b', 'ETH'), address: `0x${'bb'.repeat(20)}` }
 const chain = (key: string, id: number): Chain => ({ family: 'evm', key, id, name: key, nativeSymbol: 'ETH', rpcUrls: [], testnet: false })
 const CONFIRMED: PipelineLeg['planned'] = { amountIn: '1000000', minOut: '995000' }
 
@@ -44,9 +45,10 @@ interface Prices {
 function lifi({ quoted, built, fixed }: Prices) {
   const slippages: (number | undefined)[] = []
   const step = (toAmount: number, slippage: number): LifiStep => {
-    const action = { fromToken: { address: A.address, chainId: 1, symbol: 'USDC', decimals: 6 }, toToken: { address: B.address, chainId: 2, symbol: 'ETH', decimals: 6 }, fromChainId: 1, toChainId: 2, slippage }
+    const action = { fromToken: { address: A.address, chainId: 1, symbol: 'USDC', decimals: 6 }, toToken: { address: B.address, chainId: 2, symbol: 'ETH', decimals: 6 }, fromChainId: 1, toChainId: 2, fromAmount: '1000000', fromAddress: ME, toAddress: ME, slippage }
     const toAmountMin = String(Math.floor(fixed ? toAmount : toAmount * (1 - slippage)))
-    return { tool: 'swap', action, includedSteps: [{ action }], estimate: { approvalAddress: ME, toAmount: String(toAmount), toAmountMin, executionDuration: 1 }, transactionRequest: { to: ME, data: '0x01', value: '0x0' } }
+    const estimate = { approvalAddress: ME, toAmount: String(toAmount), toAmountMin, executionDuration: 1 }
+    return { tool: 'swap', action, includedSteps: [{ action }], estimate, transactionRequest: { to: ME, data: lifiData({ action, estimate }), value: '0x0' } }
   }
   const fetchFn: FetchFn = (input, init) => {
     const path = urlOf(input).pathname
